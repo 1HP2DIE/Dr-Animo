@@ -28,7 +28,10 @@ enum class StreamServer(val number: Int) {
     NETMIRROR(6),
 
     /** MovieBox H5 BFF: guest JWT, per-language dub subjects, signed progressive MP4. */
-    MOVIEBOX(7);
+    MOVIEBOX(7),
+
+    /** VidSync R2 manifests + shard workers: Anime catalogue, keyed by AniList id. */
+    VIDSYNC(8);
 
     /**
      * User-facing server name. Branded names for the MovieLink fallbacks (their chip says
@@ -39,6 +42,7 @@ enum class StreamServer(val number: Int) {
         CASTLE -> "Castle"
         NETMIRROR -> "NetMirror"
         MOVIEBOX -> "MovieBox"
+        VIDSYNC -> "VidSync"
         else -> "Server $number"
     }
 

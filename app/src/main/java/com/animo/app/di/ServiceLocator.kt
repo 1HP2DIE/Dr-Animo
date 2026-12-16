@@ -211,10 +211,18 @@ object ServiceLocator {
                     animeDao.findById(id)?.let { row -> listOf(row.title, row.alternative) }.orEmpty()
                 },
                 animeYearOf = { id -> animeDao.findById(id)?.year },
-                fallbacks = listOf(
-                    com.animo.app.player.MirrorStreamSource(httpClient),
-                    com.animo.app.player.ArchiveStreamSource(httpClient),
-                ),
+                fallbacks = buildList {
+                    add(com.animo.app.player.MirrorStreamSource(httpClient))
+                    add(com.animo.app.player.ArchiveStreamSource(httpClient))
+                    // VidSync is keyed by AniList id through R2 manifests + shard workers; it is
+                    // only offered when its vault slots are provisioned.
+                    if (!com.animo.app.provider.ProviderVault.optionalUrl(
+                            com.animo.app.provider.ProviderKey.VIDSYNC_R2,
+                        ).isNullOrBlank()
+                    ) {
+                        add(com.animo.app.player.vidsync.VidsyncSource(httpClient))
+                    }
+                },
             ),
             hindi = { hindiStreamRef.get() },
             movieLink = { movieLinkRef.get()?.stream },

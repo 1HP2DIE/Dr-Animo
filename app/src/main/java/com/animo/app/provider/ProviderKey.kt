@@ -62,6 +62,9 @@ enum class ProviderKey(val slot: String) {
     MOVIEBOX_API("moviebox_api"),
     MOVIEBOX_HOST("moviebox_host"),
     MOVIEBOX_REFERER("moviebox_referer"),
+    /** Anime fallback: VidSync R2 manifest root and comma-separated shard worker origins. */
+    VIDSYNC_R2("vidsync_r2"),
+    VIDSYNC_SHARDS("vidsync_shards"),
 
     /** Community opening/ending timestamps, for sources that publish no markers. */
     SKIP_TIMES_API("skip_api"),
