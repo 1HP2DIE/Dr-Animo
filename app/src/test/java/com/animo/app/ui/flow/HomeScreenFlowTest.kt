@@ -57,7 +57,7 @@ class HomeScreenFlowTest {
             compose.onAllNodesWithText("Catalog is empty").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Catalog is empty").assertIsDisplayed()
-        compose.onNodeWithText("Pull down to sync. The first full pass downloads 9,404 series and takes a few minutes.")
+        compose.onNodeWithText("Pull down to sync. The first full pass downloads the anime, Hindi and movies catalogues and takes a few minutes.")
             .assertIsDisplayed()
 
         compose.onNodeWithText("Sync now").performClick()
@@ -88,6 +88,7 @@ class HomeScreenFlowTest {
         repo.countsValue = CatalogueCounts(original = 10, hindi = 2)
         val viewModel = HomeViewModel(repo)
         val opened = mutableListOf<Int>()
+        var openedCategory: com.animo.app.ui.browse.BrowseCategory? = null
         compose.setContent {
             AnimoTheme {
                 CompositionLocalProvider(LocalAppContainer provides FakeAppContainer(repo)) {
@@ -95,6 +96,7 @@ class HomeScreenFlowTest {
                         viewModel = viewModel,
                         onOpenAnime = { opened += it },
                         onOpenSearch = {},
+                        onOpenCategory = { openedCategory = it },
                     )
                 }
             }
@@ -105,6 +107,13 @@ class HomeScreenFlowTest {
         }
         compose.onNodeWithText("Continue watching").assertIsDisplayed()
         compose.onNodeWithText("Continue Show").assertIsDisplayed()
+
+        // Category shortcuts sit under the hero and hand the chosen preset to Browse.
+        compose.onNodeWithText("Anime").assertIsDisplayed()
+        compose.onNodeWithText("Dubbed [EN]").assertIsDisplayed()
+        compose.onNodeWithText("Dubbed [EN]").performClick()
+        assertEquals(com.animo.app.ui.browse.BrowseCategory.DUBBED_EN, openedCategory)
+
         compose.onNodeWithText("Recently updated").assertIsDisplayed()
         compose.onNodeWithText("Recent Show").assertIsDisplayed()
         compose.onNodeWithText("New Hindi dubs").assertIsDisplayed()

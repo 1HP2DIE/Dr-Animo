@@ -93,6 +93,29 @@ class ProviderManagementJourneyTest {
     }
 
     @Test
+    fun `manual refresh list includes auto and manual providers but excludes off and unavailable`() = runBlocking {
+        // Only the original catalogue is available until a Hindi catalogue is registered.
+        assertEquals(listOf(Providers.ORIGINAL), sync.manualProviderIds())
+
+        registerHindi(FakeHindiCatalog())
+        assertTrue(Providers.HINDI in sync.manualProviderIds())
+
+        // Manual is still refresheable by an explicit user action; Off is refused.
+        sync.setMode(Providers.ORIGINAL, SyncMode.MANUAL)
+        sync.setMode(Providers.HINDI, SyncMode.MANUAL)
+        assertEquals(
+            listOf(Providers.ORIGINAL, Providers.HINDI),
+            sync.manualProviderIds(),
+        )
+
+        sync.setMode(Providers.HINDI, SyncMode.OFF)
+        assertEquals(listOf(Providers.ORIGINAL), sync.manualProviderIds())
+        // Auto list is unchanged: Off and Manual are both absent from the nightly fan-out.
+        assertFalse(Providers.ORIGINAL in sync.autoProviderIds())
+        assertFalse(Providers.HINDI in sync.autoProviderIds())
+    }
+
+    @Test
     fun `corrupt or unreadable preferences fail closed to manual`() = runBlocking {
         // A corrupt stored value fails closed to Manual. (Current production behaviour does not log
         // the corrupt-value branch; only the unreadable-table branch below logs.)

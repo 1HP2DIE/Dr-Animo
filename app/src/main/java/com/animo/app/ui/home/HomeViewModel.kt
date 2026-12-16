@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.animo.app.data.sync.ProviderSync
 import com.animo.app.data.sync.SYNC_OFF_MESSAGE
 import com.animo.app.data.sync.defaultSyncMode
 import com.animo.app.domain.model.Anime
@@ -52,8 +53,9 @@ data class HomeUiModel(
 fun homeViewModelFactory(
     repository: AnimeRepository,
     syncMode: suspend (String) -> SyncMode = ::defaultSyncMode,
+    providerSync: ProviderSync? = null,
 ): ViewModelProvider.Factory = viewModelFactory {
-    initializer { HomeViewModel(repository, syncMode) }
+    initializer { HomeViewModel(repository, syncMode, providerSync) }
 }
 
 /** Intermediate holder: `combine` takes at most five flows, so the four lists fold first. */
@@ -68,6 +70,13 @@ class HomeViewModel(
     private val repository: AnimeRepository,
     /** Resolves the provider's [SyncMode]; `OFF` refuses even an explicit pull-to-refresh. */
     private val syncMode: suspend (String) -> SyncMode = { SyncMode.AUTO },
+    /**
+     * Multi-catalogue sync facade. When present a pull-to-refresh (or the empty-state Sync now)
+     * walks every catalogue the viewer has not switched off — anime, Hindi and movies — instead of
+     * refreshing only the original catalogue. `null` in tests/previews keeps the single-catalogue
+     * path.
+     */
+    private val providerSync: ProviderSync? = null,
 ) : ViewModel() {
 
     private val refreshing = MutableStateFlow(false)
@@ -119,6 +128,11 @@ class HomeViewModel(
     fun refresh() {
         if (refreshing.value) return
         viewModelScope.launch {
+            val sync = providerSync
+            if (sync != null) {
+                refreshAll(sync)
+                return@launch
+            }
             val mode = try {
                 syncMode(Providers.ORIGINAL)
             } catch (cancellation: CancellationException) {
@@ -145,5 +159,46 @@ class HomeViewModel(
                 refreshing.value = false
             }
         }
+    }
+
+    /**
+     * One pull refreshes every catalogue the viewer left enabled (Auto or Manual; Off is refused).
+     *
+     * Providers run sequentially so their own pacing/rate limits are respected; one provider failing
+     * does not stop the next, and the first failure message is surfaced once the pass finishes so a
+     * partial refresh still lands its data.
+     */
+    private suspend fun refreshAll(sync: ProviderSync) {
+        val ids = try {
+            sync.manualProviderIds()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            _syncFailures.trySend(SafeError.message(error))
+            return
+        }
+        if (ids.isEmpty()) {
+            _syncFailures.trySend(SYNC_OFF_MESSAGE)
+            return
+        }
+        refreshing.value = true
+        var failure: Throwable? = null
+        try {
+            for (providerId in ids) {
+                val result = try {
+                    sync.sync(providerId, force = false) { _, _ -> }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Throwable) {
+                    Result.failure(error)
+                }
+                result.exceptionOrNull()?.let { error ->
+                    if (failure == null) failure = error
+                }
+            }
+        } finally {
+            refreshing.value = false
+        }
+        failure?.let { _syncFailures.trySend(SafeError.message(it)) }
     }
 }

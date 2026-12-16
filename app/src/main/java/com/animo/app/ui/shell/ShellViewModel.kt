@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.animo.app.data.sync.ProviderSync
 import com.animo.app.data.sync.defaultSyncMode
 import com.animo.app.domain.model.FilterFacets
 import com.animo.app.domain.model.Providers
@@ -37,8 +38,9 @@ data class ShellUiState(
 fun shellViewModelFactory(
     repository: AnimeRepository,
     syncMode: suspend (String) -> SyncMode = ::defaultSyncMode,
+    providerSync: ProviderSync? = null,
 ): ViewModelProvider.Factory =
-    viewModelFactory { initializer { ShellViewModel(repository, syncMode) } }
+    viewModelFactory { initializer { ShellViewModel(repository, syncMode, providerSync) } }
 
 /**
  * Owns the app-shell chrome: catalogue count for the drawer header, the genre shortcuts and the
@@ -48,17 +50,29 @@ class ShellViewModel(
     private val repository: AnimeRepository,
     /** Resolves the provider's [SyncMode]; `OFF` refuses the drawer's manual sync too. */
     private val syncMode: suspend (String) -> SyncMode = { SyncMode.AUTO },
+    /**
+     * Multi-catalogue sync facade: the drawer's Sync now refreshes every enabled catalogue (anime,
+     * Hindi, movies) and reports provider-step progress. `null` keeps the original-only path.
+     */
+    private val providerSync: ProviderSync? = null,
 ) : ViewModel() {
 
     private val catalogueSize = MutableStateFlow(0)
     private val isSyncing = MutableStateFlow(false)
+    private val manualSync = MutableStateFlow<SyncProgress?>(null)
 
     val state: StateFlow<ShellUiState> = combine(
         repository.observeFacets(),
         repository.sync,
         catalogueSize,
-    ) { facets: FilterFacets, sync, size ->
-        ShellUiState(catalogueSize = size, genres = facets.genres, sync = sync)
+        manualSync,
+    ) { facets: FilterFacets, sync, size, manual: SyncProgress? ->
+        val effective = if (sync.state == SyncState.RUNNING || sync.state == SyncState.THROTTLED) {
+            sync
+        } else {
+            manual ?: sync
+        }
+        ShellUiState(catalogueSize = size, genres = facets.genres, sync = effective)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -80,6 +94,11 @@ class ShellViewModel(
     fun syncNow() {
         if (isSyncing.value) return
         viewModelScope.launch {
+            val sync = providerSync
+            if (sync != null) {
+                syncAll(sync)
+                return@launch
+            }
             val mode = try {
                 syncMode(Providers.ORIGINAL)
             } catch (cancellation: CancellationException) {
@@ -103,6 +122,39 @@ class ShellViewModel(
                 isSyncing.value = false
                 refreshCatalogueSize()
             }
+        }
+    }
+
+    private suspend fun syncAll(sync: ProviderSync) {
+        val ids = try {
+            sync.manualProviderIds()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            refreshCatalogueSize()
+            return
+        }
+        if (ids.isEmpty()) {
+            refreshCatalogueSize()
+            return
+        }
+        isSyncing.value = true
+        manualSync.value = SyncProgress(done = 0, total = ids.size, state = SyncState.RUNNING)
+        try {
+            ids.forEachIndexed { index, providerId ->
+                manualSync.value = SyncProgress(done = index, total = ids.size, state = SyncState.RUNNING)
+                try {
+                    sync.sync(providerId, force = false) { _, _ -> }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    // One catalogue failing must not stop the rest; repo.sync owns real errors.
+                }
+            }
+        } finally {
+            manualSync.value = null
+            isSyncing.value = false
+            refreshCatalogueSize()
         }
     }
 

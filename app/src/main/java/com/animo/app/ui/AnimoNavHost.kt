@@ -35,6 +35,7 @@ const val ARG_AUDIO = "audio"
 const val ARG_GENRE = "genre"
 const val ARG_LETTER = "letter"
 const val ARG_HINDI = "hindi"
+const val ARG_CATEGORY = "category"
 
 /**
  * String routes (navigation-compose 2.8.5). Kept as a single object so call sites never hand-build
@@ -46,7 +47,8 @@ object Routes {
     /** Navigable base for Browse; the destination pattern adds the optional filters. */
     const val BROWSE_BASE = "browse"
     const val BROWSE =
-        "$BROWSE_BASE?$ARG_GENRE={$ARG_GENRE}&$ARG_LETTER={$ARG_LETTER}&$ARG_HINDI={$ARG_HINDI}"
+        "$BROWSE_BASE?$ARG_GENRE={$ARG_GENRE}&$ARG_LETTER={$ARG_LETTER}&$ARG_HINDI={$ARG_HINDI}" +
+            "&$ARG_CATEGORY={$ARG_CATEGORY}"
 
     const val LIBRARY = "library"
     const val SETTINGS = "settings"
@@ -68,11 +70,17 @@ object Routes {
      * untouched for every existing caller and the flag survives process death as a route argument.
      * Tapping the drawer's Hindi row therefore lands on `browse?hindi=true`.
      */
-    fun browse(genre: String? = null, letter: Char? = null, hindi: Boolean = false): String {
+    fun browse(
+        genre: String? = null,
+        letter: Char? = null,
+        hindi: Boolean = false,
+        category: com.animo.app.ui.browse.BrowseCategory? = null,
+    ): String {
         val query = buildList {
             if (!genre.isNullOrBlank()) add("$ARG_GENRE=${Uri.encode(genre)}")
             if (letter != null) add("$ARG_LETTER=${Uri.encode(letter.toString())}")
             if (hindi) add("$ARG_HINDI=true")
+            if (category != null) add("$ARG_CATEGORY=${Uri.encode(category.key)}")
         }
         return if (query.isEmpty()) BROWSE_BASE else "$BROWSE_BASE?${query.joinToString("&")}"
     }
@@ -125,6 +133,9 @@ fun AnimoNavHost(
                             onOpenHindi = { navController.openTopLevel(Routes.browse(hindi = true)) },
                             onOpenSchedule = { navController.openTopLevel(Routes.SCHEDULE) },
                             onOpenFavorites = { navController.openTopLevel(Routes.FAVORITES) },
+                            onOpenCategory = { category ->
+                                navController.openTopLevel(Routes.browse(category = category))
+                            },
                         )
                     }
 
@@ -146,12 +157,18 @@ fun AnimoNavHost(
                                 nullable = true
                                 defaultValue = null
                             },
+                            navArgument(ARG_CATEGORY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
                         ),
                     ) { entry ->
                         BrowseScreen(
                             initialGenre = entry.arguments?.getString(ARG_GENRE),
                             initialLetter = entry.arguments?.getString(ARG_LETTER),
                             initialHindi = entry.arguments?.getString(ARG_HINDI) == "true",
+                            initialCategory = entry.arguments?.getString(ARG_CATEGORY),
                             modifier = Modifier.fillMaxSize(),
                             onOpenAnime = { animeId -> navController.navigate(Routes.detail(animeId)) },
                         )

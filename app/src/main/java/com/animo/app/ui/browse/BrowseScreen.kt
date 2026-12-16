@@ -89,6 +89,7 @@ fun BrowseScreen(
     initialGenre: String? = null,
     initialLetter: String? = null,
     initialHindi: Boolean = false,
+    initialCategory: String? = null,
     modifier: Modifier = Modifier,
     onOpenAnime: (Int) -> Unit = {},
 ) {
@@ -117,8 +118,15 @@ fun BrowseScreen(
     val loadedCount by rememberUpdatedState(items.size)
     val canLoadMore by rememberUpdatedState(hasMore)
 
-    LaunchedEffect(initialGenre, initialLetter, initialHindi) {
-        viewModel.applyInitial(initialGenre, initialLetter, initialHindi)
+    LaunchedEffect(initialGenre, initialLetter, initialHindi, initialCategory) {
+        viewModel.applyInitial(initialGenre, initialLetter, initialHindi, initialCategory)
+    }
+
+    // The "Categories" Home tile lands here with no preset: open the filter sheet immediately so
+    // the genre/category chooser is the first thing on screen.
+    val categorySheet = BrowseCategory.fromKey(initialCategory)?.opensCategoriesSheet == true
+    LaunchedEffect(initialCategory) {
+        if (categorySheet) sheetOpen = true
     }
 
     // Re-arms on every distinct "last visible index". Appending a page does not change it, so this

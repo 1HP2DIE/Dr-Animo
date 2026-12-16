@@ -25,8 +25,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Theaters
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +60,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -64,6 +72,7 @@ import com.animo.app.domain.model.SyncProgress
 import com.animo.app.domain.model.SyncState
 import com.animo.app.ui.LocalAppContainer
 import com.animo.app.ui.UiState
+import com.animo.app.ui.browse.BrowseCategory
 import com.animo.app.ui.common.AnimeCard
 import com.animo.app.ui.common.BrandHero
 import com.animo.app.ui.common.ContinueWatchingCard
@@ -92,9 +101,12 @@ fun HomeScreen(
     onOpenHindi: () -> Unit = {},
     onOpenSchedule: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
+    onOpenCategory: (BrowseCategory) -> Unit = {},
 ) {
     val container = LocalAppContainer.current
-    val factory = remember(container) { homeViewModelFactory(container.animeRepository) }
+    val factory = remember(container) {
+        homeViewModelFactory(container.animeRepository, providerSync = container.providerSync)
+    }
     val viewModel: HomeViewModel = viewModel(factory = factory)
     HomeScreen(
         viewModel = viewModel,
@@ -107,6 +119,7 @@ fun HomeScreen(
         onOpenHindi = onOpenHindi,
         onOpenSchedule = onOpenSchedule,
         onOpenFavorites = onOpenFavorites,
+        onOpenCategory = onOpenCategory,
         modifier = modifier,
     )
 }
@@ -124,6 +137,7 @@ fun HomeScreen(
     onOpenHindi: () -> Unit = {},
     onOpenSchedule: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
+    onOpenCategory: (BrowseCategory) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -198,6 +212,7 @@ fun HomeScreen(
                     onOpenHindi = onOpenHindi,
                     onOpenSchedule = onOpenSchedule,
                     onOpenFavorites = onOpenFavorites,
+                    onOpenCategory = onOpenCategory,
                 )
             }
         }
@@ -242,6 +257,7 @@ private fun HomeContent(
     onOpenHindi: () -> Unit,
     onOpenSchedule: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
+    onOpenCategory: (BrowseCategory) -> Unit = {},
 ) {
     val favoritesFlow = remember { ServiceLocator.favorites.observeFavorites() }
     val favorites by favoritesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -289,6 +305,10 @@ private fun HomeContent(
                     onOpenDownloads = onOpenDownloads,
                     onOpenBrowse = onOpenBrowse,
                 )
+            }
+
+            item(key = "categories", span = { GridItemSpan(maxLineSpan) }, contentType = "categories") {
+                HomeCategoryRow(onOpenCategory = onOpenCategory)
             }
 
             if (model.showSyncBanner) {
@@ -447,6 +467,70 @@ private fun HomeContent(
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------- categories
+
+/**
+ * The six category shortcuts under the hero: Anime, Dubbed [EN], Hindi [Anime], Movies, Movies [HI]
+ * and Categories. Each is a live preset over the local catalogue; the last opens Browse's filter
+ * sheet (the genre/category chooser).
+ */
+@Composable
+private fun HomeCategoryRow(
+    onOpenCategory: (BrowseCategory) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val categories = BrowseCategory.entries
+    val rowLabel = stringResource(R.string.ui_category_row_label)
+    LazyRow(
+        modifier = modifier.semantics { contentDescription = rowLabel },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(vertical = 2.dp),
+    ) {
+        items(categories, key = { it.key }, contentType = { "category" }) { category ->
+            CategoryTile(category = category, onClick = { onOpenCategory(category) })
+        }
+    }
+}
+
+@Composable
+private fun CategoryTile(
+    category: BrowseCategory,
+    onClick: () -> Unit,
+) {
+    val icon = when (category) {
+        BrowseCategory.ANIME -> Icons.Rounded.Tv
+        BrowseCategory.DUBBED_EN -> Icons.Rounded.Translate
+        BrowseCategory.HINDI_ANIME -> Icons.Rounded.Language
+        BrowseCategory.MOVIES -> Icons.Rounded.Movie
+        BrowseCategory.MOVIES_HI -> Icons.Rounded.Theaters
+        BrowseCategory.CATEGORIES -> Icons.Rounded.Category
+    }
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(17.dp),
+        )
+        Text(
+            text = stringResource(category.labelRes),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
     }
 }
 

@@ -93,6 +93,7 @@ class BrowseViewModel(private val repository: AnimeRepository) : ViewModel() {
 
     private var initialApplied = false
     private var hindiApplied = false
+    private var appliedCategory: String? = null
     private var loadInFlight = false
 
     /** Catalog-derived facet values. An unimplemented/throwing source degrades to "no facets". */
@@ -197,7 +198,21 @@ class BrowseViewModel(private val repository: AnimeRepository) : ViewModel() {
      * fresh even though the arguments are. Guarding it on its own keeps the source filter applied
      * exactly once per navigation without re-clobbering a genre the user has since changed.
      */
-    fun applyInitial(genre: String?, letter: String?, hindi: Boolean = false) {
+    fun applyInitial(
+        genre: String?,
+        letter: String?,
+        hindi: Boolean = false,
+        category: String? = null,
+    ) {
+        // A category preset replaces the filter set (it is a fresh "show me X" jump, not a chip
+        // added onto whatever Browse was showing). Re-applied when the category argument changes so
+        // jumping Home → Movies → Home → Anime updates the grid instead of reusing stale filters.
+        if (category != null && category != appliedCategory) {
+            appliedCategory = category
+            BrowseCategory.fromKey(category)?.presetFilters()?.let { preset ->
+                updateFilters { preset }
+            }
+        }
         if (hindi && !hindiApplied) {
             hindiApplied = true
             updateFilters { it.copy(hindiOnly = true) }

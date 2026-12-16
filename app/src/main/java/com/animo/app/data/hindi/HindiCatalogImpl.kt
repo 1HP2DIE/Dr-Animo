@@ -186,13 +186,18 @@ class HindiCatalogImpl(
 
     private suspend fun syncInternal(force: Boolean, onProgress: (Int, Int) -> Unit): Result<Int> {
         val present = if (force) emptySet() else hindiOriginsPresent()
+        // Origins with no rows yet get the full walk (first install). Origins already in Room get
+        // a bounded head refresh: the newest page(s) are re-read and upserted, so a catalogue that
+        // was synced once keeps picking up new titles on every manual/nightly sync instead of
+        // freezing at its first snapshot forever.
         val targets = HindiOrigin.values().filter { it !in present }
+        val incremental = if (force) emptyList() else HindiOrigin.values().filter { it in present }
+        val attemptedOrigins = targets.size + incremental.size
 
-        if (targets.isEmpty()) {
-            log("hindi sync: both providers already have rows — nothing to do without force")
-            return Result.success(0)
-        }
-        log("hindi sync: targets ${targets.joinToString { it.label }} (force=$force)")
+        log(
+            "hindi sync: full ${targets.joinToString { it.label }.ifEmpty { "none" }}, " +
+                "head ${incremental.joinToString { it.label }.ifEmpty { "none" }} (force=$force)",
+        )
 
         // A coarse but monotone estimate: toono has no total in its AJAX payload and rareanimes
         // advertises `x-wp-totalpages`, so the number is raised as pages are actually observed.
@@ -201,6 +206,11 @@ class HindiCatalogImpl(
             when (origin) {
                 HindiOrigin.SOURCE_A -> TOONO_ESTIMATED_PAGES
                 HindiOrigin.SOURCE_B -> RARE_ESTIMATED_PAGES
+            }
+        } + incremental.sumOf { origin ->
+            when (origin) {
+                HindiOrigin.SOURCE_A -> TOONO_INCREMENTAL_PAGES
+                HindiOrigin.SOURCE_B -> RARE_INCREMENTAL_PAGES
             }
         }
 
@@ -224,9 +234,13 @@ class HindiCatalogImpl(
         val failures = ArrayList<String>(2)
         var written = 0
 
-        if (HindiOrigin.SOURCE_A in targets) {
+        if (HindiOrigin.SOURCE_A in targets || HindiOrigin.SOURCE_A in incremental) {
+            val head = HindiOrigin.SOURCE_A in incremental
             try {
-                written += syncToono { remaining -> emit(remaining) }
+                written += syncToono(
+                    maxPages = if (head) TOONO_INCREMENTAL_PAGES else TOONO_MAX_PAGES,
+                    incremental = head,
+                ) { remaining -> emit(remaining) }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
@@ -235,9 +249,13 @@ class HindiCatalogImpl(
             }
         }
 
-        if (HindiOrigin.SOURCE_B in targets) {
+        if (HindiOrigin.SOURCE_B in targets || HindiOrigin.SOURCE_B in incremental) {
+            val head = HindiOrigin.SOURCE_B in incremental
             try {
-                written += syncRare { remaining -> emit(remaining) }
+                written += syncRare(
+                    maxPages = if (head) RARE_INCREMENTAL_PAGES else RARE_MAX_PAGES,
+                    incremental = head,
+                ) { remaining -> emit(remaining) }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
@@ -246,7 +264,7 @@ class HindiCatalogImpl(
             }
         }
 
-        if (failures.size == targets.size) {
+        if (attemptedOrigins > 0 && failures.size == attemptedOrigins) {
             return Result.failure(
                 IllegalStateException(failures.joinToString("; ")),
             )
@@ -258,11 +276,15 @@ class HindiCatalogImpl(
         return Result.success(written)
     }
 
-    private suspend fun syncToono(onPage: (Int?) -> Unit): Int {
+    private suspend fun syncToono(
+        maxPages: Int,
+        incremental: Boolean,
+        onPage: (Int?) -> Unit,
+    ): Int {
         var written = 0
         var page = 1
 
-        while (page <= TOONO_MAX_PAGES) {
+        while (page <= maxPages) {
             val titles = toono.catalog(page, hindiOnly = true)
             if (titles.isEmpty()) {
                 // Measured: page 126 is the last and page 127+ answers `html:""`. An empty page is
@@ -277,19 +299,29 @@ class HindiCatalogImpl(
             onPage(null)
 
             page += 1
-            if (page <= TOONO_MAX_PAGES) delay(TOONO_PAGE_INTERVAL_MS)
+            if (page <= maxPages) delay(TOONO_PAGE_INTERVAL_MS)
         }
 
-        if (page > TOONO_MAX_PAGES) log("source A: stopped at the page ceiling")
+        if (page > maxPages) {
+            if (incremental) {
+                log("source A: head refresh stopped at $maxPages page(s)")
+            } else {
+                log("source A: stopped at the page ceiling")
+            }
+        }
         return written
     }
 
-    private suspend fun syncRare(onPage: (Int?) -> Unit): Int {
+    private suspend fun syncRare(
+        maxPages: Int,
+        incremental: Boolean,
+        onPage: (Int?) -> Unit,
+    ): Int {
         var written = 0
         var page = 1
         var totalPages: Int? = null
 
-        while (page <= RARE_MAX_PAGES) {
+        while (page <= maxPages) {
             // The provider paces itself at 3 s per request and turns a `400` past-the-end into an
             // empty page, so there is nothing to add here.
             val chunk = rareAnimes.hindiCatalogPage(page)
@@ -310,7 +342,7 @@ class HindiCatalogImpl(
         }
 
         if (totalPages == null) log("ra: x-wp-totalpages was never reported")
-        if (page > RARE_MAX_PAGES) log("source B: stopped at the page ceiling")
+        if (page > maxPages && !incremental) log("source B: stopped at the page ceiling")
         return written
     }
 
@@ -800,6 +832,10 @@ class HindiCatalogImpl(
         const val TOONO_ESTIMATED_PAGES = 126
         const val TOONO_MAX_PAGES = 200
         const val TOONO_LOG_EVERY = 10
+
+        /** Head pages re-read on a non-force run once the catalogue already has rows. */
+        const val TOONO_INCREMENTAL_PAGES = 2
+        const val RARE_INCREMENTAL_PAGES = 1
 
         /** The AJAX endpoint is cheap (one small JSON body) — a browser-like gap is enough. */
         const val TOONO_PAGE_INTERVAL_MS = 250L

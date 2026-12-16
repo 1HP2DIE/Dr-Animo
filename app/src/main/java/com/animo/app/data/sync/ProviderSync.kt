@@ -162,14 +162,29 @@ class ProviderSync(
      * skipping the night.
      */
     suspend fun autoProviderIds(): List<String> {
-        val stored: Map<String, SyncMode> =
-            prefs.all().associate { it.provider to (parseMode(it.syncMode) ?: SyncMode.MANUAL) }
-
+        val stored = storedModes()
         return Providers.ALL
             .filter { isAvailable(it.id) }
             .filter { spec -> (stored[spec.id] ?: spec.defaultSyncMode) == SyncMode.AUTO }
             .map { it.id }
     }
+
+    /**
+     * Providers a **manual** refresh may touch: available in this build and not switched [SyncMode.OFF]
+     * (both Auto and Manual providers are included — the viewer just tapped Sync now / pulled to
+     * refresh). This is what lets one pull on Home update anime, Hindi and the movies catalogue
+     * together, while still refusing a provider the viewer retired.
+     */
+    suspend fun manualProviderIds(): List<String> {
+        val stored = storedModes()
+        return Providers.ALL
+            .filter { isAvailable(it.id) }
+            .filter { spec -> (stored[spec.id] ?: spec.defaultSyncMode) != SyncMode.OFF }
+            .map { it.id }
+    }
+
+    private suspend fun storedModes(): Map<String, SyncMode> =
+        prefs.all().associate { it.provider to (parseMode(it.syncMode) ?: SyncMode.MANUAL) }
 
     // ------------------------------------------------------------------ dispatch
 

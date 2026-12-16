@@ -1,6 +1,7 @@
 package com.animo.app.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.animo.app.data.sync.ProviderSync
 import com.animo.app.domain.repo.AnimeRepository
 import com.animo.app.domain.repo.HindiCatalog
 import com.animo.app.domain.repo.StreamRepository
@@ -45,6 +46,13 @@ interface AppContainer {
      * treat `null` as "hide the Hindi affordances", never as an error.
      */
     val hindiCatalog: HindiCatalog? get() = null
+
+    /**
+     * The multi-catalogue sync facade, used by Home's pull-to-refresh and the drawer's Sync now to
+     * refresh every catalogue the viewer has not switched off in one action. `null` in previews and
+     * flows without the sync layer, which fall back to the original catalogue only.
+     */
+    val providerSync: ProviderSync? get() = null
 }
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> {

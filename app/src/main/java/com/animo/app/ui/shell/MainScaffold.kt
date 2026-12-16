@@ -43,7 +43,9 @@ fun MainScaffold(
     content: @Composable (openDrawer: () -> Unit) -> Unit,
 ) {
     val container = LocalAppContainer.current
-    val factory = remember(container) { shellViewModelFactory(container.animeRepository) }
+    val factory = remember(container) {
+        shellViewModelFactory(container.animeRepository, providerSync = container.providerSync)
+    }
     val shellViewModel: ShellViewModel = viewModel(factory = factory)
     val shellState by shellViewModel.state.collectAsStateWithLifecycle()
     val themePreference = LocalThemePreference.current
