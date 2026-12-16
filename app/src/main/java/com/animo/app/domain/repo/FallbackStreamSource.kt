@@ -14,6 +14,12 @@ data class SourceRequest(
     /** Catalogue title first, then its alternative title. */
     val titles: List<String>,
     val year: Int?,
+    /**
+     * Whether the catalogue row is a series (`true`) or a film (`false`); `null` when the caller
+     * does not know. Sources that map an episode number onto a provider's seasons use it to prefer
+     * a matching `movieType` during search and to know whether to look for episodes at all.
+     */
+    val isSeries: Boolean? = null,
 )
 
 /**

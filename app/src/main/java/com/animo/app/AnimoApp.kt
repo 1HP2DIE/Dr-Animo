@@ -10,7 +10,9 @@ import com.animo.app.data.remote.provider.movielink.MovieLinkProvider
 import com.animo.app.data.sync.SyncScheduler
 import com.animo.app.di.ServiceLocator
 import com.animo.app.player.MegaplayStreamResolver
+import com.animo.app.player.castle.CastleSource
 import com.animo.app.player.movielink.MovieLinkStreamResolver
+import com.animo.app.player.netmirror.NetMirrorSource
 import com.animo.app.provider.ProviderKey
 import com.animo.app.provider.ProviderVault
 
@@ -52,7 +54,32 @@ class AnimoApp : Application() {
                 resolverProvider = { movieLinkResolver },
             )
             ServiceLocator.registerProvider(provider)
-            ServiceLocator.registerMovieLink(provider, movieLinkResolver)
+            // Optional multi-audio fallback servers. Each is enabled only when its vault slots are
+            // provisioned; a missing slot disables that source cleanly instead of crashing startup.
+            val castleHost = ProviderVault.optionalUrl(ProviderKey.CASTLE_API)?.trim()?.takeIf { it.isNotEmpty() }
+            val netMirrorApi = ProviderVault.optionalUrl(ProviderKey.NETMIRROR_API)?.trim()?.takeIf { it.isNotEmpty() }
+            val netMirrorReferer = ProviderVault.optionalUrl(ProviderKey.NETMIRROR_REFERER)?.trim()?.takeIf { it.isNotEmpty() }
+            val fallbacks = buildList {
+                if (castleHost != null) {
+                    add(CastleSource(client = ServiceLocator.httpClient, api = { castleHost }, log = AppLog::d))
+                }
+                if (netMirrorApi != null && netMirrorReferer != null) {
+                    add(
+                        NetMirrorSource(
+                            client = ServiceLocator.httpClient,
+                            api = { netMirrorApi },
+                            referer = { netMirrorReferer },
+                            log = AppLog::d,
+                        ),
+                    )
+                } else if (netMirrorApi != null || netMirrorReferer != null) {
+                    AppLog.w(
+                        "NetMirror fallback skipped: slots ${ProviderKey.NETMIRROR_API.slot}/" +
+                            "${ProviderKey.NETMIRROR_REFERER.slot} must both be provisioned",
+                    )
+                }
+            }
+            ServiceLocator.registerMovieLink(provider, movieLinkResolver, fallbacks)
         } else {
             AppLog.w(
                 "catalogue provider skipped: slots " +

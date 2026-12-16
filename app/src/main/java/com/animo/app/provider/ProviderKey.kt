@@ -53,6 +53,11 @@ enum class ProviderKey(val slot: String) {
     MOVIELINK_WATCH_REFERER("movielink_watch_referer"),
     /** Optional; an empty slot falls back to the shared desktop UA in `HttpClientFactory`. */
     MOVIELINK_AVATAR_UA("movielink_ua"),
+    /** MovieLink fallback 1: Castle (hlowb) API origin. */
+    CASTLE_API("castle_api"),
+    /** MovieLink fallback 2: NetMirror TV API origin and the Referer its playlists expect. */
+    NETMIRROR_API("netmirror_api"),
+    NETMIRROR_REFERER("netmirror_referer"),
 
     /** Community opening/ending timestamps, for sources that publish no markers. */
     SKIP_TIMES_API("skip_api"),

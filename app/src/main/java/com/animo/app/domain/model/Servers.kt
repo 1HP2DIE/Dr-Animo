@@ -19,9 +19,24 @@ enum class StreamServer(val number: Int) {
     MIRROR(3),
 
     /** Direct-file archive found by title: per-quality files, its own sub/dub split. */
-    ARCHIVE(4);
+    ARCHIVE(4),
 
-    val label: String get() = "Server $number"
+    /** Castle (hlowb) API: multi-audio, encrypted JSON, signed HLS URL per language. */
+    CASTLE(5),
+
+    /** NetMirror TV API: OTP session token, per-platform catalog, multi-audio HLS master. */
+    NETMIRROR(6);
+
+    /**
+     * User-facing server name. Branded names for the MovieLink fallbacks (their chip says
+     * "Castle"/"NetMirror" rather than a bare number); the original four keep "Server N" because
+     * every existing note and screen already calls them that.
+     */
+    val label: String get() = when (this) {
+        CASTLE -> "Castle"
+        NETMIRROR -> "NetMirror"
+        else -> "Server $number"
+    }
 
     companion object {
         fun fromNumber(number: Int): StreamServer? = entries.firstOrNull { it.number == number }

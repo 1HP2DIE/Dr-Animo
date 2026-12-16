@@ -9,14 +9,20 @@ import com.animo.app.domain.model.PlayableStream
 import com.animo.app.domain.model.ServerLanguage
 import com.animo.app.domain.model.ServerOption
 import com.animo.app.domain.model.StreamServer
+import com.animo.app.domain.repo.FallbackStreamSource
+import com.animo.app.domain.repo.SourceRequest
 import com.animo.app.domain.repo.StreamRepository
 import com.animo.app.player.ResolveException
 import com.animo.app.player.StreamResolver
 import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Playback for the movielinkbd catalogue — the **third** id space, below the Hindi range.
@@ -27,12 +33,14 @@ import kotlinx.coroutines.sync.withLock
  * -> one progressive MP4. The measured sample publishes one file per title, already `Range`-enabled
  * and DRM-free, which is why there is no variant/quality step here.
  *
- * ## One stream per episode, so half the interface is meaningless
- * [StreamRepository.resolve] takes `audio`, `server` and `languageId` because the original catalogue
- * has three servers and two tracks. This catalogue has **one track and one server per episode**, so
- * all three are ignored — explicitly, and logged when a DUB was asked for, rather than silently
- * filtered somewhere up the stack. [ServerOption] still answers one language, because the player's
- * menu must not show an empty list, but that language is never sent anywhere.
+ * ## Primary plus optional multi-audio fallbacks
+ * Primary is the index's own `/p/<token>` player (one track). When provisioned, [fallbacks] are
+ * additionally offered as numbered servers — Castle (5) and NetMirror (6) — each with the audio
+ * languages it actually reports for this episode. Probes run in parallel under [probeTimeoutMs];
+ * a dead or slow fallback is shown unreachable instead of holding the menu. Resolution follows the
+ * same order/fallback semantics as [StreamRepositoryImpl]: an explicit server goes first, the rest
+ * still catch its failure, and the returned stream carries the server that actually produced it.
+ * The primary still has one track: a DUB request is served its single file and labelled SUB.
  *
  * ## Cache
  * Same policy as [StreamRepositoryImpl] and the Hindi repository so the three cannot drift: 15
@@ -59,6 +67,12 @@ import kotlinx.coroutines.sync.withLock
  * @param clock wall clock for the TTL. `System.currentTimeMillis()` because `android.os.SystemClock`
  *   would drag `android.*` into a JVM-testable class.
  * @param log one-line trace sink; a no-op by default so this file stays `AppLog`-free and testable.
+ * @param fallbacks extra numbered servers (Castle, NetMirror); empty when their vault slots are not
+ *   provisioned, which leaves the catalogue primary-only.
+ * @param titleOf catalogue title for a MovieLink row; the fallbacks search by title.
+ * @param yearOf catalogue year for a MovieLink row; used to pick the right search result.
+ * @param isSeriesOf whether the MovieLink row is a series (`true`) or film (`false`).
+ * @param probeTimeoutMs how long the server menu waits for any one fallback's language probe.
  */
 class MovieLinkStreamRepository(
     private val resolverProvider: () -> StreamResolver,
@@ -77,9 +91,18 @@ class MovieLinkStreamRepository(
     private val ttlMs: Long = CACHE_TTL_MS,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val log: (String) -> Unit = {},
+    private val fallbacks: List<FallbackStreamSource> = emptyList(),
+    private val titleOf: suspend (animeId: Int) -> String? = { null },
+    private val yearOf: suspend (animeId: Int) -> Int? = { null },
+    private val isSeriesOf: suspend (animeId: Int) -> Boolean? = { null },
+    private val probeTimeoutMs: Long = PROBE_TIMEOUT_MS,
 ) : StreamRepository {
 
-    private data class Key(val episodeId: Long)
+    private data class Key(
+        val episodeId: Long,
+        val server: StreamServer?,
+        val languageId: String?,
+    )
 
     private class Entry(
         val stream: PlayableStream,
@@ -97,22 +120,38 @@ class MovieLinkStreamRepository(
     // ------------------------------------------------------------------ StreamRepository
 
     /**
-     * A movielink title has exactly one server (the index's own `/p/` player) and one track. No probe
-     * is issued: a probe here is a full 13 KB page fetch, and the measurement is that every synced
-     * row carries a link — so the menu answers without touching the network.
+     * The menu: the index's own server (one original track, always ready — no network probe) plus
+     * every configured fallback, probed in parallel. Each probe is capped at [probeTimeoutMs] and a
+     * failure/timeout becomes an unreachable option rather than an exception, so one dead fallback
+     * never takes the menu down. With no fallbacks provisioned this returns just PRIMARY.
      */
-    override suspend fun serverOptions(animeId: Int, episode: Episode): List<ServerOption> {
-        if (!MovieLinkIds.isMovieLink(animeId)) return emptyList()
-        return listOf(
-            ServerOption(
-                server = StreamServer.PRIMARY,
-                languages = listOf(
-                    ServerLanguage(id = "bn", label = "Original", audio = AudioTrack.SUB, languageCode = "bn"),
-                ),
-                probed = true,
-                reachable = true,
+    override suspend fun serverOptions(animeId: Int, episode: Episode): List<ServerOption> = coroutineScope {
+        if (!MovieLinkIds.isMovieLink(animeId)) return@coroutineScope emptyList()
+        val primary = ServerOption(
+            server = StreamServer.PRIMARY,
+            languages = listOf(
+                ServerLanguage(id = "bn", label = "Original", audio = AudioTrack.SUB, languageCode = "bn"),
             ),
+            probed = true,
+            reachable = true,
         )
+        if (fallbacks.isEmpty()) return@coroutineScope listOf(primary)
+
+        val request = async { buildSourceRequest(animeId, episode) }
+        val others = fallbacks.map { source ->
+            async {
+                val languages = withTimeoutOrNull(probeTimeoutMs) {
+                    runCatching { source.languages(request.await()) }.getOrNull()
+                }.orEmpty()
+                ServerOption(
+                    server = source.server,
+                    languages = languages,
+                    probed = true,
+                    reachable = languages.isNotEmpty(),
+                )
+            }
+        }
+        listOf(primary) + others.awaitAll()
     }
 
     override suspend fun resolve(
@@ -122,8 +161,13 @@ class MovieLinkStreamRepository(
     ): Result<PlayableStream> = resolve(animeId, episode, audio, server = null, languageId = null)
 
     /**
-     * The server/language parameters are part of the interface, not of this catalogue: they are
-     * accepted and ignored (see the class KDoc). Only the episode and the link behind it matter.
+     * Resolves one episode, on [server] first when one is chosen.
+     *
+     * The order mirrors [StreamRepositoryImpl]: an explicit server is tried first, then the other
+     * servers catch its failure; `server = null` walks them in numeric order (primary, Castle,
+     * NetMirror). The stream is tagged with the server that actually produced it. Language ids are
+     * passed to the fallback sources verbatim (Castle's track id, NetMirror's language tag); the
+     * primary still has one track and ignores language.
      */
     override suspend fun resolve(
         animeId: Int,
@@ -142,7 +186,7 @@ class MovieLinkStreamRepository(
             )
         }
 
-        val key = Key(episode.id)
+        val key = Key(episode.id, server, languageId)
         val direct = episode.subUrl?.trim()?.takeIf { it.isNotEmpty() }
         if (direct != null) {
             read(key, direct)?.let {
@@ -160,20 +204,96 @@ class MovieLinkStreamRepository(
                 }
             }
 
-            val link = direct
-                ?: linkOf(animeId, episode).getOrElse { return@withLock Result.failure(it) }
+            val all = serverOrder()
+            val order = if (server == null || server !in all) all else listOf(server) + (all - server)
+            var request: SourceRequest? = null
+            var last: Result<PlayableStream>? = null
 
-            read(key, link)?.let { return@withLock Result.success(it) }
-
-            attempt(animeId, episode, link, audio)
-                // The server tag is the truth the menu shows; one server exists, so it is PRIMARY.
-                .map { stream -> stream.copy(server = StreamServer.PRIMARY) }
-                .onSuccess { stream ->
-                    store(key, Entry(stream, link, clock()))
-                    log("movielink resolved ep${episode.id} ${stream.container} ${stream.masterUrl.take(48)}")
+            for (candidate in order) {
+                var resolvedLink: String? = null
+                val attempt: Result<PlayableStream>? = when (candidate) {
+                    StreamServer.PRIMARY -> {
+                        val link = direct ?: linkOf(animeId, episode).getOrElse { error ->
+                            last = Result.failure(error)
+                            null
+                        }
+                        if (link == null) {
+                            null
+                        } else {
+                            resolvedLink = link
+                            // A fresh link from the provider can differ from a cached entry.
+                            read(key, link)?.let { return@withLock Result.success(it) }
+                            attempt(animeId, episode, link, audio)
+                                .map { stream -> stream.copy(server = StreamServer.PRIMARY) }
+                        }
+                    }
+                    else -> {
+                        val source = fallbacks.firstOrNull { it.server == candidate }
+                        if (source == null) {
+                            Result.failure(ResolveException.NotFound("no such server"))
+                        } else {
+                            val identity = direct.orEmpty()
+                            read(key, identity)?.let { return@withLock Result.success(it) }
+                            val built = request ?: buildSourceRequest(animeId, episode).also { request = it }
+                            attemptFallback(source, built, audio, languageId)
+                                .map { stream -> stream.copy(server = candidate) }
+                        }
+                    }
                 }
-                .onFailure { error -> log("movielink failed ep${episode.id}: ${error.message}") }
+                if (attempt == null) continue
+
+                if (attempt.isSuccess) {
+                    val stream = attempt.getOrThrow()
+                    val linkIdentity = if (candidate == StreamServer.PRIMARY) {
+                        resolvedLink ?: direct.orEmpty()
+                    } else {
+                        direct.orEmpty()
+                    }
+                    store(key, Entry(stream, linkIdentity, clock()))
+                    log("movielink resolved ep${episode.id} via $candidate ${stream.container} ${stream.masterUrl.take(48)}")
+                    return@withLock Result.success(stream)
+                }
+                last = attempt
+            }
+
+            val failure = last
+                ?: Result.failure(ResolveException.NotFound("no server for episode ${episode.id}"))
+            log("movielink failed ep${episode.id}: ${failure.exceptionOrNull()?.message}")
+            failure
         }
+    }
+
+    /** Configured servers in numeric order: PRIMARY always, then every provisioned fallback. */
+    private fun serverOrder(): List<StreamServer> = buildList {
+        add(StreamServer.PRIMARY)
+        fallbacks.map { it.server }.distinct().forEach { server ->
+            if (server != StreamServer.PRIMARY) add(server)
+        }
+    }
+
+    /** What a fallback needs to find the title: MovieLink row metadata plus the episode row. */
+    private suspend fun buildSourceRequest(animeId: Int, episode: Episode): SourceRequest {
+        val title = runCatching { titleOf(animeId) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        return SourceRequest(
+            episode = episode,
+            anilistId = null,
+            titles = listOfNotNull(title),
+            year = runCatching { yearOf(animeId) }.getOrNull(),
+            isSeries = runCatching { isSeriesOf(animeId) }.getOrNull(),
+        )
+    }
+
+    private suspend fun attemptFallback(
+        source: FallbackStreamSource,
+        request: SourceRequest,
+        audio: AudioTrack,
+        languageId: String?,
+    ): Result<PlayableStream> = try {
+        source.resolve(request, audio, languageId)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Result.failure(classify(error))
     }
 
     override suspend fun invalidate(episodeId: Long) {
@@ -385,6 +505,7 @@ class MovieLinkStreamRepository(
         const val CACHE_TTL_MS = 15 * 60 * 1000L
         const val MAX_ENTRIES = 24
         const val INITIAL_CAPACITY = 16
+        const val PROBE_TIMEOUT_MS = 3_000L
 
         const val HTTP_FORBIDDEN = 403
         const val HTTP_NOT_FOUND = 404

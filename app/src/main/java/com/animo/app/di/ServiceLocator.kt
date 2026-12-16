@@ -20,6 +20,7 @@ import com.animo.app.domain.model.AudioTrack
 import com.animo.app.domain.model.PlayableStream
 import com.animo.app.data.repo.RoutingStreamRepository
 import com.animo.app.domain.repo.AnimeRepository
+import com.animo.app.domain.repo.FallbackStreamSource
 import com.animo.app.domain.repo.HindiCatalog
 import com.animo.app.domain.repo.StreamRepository
 import com.animo.app.data.repo.MovieLinkStreamRepository
@@ -247,6 +248,11 @@ object ServiceLocator {
     fun registerMovieLink(
         provider: com.animo.app.data.remote.provider.movielink.MovieLinkProvider,
         resolver: com.animo.app.player.movielink.MovieLinkStreamResolver,
+        /**
+         * Multi-audio fallback servers for the catalogue (Castle, NetMirror). Empty when their
+         * vault slots are not provisioned, which leaves the catalogue primary-only.
+         */
+        fallbacks: List<FallbackStreamSource> = emptyList(),
     ) {
         val syncer = MovieLinkSyncer(
             catalogue = provider,
@@ -265,6 +271,14 @@ object ServiceLocator {
                 episodeDao.findById(episodeId)?.let { row -> episodeDao.upsert(row.copy(subUrl = link)) }
             },
             log = AppLog::d,
+            fallbacks = fallbacks,
+            // Fallback sources search by title; the catalogue row carries it, its year and its shape.
+            titleOf = { id -> animeDao.findById(id)?.title },
+            yearOf = { id -> animeDao.findById(id)?.year },
+            isSeriesOf = { id ->
+                animeDao.findById(id)?.contentKind
+                    ?.equals(com.animo.app.domain.model.ContentKind.SERIES.name, ignoreCase = true)
+            },
         )
         movieLinkRef.set(MovieLinkBundle(syncer, stream))
         AppLog.i("second catalogue registered")
