@@ -12,6 +12,7 @@ import com.animo.app.di.ServiceLocator
 import com.animo.app.player.MegaplayStreamResolver
 import com.animo.app.player.castle.CastleSource
 import com.animo.app.player.movielink.MovieLinkStreamResolver
+import com.animo.app.player.moviebox.MovieBoxSource
 import com.animo.app.player.netmirror.NetMirrorSource
 import com.animo.app.provider.ProviderKey
 import com.animo.app.provider.ProviderVault
@@ -59,6 +60,9 @@ class AnimoApp : Application() {
             val castleHost = ProviderVault.optionalUrl(ProviderKey.CASTLE_API)?.trim()?.takeIf { it.isNotEmpty() }
             val netMirrorApi = ProviderVault.optionalUrl(ProviderKey.NETMIRROR_API)?.trim()?.takeIf { it.isNotEmpty() }
             val netMirrorReferer = ProviderVault.optionalUrl(ProviderKey.NETMIRROR_REFERER)?.trim()?.takeIf { it.isNotEmpty() }
+            val movieBoxApi = ProviderVault.optionalUrl(ProviderKey.MOVIEBOX_API)?.trim()?.takeIf { it.isNotEmpty() }
+            val movieBoxHost = ProviderVault.optionalUrl(ProviderKey.MOVIEBOX_HOST)?.trim()?.takeIf { it.isNotEmpty() }
+            val movieBoxReferer = ProviderVault.optionalUrl(ProviderKey.MOVIEBOX_REFERER)?.trim()?.takeIf { it.isNotEmpty() }
             val fallbacks = buildList {
                 if (castleHost != null) {
                     add(CastleSource(client = ServiceLocator.httpClient, api = { castleHost }, log = AppLog::d))
@@ -76,6 +80,23 @@ class AnimoApp : Application() {
                     AppLog.w(
                         "NetMirror fallback skipped: slots ${ProviderKey.NETMIRROR_API.slot}/" +
                             "${ProviderKey.NETMIRROR_REFERER.slot} must both be provisioned",
+                    )
+                }
+                if (movieBoxApi != null && movieBoxHost != null && movieBoxReferer != null) {
+                    add(
+                        MovieBoxSource(
+                            client = ServiceLocator.httpClient,
+                            api = { movieBoxApi },
+                            host = { movieBoxHost },
+                            referer = { movieBoxReferer },
+                            log = AppLog::d,
+                        ),
+                    )
+                } else if (movieBoxApi != null || movieBoxHost != null || movieBoxReferer != null) {
+                    AppLog.w(
+                        "MovieBox fallback skipped: slots ${ProviderKey.MOVIEBOX_API.slot}/" +
+                            "${ProviderKey.MOVIEBOX_HOST.slot}/${ProviderKey.MOVIEBOX_REFERER.slot} " +
+                            "must all be provisioned",
                     )
                 }
             }

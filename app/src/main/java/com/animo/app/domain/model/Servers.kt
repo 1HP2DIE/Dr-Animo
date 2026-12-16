@@ -25,7 +25,10 @@ enum class StreamServer(val number: Int) {
     CASTLE(5),
 
     /** NetMirror TV API: OTP session token, per-platform catalog, multi-audio HLS master. */
-    NETMIRROR(6);
+    NETMIRROR(6),
+
+    /** MovieBox H5 BFF: guest JWT, per-language dub subjects, signed progressive MP4. */
+    MOVIEBOX(7);
 
     /**
      * User-facing server name. Branded names for the MovieLink fallbacks (their chip says
@@ -35,6 +38,7 @@ enum class StreamServer(val number: Int) {
     val label: String get() = when (this) {
         CASTLE -> "Castle"
         NETMIRROR -> "NetMirror"
+        MOVIEBOX -> "MovieBox"
         else -> "Server $number"
     }
 

@@ -58,6 +58,10 @@ enum class ProviderKey(val slot: String) {
     /** MovieLink fallback 2: NetMirror TV API origin and the Referer its playlists expect. */
     NETMIRROR_API("netmirror_api"),
     NETMIRROR_REFERER("netmirror_referer"),
+    /** MovieLink fallback 3: MovieBox H5 BFF root, `?host=` parameter, and metadata Referer. */
+    MOVIEBOX_API("moviebox_api"),
+    MOVIEBOX_HOST("moviebox_host"),
+    MOVIEBOX_REFERER("moviebox_referer"),
 
     /** Community opening/ending timestamps, for sources that publish no markers. */
     SKIP_TIMES_API("skip_api"),

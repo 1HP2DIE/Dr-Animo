@@ -48,6 +48,9 @@ class MovieBoxClient(
     private val origin: String = refererOrigin.trim().trimEnd('/')
     private val siteReferer: String = origin + "/"
 
+    /** The desktop Chrome UA the BFF expects; also used by the source for media requests. */
+    val mediaUserAgent: String get() = userAgent
+
     @Volatile
     private var bearer: String? = null
 
@@ -116,11 +119,9 @@ class MovieBoxClient(
         isSeries: Boolean,
         lang: String = "en",
     ): MovieBoxPlay {
-        val domain = playerDomain()
-        val referer = MovieBoxProtocol.playerReferer(
-            domain = domain,
-            detailPath = detailPath,
+        val referer = refererFor(
             subjectId = subjectId,
+            detailPath = detailPath,
             season = season,
             episode = episode,
             isSeries = isSeries,
@@ -138,6 +139,27 @@ class MovieBoxClient(
         }
         return MovieBoxProtocol.parsePlay(body)
     }
+
+    /**
+     * The exact player-page Referer for one subject/episode. Public so the resolver can hand the
+     * same value to Media3 for the MP4 Range requests (the CDN answers 429 without it).
+     */
+    suspend fun refererFor(
+        subjectId: String,
+        detailPath: String,
+        season: Int,
+        episode: Int,
+        isSeries: Boolean,
+        lang: String = "en",
+    ): String = MovieBoxProtocol.playerReferer(
+        domain = playerDomain(),
+        detailPath = detailPath,
+        subjectId = subjectId,
+        season = season,
+        episode = episode,
+        isSeries = isSeries,
+        lang = lang,
+    )
 
     /** `GET /subject/caption` → signed SRT URLs for one stream id. */
     suspend fun captions(
@@ -235,11 +257,12 @@ class MovieBoxClient(
 
     private fun String.encoded(): String = java.net.URLEncoder.encode(this, "UTF-8").replace("+", "%20")
 
-    private companion object {
+    companion object {
+        /** Desktop Chrome UA the BFF expects on metadata, play and media requests. */
         const val UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
-        val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+        private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     }
 }
 
