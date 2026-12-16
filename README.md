@@ -4,7 +4,7 @@
 (no WebView). *Only Dr Animo can be hidden under the black hole.*
 
 [**Download the latest APK**](https://github.com/1HP2DIE/Dr-Animo/releases/latest) ·
-[Website](https://1hp2die.github.io/Dr-Animo/) · v1.9.0 · 26.9 MB · Android 7.0+ · MIT
+[Website](https://1hp2die.github.io/Dr-Animo/) · v1.12.0 · 5.4 MB · Android 7.0+ · MIT
 
 ```
 anikotoapi.site ──► OkHttp (2.2 s throttle) ──► Room (source of truth) ──► Compose UI
@@ -28,8 +28,8 @@ Signed APK: [Releases](https://github.com/1HP2DIE/Dr-Animo/releases) — grab th
 (minSdk 24).
 
 Dr Animo is distributed **APK-only** — there is no Play Store listing, no advertising SDK and no
-telemetry. The package id is `com.animo.app`; the current build is 1.9.0 (versionCode 13),
-SHA-256 `4cb2acfd9beb02bcda8ac23c20c3b00125a3ce25183eec0599ddc98ac4d737e6`.
+telemetry. The package id is `com.animo.app`; the current build is 1.12.0 (versionCode 23),
+SHA-256 `66d3ff4520f6452d0476f0b273520b5295ec9f713a528d1e2f7db68094665e94`.
 
 ## Install
 
@@ -115,8 +115,8 @@ in Room, native HLS playback on Media3/ExoPlayer, no WebView renderer.
 
 **Which Android versions?** Android 7.0 (API 24) and newer; the manifest compiles against API 35.
 
-**How do I install it?** Download `Animo-1.9.0.apk` from Releases and sideload it
-(`adb install -r Animo-1.9.0.apk`), or open the APK on the device with "install unknown apps" allowed.
+**How do I install it?** Download `Animo-1.12.0.apk` from Releases and sideload it
+(`adb install -r Animo-1.12.0.apk`), or open the APK on the device with "install unknown apps" allowed.
 
 **Does it work offline?** Browsing, search and progress are local; video playback needs a connection.
 
