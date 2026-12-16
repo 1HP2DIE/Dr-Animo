@@ -64,18 +64,31 @@ internal object ChallengeMarkers {
     /** The cookie Cloudflare issues once its JS challenge passes. */
     val DEFAULT_CLEARANCE_COOKIES: Set<String> = setOf("cf_clearance")
 
-    private val markers = listOf(
+    /**
+     * Markers that only appear on an interstitial, never on a content page.
+     */
+    private val strongMarkers = listOf(
         "just a moment",
-        "cf_chl",
         "attention required",
         "checking your browser",
         "checking if the site connection is secure",
         "verifying you are human",
         "enable javascript and cookies to continue",
         "cf-browser-verification",
+        "cf_chl_",
         "ddos-guard",
-        "challenge-platform",
     )
+
+    /**
+     * Cloudflare injects its JS-detection bootstrap (`/cdn-cgi/challenge-platform/scripts/jsd/
+     * main.js` + `__CF$cv$params`) into **ordinary** pages too, so this is only a hint. It counts
+     * when the document has no real content title — a 19 KB player shell (`/p/<token>`) carries a
+     * normal `<title>` and was being misread as a challenge, which collapsed every MovieLink
+     * episode load into "no playable entry".
+     */
+    private const val SCRIPT_MARKER = "challenge-platform"
+
+    private val TITLE = Regex("(?is)<title[^>]*>(.*?)</title>")
 
     /**
      * True when [body] (optionally accompanied by a `cf-mitigated` header value) looks like an
@@ -85,7 +98,14 @@ internal object ChallengeMarkers {
         if (mitigated?.contains("challenge", ignoreCase = true) == true) return true
         if (body.isEmpty()) return false
         if (body.length > MAX_CHALLENGE_CHARS) return false
-        return markers.any { body.contains(it, ignoreCase = true) }
+        val haystack = body.lowercase()
+        if (strongMarkers.any { it in haystack }) return true
+        if (SCRIPT_MARKER in haystack) {
+            val title = TITLE.find(body)?.groupValues?.getOrNull(1).orEmpty().lowercase()
+            val titleLooksReal = title.isNotBlank() && strongMarkers.none { it in title }
+            if (!titleLooksReal) return true
+        }
+        return false
     }
 
     /** Same verdict given an HTTP status and the `cf-mitigated` header. */
