@@ -1,23 +1,70 @@
 {
   "schema": 1,
-  "generated": "2026-11-26T08:52:35Z",
+  "generated": "2026-12-16T07:53:05Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
-  "totalReleases": 8,
+  "totalReleases": 9,
   "latest": {
-    "version": "1.12.0",
-    "versionCode": 23,
-    "date": "26 Nov 2026",
-    "headline": "Films and series from the second catalogue play again when their player link has expired.",
-    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.12.0.apk",
-    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.12.0/Animo-1.12.0.apk",
-    "apkName": "Animo-1.12.0.apk",
-    "sizeBytes": 5698371,
-    "sha256": "66d3ff4520f6452d0476f0b273520b5295ec9f713a528d1e2f7db68094665e94",
-    "publishedAt": "2026-11-26T08:52:26Z",
-    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.12.0"
+    "version": "1.13.0",
+    "versionCode": 24,
+    "date": "16 Dec 2026",
+    "headline": "More ways to watch: extra playback servers, category shortcuts on Home, and one refresh that updates every catalogue.",
+    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.13.0.apk",
+    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.13.0/Animo-1.13.0.apk",
+    "apkName": "Animo-1.13.0.apk",
+    "sizeBytes": 5787107,
+    "sha256": "20eeba59aaefaaa4b2b983ad431f2f2ffebd22e1ebb2b7828569adca7c567ffd",
+    "publishedAt": "2026-12-16T07:52:57Z",
+    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.13.0"
   },
   "releases": [
+    {
+      "version": "1.13.0",
+      "versionCode": 24,
+      "tag": "v1.13.0",
+      "date": "16 Dec 2026",
+      "publishedAt": "2026-12-16T07:52:57Z",
+      "headline": "More ways to watch: extra playback servers, category shortcuts on Home, and one refresh that updates every catalogue.",
+      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.13.0/Animo-1.13.0.apk",
+      "apkName": "Animo-1.13.0.apk",
+      "sizeBytes": 5787107,
+      "sha256": "20eeba59aaefaaa4b2b983ad431f2f2ffebd22e1ebb2b7828569adca7c567ffd",
+      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.13.0",
+      "changes": [
+        {
+          "kind": "NEW",
+          "text": "Extra playback servers for films and series \u2014 with multi-language audio and subtitles \u2014 so a title still plays when its main server is down"
+        },
+        {
+          "kind": "NEW",
+          "text": "A new server for anime, adding extra sources and languages to the server menu"
+        },
+        {
+          "kind": "NEW",
+          "text": "Home category shortcuts: Anime, Dubbed [EN], Hindi [Anime], Movies, Movies [HI] and Categories, which opens the genre chooser"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "Pull down on Home or tap Sync now in the drawer to refresh every enabled catalogue \u2014 anime, Hindi and films \u2014 in one go"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "The Hindi catalogue now picks up newly added titles on every sync, not only the first one"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "A server that does not have a title now says so instead of playing a different film with a similar name"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "The server menu names each extra server and lists the languages it really carries"
+        },
+        {
+          "kind": "FIXED",
+          "text": "Some film and series episode lists failed to load even though the title page worked"
+        }
+      ]
+    },
     {
       "version": "1.12.0",
       "versionCode": 23,
@@ -175,53 +222,6 @@
         {
           "kind": "FIXED",
           "text": "Changing episode no longer carries a language the new episode does not have, which could start it in the wrong audio or not at all"
-        }
-      ]
-    },
-    {
-      "version": "1.8.0",
-      "versionCode": 10,
-      "tag": "v1.8.0",
-      "date": "19 Nov 2026",
-      "publishedAt": "2026-11-20T05:42:10Z",
-      "headline": "Every genre on a title page is now a shortcut, and a sleep timer that puts the phone to sleep.",
-      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.8.0/Animo-1.8.0.apk",
-      "apkName": "Animo-1.8.0.apk",
-      "sizeBytes": 5334988,
-      "sha256": "619e47d151125c01d44b7b423496319799aa3779d776fdcd297d264d105fb6c4",
-      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.8.0",
-      "changes": [
-        {
-          "kind": "NEW",
-          "text": "Tap a genre on any title page to see everything else in it, already filtered"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "Back from a genre returns to the title you came from, not to the top of the app"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "The sleep timer runs on the clock: pausing the video no longer pauses the countdown"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "When the timer runs out the episode is stopped, not paused, and the phone is left free to go to sleep"
-        },
-        {
-          "kind": "FIXED",
-          "text": "The sleep timer keeps running through a rotation or a trip to picture-in-picture; it used to vanish while the episode kept playing"
-        },
-        {
-          "kind": "FIXED",
-          "text": "The sleep menu shows the real time left instead of the time you picked"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Tapping the same length again restarts the countdown instead of doing nothing"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Stop at end of episode no longer stays armed after the episode has finished"
         }
       ]
     }
