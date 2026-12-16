@@ -43,14 +43,21 @@ object FallbackMatch {
         val wanted = normalizeTitle(wantedTitle)
         if (candidate.isEmpty() || wanted.isEmpty()) return Int.MIN_VALUE
         if (candidate == wanted) return 100
-        if (candidate.startsWith(wanted) || wanted.startsWith(candidate)) return 60
+        // A provider row may append decorations ("… (1986)", "… [Hindi]", "… and the Legend of…"),
+        // so the candidate being a strict prefix of the wanted title is a real match. The reverse
+        // is NOT: a truncated provider row ("The Great" for "The Great Mouse Detective") used to
+        // score 60 and play the wrong film. Require the prefix to stop at a word boundary.
+        if (candidate.startsWith(wanted) && candidate.getOrNull(wanted.length)?.isLetterOrDigit() == false) {
+            return 60
+        }
 
         val candidateTokens = tokens(candidate).toSet()
         val wantedTokens = tokens(wanted).toSet()
         val common = candidateTokens.count { it in wantedTokens }
         if (common == 0) return Int.MIN_VALUE
         val ratio = common.toDouble() / maxOf(candidateTokens.size, wantedTokens.size)
-        if (ratio < 0.5) return Int.MIN_VALUE
+        // Majority overlap only: 2 of 4 tokens ("the great") is a generic coincidence, not a match.
+        if (ratio < 0.6) return Int.MIN_VALUE
         return (ratio * 60).toInt().coerceAtLeast(20)
     }
 
