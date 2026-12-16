@@ -45,7 +45,7 @@ object NetMirrorProtocol {
         val type: String? = null,
     )
 
-    data class Season(val id: String, val number: Int)
+    data class Season(val id: String, val number: Int, val maxEpisode: Int? = null)
 
     data class Episode(val id: String, val season: Int? = null, val number: Int? = null)
 
@@ -113,7 +113,7 @@ object NetMirrorProtocol {
         return array.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val id = obj.str("id", "seriesId", "movieId", "titleId") ?: return@mapNotNull null
-            val title = obj.str("title", "name", "movieTitle", "seriesName") ?: return@mapNotNull null
+            val title = obj.str("t", "title", "name", "movieTitle", "seriesName") ?: return@mapNotNull null
             val year = obj.int("year", "releaseYear", "release_year")
                 ?: FallbackMatch.yearIn(obj.str("releaseDate", "release_date", "releaseTime"))
             SearchHit(
@@ -174,10 +174,15 @@ object NetMirrorProtocol {
         var selectedSeasonNumber: Int? = null
         seasonsArray?.forEachIndexed { index, element ->
             val obj = element as? JsonObject ?: return@forEachIndexed
-            val number = obj.int("number", "seasonNumber", "season", "sNum", "s")
+            val label = obj.str("s", "name", "label", "title")
+            val number = obj.int("number", "seasonNumber", "season", "sNum")
+                ?: FallbackMatch.seasonFromTitle(label)
+                ?: DIGITS.find(label.orEmpty())?.value?.toIntOrNull()
                 ?: (index + 1)
             val id = obj.str("id", "seasonId", "season_id").orEmpty()
-            if (id.isNotEmpty()) seasons += Season(id, number)
+            val maxEpisode = obj.int("maxEp", "maxEpisode", "episodes", "epCount")
+                ?: EP_COUNT.find(label.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+            if (id.isNotEmpty()) seasons += Season(id, number, maxEpisode)
             if (obj.bool("selected") == true) selectedSeasonNumber = number
             nestedEpisodes += parseEpisodes(obj["episodes"] as? JsonArray, number)
         }
@@ -283,6 +288,14 @@ object NetMirrorProtocol {
 
     // ------------------------------------------------------------------ helpers
 
+    /** `episodes.php?id=<seasonId>` response → episodes. */
+    fun episodes(body: String): List<Episode> {
+        val root = parseObject(body) ?: return emptyList()
+        val data = root["data"] as? JsonObject
+        val array = (root["episodes"] as? JsonArray) ?: (data?.get("episodes") as? JsonArray)
+        return parseEpisodes(array, null)
+    }
+
     private fun parseEpisodes(array: JsonArray?, defaultSeason: Int?): List<Episode> =
         array?.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
@@ -291,10 +304,24 @@ object NetMirrorProtocol {
             Episode(
                 id = id,
                 season = obj.int("sNum", "season", "seasonNum", "seasonNumber", "s")
+                    ?: seasonFromInfo(obj["info"])
                     ?: defaultSeason,
                 number = obj.int("ep", "epNum", "episode", "number", "episodeNumber", "e"),
             )
         }.orEmpty()
+
+    /** The live `info` array carries `["E1","S5","71m"]`; pull the season from the `S<n>` token. */
+    private fun seasonFromInfo(element: JsonElement?): Int? {
+        val array = element as? JsonArray ?: return null
+        for (item in array) {
+            val value = (item as? JsonPrimitive)?.contentOrNull?.trim() ?: continue
+            INFO_SEASON.find(value)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        }
+        return null
+    }
+
+    private val EP_COUNT = Regex("""\(\s*(\d+)\s*(?:EP|Episodes?|EPISODES?)\s*\)""", RegexOption.IGNORE_CASE)
+    private val INFO_SEASON = Regex("""^S(\d{1,2})$""", RegexOption.IGNORE_CASE)
 
     private fun firstArray(root: JsonObject): JsonArray? {
         val directKeys = listOf("searchResult", "results", "rows", "items", "searchResults")

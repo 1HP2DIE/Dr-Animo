@@ -218,36 +218,87 @@ class NetMirrorSource(
         val targetId = if (!isSeries) {
             post.mainId?.trim()?.takeIf { it.isNotEmpty() } ?: hit.id
         } else {
-            pickEpisode(post, request) ?: return null
+            pickEpisode(post, request, ott) ?: return null
         }
         return Target(episodeId = targetId, ott = ott, title = postTitle)
     }
 
     /**
-     * MovieLink episode number → NetMirror episode id. Mirrors the Castle heuristic:
-     * explicit `S2 · Ep 1` in the episode title picks that season and local number; otherwise an
-     * episode whose provider number equals the MovieLink number wins; failing that the flattened
-     * list is indexed positionally (`number - 1`).
+     * MovieLink episode number → NetMirror episode id.
+     *
+     * `post.php` returns the seasons list (`season[]` with ids) plus, by default, the episodes of
+     * the platform's selected season (usually the latest). A requested season is loaded through
+     * `episodes.php?id=<seasonId>`. Mapping:
+     * 1. an explicit `S2 · Ep 1` in the episode title picks that season and its local number;
+     * 2. otherwise, when every season publishes an episode count (`Season 1 (8 EP)`), the global
+     *    MovieLink number is walked across seasons to a (season, local) pair;
+     * 3. a single season (or unknown lengths) falls back to season 1 / the first season and the
+     *    positional episode number.
+     * Within the season the matching `ep` number wins, then the positional index.
      */
-    private fun pickEpisode(post: NetMirrorProtocol.Post, request: SourceRequest): String? {
-        val episodes = post.episodes
-        if (episodes.isEmpty()) return post.mainId?.takeIf { it.isNotBlank() }
+    private suspend fun pickEpisode(
+        post: NetMirrorProtocol.Post,
+        request: SourceRequest,
+        ott: String,
+    ): String? {
+        val seasons = post.seasons.filter { it.number > 0 }.sortedBy { it.number }
+        if (post.episodes.isEmpty() && post.mainId != null && seasons.isEmpty()) {
+            return post.mainId.takeIf { it.isNotBlank() }
+        }
 
         val hintSeason = FallbackMatch.seasonFromTitle(request.episode.title)
         val hintEpisode = FallbackMatch.episodeFromTitle(request.episode.title)
-        if (hintSeason != null) {
-            val inSeason = episodes.filter {
-                it.season == hintSeason || (it.season == null && hintSeason == 1)
+        val desired: Pair<Int, Int> = when {
+            hintSeason != null -> hintSeason to (hintEpisode ?: request.episode.number)
+            seasons.size == 1 -> seasons[0].number to request.episode.number
+            seasons.isNotEmpty() && seasons.all { (it.maxEpisode ?: 0) > 0 } -> {
+                val number = request.episode.number.coerceAtLeast(1)
+                var consumed = 0
+                var picked = seasons.last().number to (number - consumed)
+                for (season in seasons) {
+                    val length = season.maxEpisode ?: continue
+                    if (number <= consumed + length) {
+                        picked = season.number to (number - consumed)
+                        break
+                    }
+                    consumed += length
+                }
+                picked
             }
-            val local = hintEpisode ?: request.episode.number
-            val chosen = inSeason.firstOrNull { it.number == local }
-                ?: inSeason.getOrNull(local - 1)
-                ?: return null
-            return chosen.id
+            seasons.isNotEmpty() -> seasons.first().number to request.episode.number
+            else -> 1 to request.episode.number
         }
+        val (seasonNumber, localNumber) = desired
 
-        episodes.firstOrNull { it.number == request.episode.number }?.let { return it.id }
-        return episodes.getOrNull(request.episode.number - 1)?.id
+        val chosenSeason = seasons.firstOrNull { it.number == seasonNumber }
+            ?: seasons.getOrNull(seasonNumber - 1)
+        val postFirstSeason = post.episodes.firstOrNull()?.season
+        val episodes = when {
+            chosenSeason != null && chosenSeason.id.isNotBlank() &&
+                postFirstSeason != null && postFirstSeason != chosenSeason.number -> {
+                fetchEpisodes(chosenSeason.id, ott).ifEmpty { post.episodes }
+            }
+            chosenSeason != null && chosenSeason.id.isNotBlank() && post.episodes.isEmpty() -> {
+                fetchEpisodes(chosenSeason.id, ott)
+            }
+            else -> post.episodes
+        }
+        if (episodes.isEmpty()) return post.mainId?.takeIf { it.isNotBlank() }
+
+        val inSeason = if (episodes.any { it.season != null }) {
+            episodes.filter {
+                it.season == seasonNumber || (it.season == null && seasonNumber == 1)
+            }.ifEmpty { episodes }
+        } else {
+            episodes
+        }
+        inSeason.firstOrNull { it.number == localNumber }?.let { return it.id }
+        return inSeason.getOrNull(localNumber - 1)?.id
+    }
+
+    private suspend fun fetchEpisodes(seasonId: String, ott: String): List<NetMirrorProtocol.Episode> {
+        val json = fetchJson("/newtv/episodes.php?id=${encode(seasonId)}", ott)
+        return NetMirrorProtocol.episodes(json.toString())
     }
 
     // ------------------------------------------------------------------ API calls

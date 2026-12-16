@@ -26,19 +26,26 @@ class NetMirrorProtocolTest {
     }
 
     @Test
-    fun `search hits parse from the searchResult array and match by title`() {
+    fun `search hits parse the live t field and match by title`() {
         val body = """
-            {"searchResult":[
-              {"id":"80057281","title":"Stranger Things","year":2016,"type":"tv"},
-              {"id":"999","title":"Stranger Things: The First Shadow","year":2023,"type":"movie"}
+            {"ott":"nf","status":"y","searchResult":[
+              {"id":"81476453","t":"RRR (Hindi)"},
+              {"id":"80182655","t":"Hunterrr"}
             ]}
         """.trimIndent()
         val hits = NetMirrorProtocol.searchHits(body)
         assertEquals(2, hits.size)
-        assertEquals("80057281", hits[0].id)
-        assertEquals(2016, hits[0].year)
-        val match = NetMirrorProtocol.match(hits, "Stranger Things", 2016, isSeries = true)
-        assertEquals("80057281", match?.id)
+        assertEquals("81476453", hits[0].id)
+        assertEquals("RRR (Hindi)", hits[0].title)
+        assertEquals("81476453", NetMirrorProtocol.match(hits, "RRR", 2022, isSeries = false)?.id)
+    }
+
+    @Test
+    fun `search hits also accept the older title field`() {
+        val body = """{"searchResult":[{"id":"80057281","title":"Stranger Things","year":2016,"type":"tv"}]}"""
+        val hits = NetMirrorProtocol.searchHits(body)
+        assertEquals("Stranger Things", hits.single().title)
+        assertEquals(2016, hits.single().year)
     }
 
     @Test
@@ -59,6 +66,51 @@ class NetMirrorProtocolTest {
         assertEquals(1, post.episodes[0].season)
         assertEquals(1, post.episodes[0].number)
         assertTrue(NetMirrorProtocol.isSeriesPost(post))
+    }
+
+    @Test
+    fun `live post shape parses season labels, selected flag, info season and ep count`() {
+        val body = """
+            {"status":"ok","title":"Stranger Things","main_id":"80057281","year":"2016","type":"t",
+             "season":[
+               {"s":"Season 1 (8 EP)","id":"80077209","selected":false},
+               {"s":"Season 5 (8 EP)","id":"81297917","selected":true}
+             ],
+             "episodes":[
+               {"id":"81599029","t":"Chapter One","ep":"1","info":["E1","S5","71m"]},
+               {"id":"81599030","t":"Chapter Two","ep":"2","info":["E2","S5","57m"]}
+             ]}
+        """.trimIndent()
+        val post = NetMirrorProtocol.post(body)
+        assertNotNull(post)
+        assertEquals("Stranger Things", post!!.title)
+        assertEquals(2016, post.year)
+        assertEquals("80057281", post.mainId)
+        assertEquals(2, post.seasons.size)
+        assertEquals(1, post.seasons[0].number)
+        assertEquals(8, post.seasons[0].maxEpisode)
+        assertEquals("81297917", post.seasons[1].id)
+        assertEquals(8, post.seasons[1].maxEpisode)
+        assertEquals(2, post.episodes.size)
+        assertEquals(5, post.episodes[0].season)
+        assertEquals(1, post.episodes[0].number)
+        assertTrue(NetMirrorProtocol.isSeriesPost(post))
+    }
+
+    @Test
+    fun `episodes endpoint parses a season list`() {
+        val body = """
+            {"ott":"nf","episodes":[
+              {"id":"80077368","t":"Chapter One: The Vanishing of Will Byers","ep":"1","info":["E1","S1","49m"]},
+              {"id":"80077369","ep":"2","info":["E2","S1","55m"]}
+            ],"nextPageShow":0,"nextPage":2,"nextPageSeason":"80077209"}
+        """.trimIndent()
+        val episodes = NetMirrorProtocol.episodes(body)
+        assertEquals(2, episodes.size)
+        assertEquals("80077368", episodes[0].id)
+        assertEquals(1, episodes[0].season)
+        assertEquals(1, episodes[0].number)
+        assertEquals(2, episodes[1].number)
     }
 
     @Test
