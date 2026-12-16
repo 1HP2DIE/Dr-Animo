@@ -28,6 +28,21 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.13.0",
+            date = "16 Dec 2026",
+            headline = "More ways to watch: extra playback servers, category shortcuts on Home, and one refresh that updates every catalogue.",
+            changes = listOf(
+                Change(ChangeKind.NEW, "Extra playback servers for films and series — with multi-language audio and subtitles — so a title still plays when its main server is down"),
+                Change(ChangeKind.NEW, "A new server for anime, adding extra sources and languages to the server menu"),
+                Change(ChangeKind.NEW, "Home category shortcuts: Anime, Dubbed [EN], Hindi [Anime], Movies, Movies [HI] and Categories, which opens the genre chooser"),
+                Change(ChangeKind.IMPROVED, "Pull down on Home or tap Sync now in the drawer to refresh every enabled catalogue — anime, Hindi and films — in one go"),
+                Change(ChangeKind.IMPROVED, "The Hindi catalogue now picks up newly added titles on every sync, not only the first one"),
+                Change(ChangeKind.IMPROVED, "A server that does not have a title now says so instead of playing a different film with a similar name"),
+                Change(ChangeKind.IMPROVED, "The server menu names each extra server and lists the languages it really carries"),
+                Change(ChangeKind.FIXED, "Some film and series episode lists failed to load even though the title page worked"),
+            ),
+        ),
+        Release(
             version = "1.12.0",
             date = "26 Nov 2026",
             headline = "Films and series from the second catalogue play again when their player link has expired.",
