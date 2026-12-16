@@ -40,6 +40,7 @@ class PlayerSurfaceState(initialSpeed: Float = 1f) {
     private val speedState = mutableStateOf(initialSpeed)
     private val introState = mutableStateOf<LongRange?>(null)
     private val outroState = mutableStateOf<LongRange?>(null)
+    private val recapState = mutableStateOf<LongRange?>(null)
     private val streamState = mutableStateOf<com.animo.app.domain.model.PlayableStream?>(null)
 
     private var togglePlayPauseCommand: (() -> Unit)? = null
@@ -67,6 +68,9 @@ class PlayerSurfaceState(initialSpeed: Float = 1f) {
     /** Ending song, when the source marks one. Drives the "Up next" card. */
     val outro: LongRange? get() = outroState.value
 
+    /** "Previously on…" segment, when the source or community API marks one. Drives "Skip recap". */
+    val recap: LongRange? get() = recapState.value
+
     /**
      * The resolved stream, for what rides along with the video: side-car subtitles, the preview
      * sprite index, and the referer/user agent both of those hosts insist on.
@@ -75,16 +79,17 @@ class PlayerSurfaceState(initialSpeed: Float = 1f) {
 
     fun setStream(stream: com.animo.app.domain.model.PlayableStream) {
         streamState.value = stream
-        setMarkers(stream.intro, stream.outro)
+        setMarkers(stream.intro, stream.outro, stream.recap)
     }
 
     /**
      * Sources send `0..0` for "no marker" and the odd 1-second range; anything under five seconds
      * is not a song and must not grow a skip button.
      */
-    fun setMarkers(intro: LongRange?, outro: LongRange?) {
+    fun setMarkers(intro: LongRange?, outro: LongRange?, recap: LongRange? = null) {
         introState.value = intro?.takeIf { it.last - it.first >= MIN_MARKER_MS }
         outroState.value = outro?.takeIf { it.last - it.first >= MIN_MARKER_MS }
+        recapState.value = recap?.takeIf { it.last - it.first >= MIN_MARKER_MS }
     }
 
     fun update(

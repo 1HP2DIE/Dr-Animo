@@ -92,6 +92,7 @@ class MirrorStreamSource(
                 audio = if (dub) AudioTrack.DUB else AudioTrack.SUB,
                 intro = extras?.intro,
                 outro = extras?.outro,
+                recap = extras?.recap,
                 subtitles = extras?.subtitles.orEmpty(),
                 previewVtt = extras?.previewVtt,
                 container = StreamContainer.PROGRESSIVE,

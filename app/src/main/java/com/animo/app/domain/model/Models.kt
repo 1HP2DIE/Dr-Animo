@@ -108,6 +108,8 @@ data class PlayableStream(
     val thumbnails: String? = null,
     val intro: LongRange? = null,
     val outro: LongRange? = null,
+    /** "Previously on…" stretch, when the source or community API marks one. */
+    val recap: LongRange? = null,
     /** Side-car subtitle files the source publishes next to the video (fetched with [referer]). */
     val subtitles: List<StreamSubtitle> = emptyList(),
     /** WebVTT index of seek-preview sprites (fetched with [referer]); `null` when there is none. */

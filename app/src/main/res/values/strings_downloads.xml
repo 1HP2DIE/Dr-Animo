@@ -41,8 +41,16 @@
     <string name="ui_download_downloaded">Downloaded</string>
     <string name="ui_download_language">Language</string>
     <string name="ui_download_language_hint">Pick more than one to download each, e.g. SUB and DUB together</string>
+    <string name="ui_download_all_languages">Download all %1$d languages</string>
+    <string name="ui_download_all_languages_preparing">Checking all languages…</string>
     <string name="ui_download_loading_languages">Checking languages on every server…</string>
     <string name="ui_download_quality">Quality</string>
+    <string name="ui_download_tier_full_hd">Full HD</string>
+    <string name="ui_download_tier_hd">HD</string>
+    <string name="ui_download_tier_sd">SD</string>
+    <string name="ui_download_tier_low">Low</string>
+    <string name="ui_download_tier_original">Original</string>
+    <string name="ui_download_quality_bitrate">%1$s Mbps</string>
     <string name="ui_download_subtitles">Subtitles (CC)</string>
     <string name="ui_download_subtitles_auto">Auto</string>
     <string name="ui_download_subtitles_none">None</string>

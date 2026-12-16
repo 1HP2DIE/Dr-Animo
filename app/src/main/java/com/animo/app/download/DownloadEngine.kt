@@ -35,7 +35,7 @@ import javax.crypto.spec.SecretKeySpec
 class DownloadException(message: String) : IOException(message)
 
 /** A quality the viewer can pick before downloading. `height == 0` = the source names none. */
-data class QualityOption(val label: String, val height: Int)
+data class QualityOption(val label: String, val height: Int, val bitrateBps: Long = 0L)
 
 /**
  * Turns a resolved [PlayableStream] into **one ordinary video file**:
@@ -79,7 +79,7 @@ class DownloadEngine(client: OkHttpClient) {
             .filter { it.height > 0 }
             .distinctBy { it.height }
             .sortedByDescending { it.height }
-            .map { QualityOption("${it.height}p", it.height) }
+            .map { QualityOption("${it.height}p", it.height, it.bandwidth) }
             .ifEmpty { listOf(ORIGINAL) }
     }
 

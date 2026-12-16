@@ -5,8 +5,10 @@
 -->
 <resources>
     <string name="ui_player_ctl_skip_intro">Skip intro</string>
+    <string name="ui_player_ctl_skip_recap">Skip recap</string>
     <string name="ui_player_ctl_skip_outro">Skip outro</string>
     <string name="ui_player_ctl_chapter_intro">Intro</string>
+    <string name="ui_player_ctl_chapter_recap">Recap</string>
     <string name="ui_player_ctl_chapter_outro">Outro</string>
 
     <string name="ui_player_ctl_up_next">Up next</string>

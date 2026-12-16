@@ -65,6 +65,7 @@ import com.animo.app.subtitle.SubtitlePreset
 import com.animo.app.subtitle.SubtitleStyle
 import com.animo.app.subtitle.SubtitleStyleLimits
 import com.animo.app.subtitle.SubtitleStyles
+import com.animo.app.subtitle.SubtitleTiming
 import com.animo.app.subtitle.online.SubtitleLanguages
 import com.animo.app.subtitle.online.SubtitleResult
 import kotlin.math.roundToInt
@@ -159,6 +160,13 @@ internal fun SubtitlePane(
     SubtitlePreviewCard(
         style = state.style,
         sample = stringResource(R.string.ui_sub_preview_line),
+    )
+
+    // ------------------------------------------------------------ timing
+    SectionLabel(stringResource(R.string.ui_sub_section_timing))
+    SubtitleTimingCard(
+        offsetMs = state.style.timingOffsetMs,
+        onChange = { offset -> actions.onStyleChange(state.style.copy(timingOffsetMs = offset)) },
     )
 
     // ------------------------------------------------------------ tracks
@@ -535,6 +543,71 @@ internal fun SubtitlePane(
                 }
             },
         )
+    }
+}
+
+// ---------------------------------------------------------------- online results
+
+/** Global subtitle delay control: −0.1 s, reset, +0.1 s, with the current value always visible. */
+@Composable
+private fun SubtitleTimingCard(
+    offsetMs: Long,
+    onChange: (Long) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CardShape)
+            .background(colors.surfaceContainer)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.ui_sub_timing_label),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Pill(
+                label = stringResource(R.string.ui_sub_timing_earlier, SubtitleTiming.formatOffset(-SubtitleTiming.STEP_MS)),
+                selected = false,
+                onClick = { onChange(SubtitleTiming.adjust(offsetMs, -SubtitleTiming.STEP_MS)) },
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = SubtitleTiming.formatOffset(offsetMs),
+                style = MaterialTheme.typography.titleSmall,
+                color = if (offsetMs == 0L) colors.onSurface else colors.primary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            Pill(
+                label = stringResource(R.string.ui_sub_timing_later, SubtitleTiming.formatOffset(SubtitleTiming.STEP_MS)),
+                selected = false,
+                onClick = { onChange(SubtitleTiming.adjust(offsetMs, SubtitleTiming.STEP_MS)) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            modifier = Modifier.padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.ui_sub_timing_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                enabled = offsetMs != 0L,
+                onClick = { onChange(0L) },
+            ) {
+                Text(stringResource(R.string.ui_sub_timing_reset))
+            }
+        }
     }
 }
 

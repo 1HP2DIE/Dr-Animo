@@ -41,6 +41,7 @@ object MirrorProtocol {
         val outro: LongRange?,
         val subtitles: List<StreamSubtitle>,
         val previewVtt: String?,
+        val recap: LongRange? = null,
     )
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -104,6 +105,7 @@ object MirrorProtocol {
 
         val intro = range(root["intro_chapter"] as? JsonObject ?: chapterNamed("opening", "op", "intro"))
         val outro = range(root["outro_chapter"] as? JsonObject ?: chapterNamed("ending", "ed", "outro"))
+        val recap = range(root["recap_chapter"] as? JsonObject ?: chapterNamed("recap", "previously", "recap on"))
 
         val subtitles = (root["subtitles"] as? JsonArray).orEmpty().mapNotNull { element ->
             val track = element as? JsonObject ?: return@mapNotNull null
@@ -122,6 +124,7 @@ object MirrorProtocol {
             outro = outro,
             subtitles = subtitles,
             previewVtt = root.str("thumbnails_vtt")?.takeIf { it.startsWith("http") },
+            recap = recap,
         )
     }
 

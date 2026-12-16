@@ -38,6 +38,11 @@ data class SubtitleStyle(
     val horizontalMarginPercent: Float = 6f,
     val maxLines: Int = 3,
     val alignment: CueAlignment = CueAlignment.CENTER,
+    /**
+     * Global subtitle timing offset in milliseconds (`subdelay`). Lookups use `clock + offset`:
+     * positive shows lines earlier, negative delays them. `0` leaves timing untouched.
+     */
+    val timingOffsetMs: Long = 0L,
 )
 
 /** A named look. Built-in presets ship with the app; the rest are the viewer's own. */
@@ -63,6 +68,9 @@ object SubtitleStyleLimits {
     const val MAX_LINES_MAX = 4
     const val LETTER_SPACING_MIN = -0.02f
     const val LETTER_SPACING_MAX = 0.12f
+    const val TIMING_MIN_MS = -30_000L
+    const val TIMING_MAX_MS = 30_000L
+    const val TIMING_STEP_MS = 100L
 
     /** Clamps a style to the ranges above — a preset from an older build must not break layout. */
     fun sanitize(style: SubtitleStyle): SubtitleStyle = style.copy(
@@ -74,6 +82,7 @@ object SubtitleStyleLimits {
         lineHeight = style.lineHeight.coerceIn(0.9f, 2f),
         maxLines = style.maxLines.coerceIn(MAX_LINES_MIN, MAX_LINES_MAX),
         letterSpacing = style.letterSpacing.coerceIn(LETTER_SPACING_MIN, LETTER_SPACING_MAX),
+        timingOffsetMs = style.timingOffsetMs.coerceIn(TIMING_MIN_MS, TIMING_MAX_MS),
     )
 }
 

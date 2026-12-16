@@ -7,6 +7,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import com.animo.app.domain.model.AudioLanguageChain
 import com.animo.app.domain.model.AudioTrack
 import com.animo.app.domain.model.PlayableStream
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,12 @@ class PlayerController(
     private val switchAudio: (suspend (AudioTrack) -> PlayableStream?)? = null,
     private val onNext: (() -> Unit)? = null,
     private val onPrev: (() -> Unit)? = null,
+    /**
+     * Ordered audio-language preference read when a multi-track stream publishes its tracks.
+     * Empty keeps the stream's own default (legacy behaviour); a viewer's explicit track choice
+     * always pins and wins over this chain.
+     */
+    private val preferredAudioLanguages: () -> List<String> = { emptyList() },
 ) {
 
     private val _qualities = MutableStateFlow<List<QualityOption>>(emptyList())
@@ -125,6 +132,9 @@ class PlayerController(
      */
     private val audioOverrides = mutableMapOf<String, TrackSelectionOverride>()
     private val textOverrides = mutableMapOf<String, TrackSelectionOverride>()
+
+    /** Media language tag per published audio track id, used by the preferred-language chain. */
+    private val audioLanguages = mutableMapOf<String, String?>()
 
     /**
      * "The user picked a track" — as opposed to "follow whatever the stream selected".
@@ -369,11 +379,12 @@ class PlayerController(
      * ship (a single muxed audio track, no text), but the menu has to say that honestly rather than
      * showing an empty picker.
      */
-    private fun publishTracks(tracks: Tracks) {
+    internal fun publishTracks(tracks: Tracks) {
         val audios = mutableListOf<TrackOption>()
         val texts = mutableListOf<TrackOption>()
-        audioOverrides.clear()
-        textOverrides.clear()
+        val newAudioOverrides = mutableMapOf<String, TrackSelectionOverride>()
+        val newTextOverrides = mutableMapOf<String, TrackSelectionOverride>()
+        val newAudioLanguages = mutableMapOf<String, String?>()
 
         var selectedAudioId = TrackOption.AUTO_ID
         var selectedTextId = TrackOption.OFF_ID
@@ -387,31 +398,72 @@ class PlayerController(
                 val option = TrackOption(id = id, label = trackLabel(format, type, audios.size, texts.size))
                 if (type == C.TRACK_TYPE_AUDIO) {
                     audios += option
-                    audioOverrides[id] = TrackSelectionOverride(group.mediaTrackGroup, trackIndex)
+                    newAudioLanguages[id] = format.language
+                    newAudioOverrides[id] = TrackSelectionOverride(group.mediaTrackGroup, trackIndex)
                     if (group.isTrackSelected(trackIndex)) selectedAudioId = id
                 } else {
                     texts += option
-                    textOverrides[id] = TrackSelectionOverride(group.mediaTrackGroup, trackIndex)
+                    newTextOverrides[id] = TrackSelectionOverride(group.mediaTrackGroup, trackIndex)
                     if (group.isTrackSelected(trackIndex)) selectedTextId = id
                 }
             }
         }
 
+        // Always replace the maps: an override captured for a previous player instance must never be
+        // applied to the newly attached one.
+        audioOverrides.clear()
+        audioOverrides.putAll(newAudioOverrides)
+        textOverrides.clear()
+        textOverrides.putAll(newTextOverrides)
+        audioLanguages.clear()
+        audioLanguages.putAll(newAudioLanguages)
+
+        // attach() runs before Media3 has loaded the manifest, so the first publish sees an empty
+        // `Tracks`. Wiping a pinned choice (or consuming [selectionNeedsReapply]) then is what made
+        // pins reset on every episode/source swap (BD-06): wait for real groups.
+        if (audios.isEmpty() && texts.isEmpty()) {
+            _audios.value = emptyList()
+            _texts.value = emptyList()
+            return
+        }
+
         _audios.value = audios.distinctBy { it.id }
         _texts.value = texts.distinctBy { it.id }
 
-        // Follow the stream until the user makes a choice; a pin that no longer exists in this
-        // source falls back to the engine's own answer (and stops being a pin).
-        if (!audioPinned || (_selectedAudioTrackId.value != TrackOption.AUTO_ID &&
-                audios.none { it.id == _selectedAudioTrackId.value })
+        // Preferred-language chain: only for a genuine multi-track stream, and only while the
+        // viewer has not pinned a track themselves. No match leaves the stream's original default.
+        var chainChangedTrack = false
+        if (!audioPinned && audios.size > 1) {
+            val chosen = AudioLanguageChain.select(
+                preferred = preferredAudioLanguages(),
+                options = audios,
+                languageOf = { option -> audioLanguages[option.id] },
+            )
+            if (chosen != null) {
+                if (chosen.id != selectedAudioId) chainChangedTrack = true
+                selectedAudioId = chosen.id
+            }
+        }
+
+        // Follow the stream until the user makes a choice; a pin that no longer exists in a real
+        // track list falls back to the engine's own answer (and stops being a pin). An empty list is
+        // "not loaded yet", not "track is gone".
+        if (!audioPinned) {
+            _selectedAudioTrackId.value = selectedAudioId
+        } else if (audios.isNotEmpty() &&
+            _selectedAudioTrackId.value != TrackOption.AUTO_ID &&
+            audios.none { it.id == _selectedAudioTrackId.value }
         ) {
-            if (audioPinned) audioPinned = false
+            audioPinned = false
             _selectedAudioTrackId.value = selectedAudioId
         }
-        if (!textPinned || (_selectedTextId.value != TrackOption.OFF_ID &&
-                texts.none { it.id == _selectedTextId.value })
+        if (!textPinned) {
+            _selectedTextId.value = selectedTextId
+        } else if (texts.isNotEmpty() &&
+            _selectedTextId.value != TrackOption.OFF_ID &&
+            texts.none { it.id == _selectedTextId.value }
         ) {
-            if (textPinned) textPinned = false
+            textPinned = false
             _selectedTextId.value = selectedTextId
         }
 
@@ -424,6 +476,8 @@ class PlayerController(
                 applyAudioTrack(attached, _selectedAudioTrackId.value)
                 applyTextTrack(attached, _selectedTextId.value)
             }
+        } else if (chainChangedTrack) {
+            player?.let { attached -> applyAudioTrack(attached, _selectedAudioTrackId.value) }
         }
     }
 

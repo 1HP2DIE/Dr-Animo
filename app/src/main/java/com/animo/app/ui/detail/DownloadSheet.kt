@@ -25,13 +25,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.mutableStateMapOf
 import com.animo.app.domain.model.StreamServer
 import com.animo.app.download.DownloadEngine
 import com.animo.app.download.DownloadLanguage
+import com.animo.app.download.DownloadPresentation
+import com.animo.app.download.DownloadQualityTier
 import com.animo.app.download.DownloadRequest
 import com.animo.app.download.LanguageSource
 import com.animo.app.download.Probe
@@ -123,6 +127,13 @@ internal fun EpisodeDownloadButton(
 /** One row of the quality list: a height on a server, or the automatic pick. */
 private data class QualityPick(val height: Int, val server: StreamServer?, val auto: Boolean = false)
 
+/** A rendered quality card backed by one probed rendition. */
+private data class QualityRowData(
+    val pick: QualityPick,
+    val label: String,
+    val bitrateBps: Long,
+)
+
 /**
  * Everything a download can be: which languages (several at once: SUB and DUB together, or Hindi),
  * which quality from every server that has it, and which subtitle to keep next to the file.
@@ -146,9 +157,14 @@ internal fun DownloadOptionsSheet(
     var languages by remember(episode.id) { mutableStateOf<List<DownloadLanguage>?>(null) }
     var selectedKeys by remember(episode.id) { mutableStateOf(emptySet<String>()) }
     val probes = remember(episode.id) { mutableStateMapOf<String, Map<LanguageSource, Probe?>>() }
+    // Which (language, server) probes have finished; a failed probe still counts as finished so
+    // the sheet never sits on "Checking…" forever after one server refuses.
+    val completedProbes = remember(episode.id) { mutableStateMapOf<Pair<String, LanguageSource>, Boolean>() }
     var pick by remember(episode.id) { mutableStateOf(QualityPick(defaultQuality.targetHeight, null, auto = true)) }
     // null = automatic, "" = none, else a track label.
     var subtitle by remember(episode.id) { mutableStateOf<String?>(null) }
+    // One tap: select every language and fire when all their probes have answered.
+    var downloadAllLanguages by remember(episode.id) { mutableStateOf(false) }
 
     LaunchedEffect(episode.id) {
         val loaded = center.languages(animeId, episode)
@@ -168,25 +184,40 @@ internal fun DownloadOptionsSheet(
                     launch {
                         val probe = center.probe(animeId, episode, language, source).getOrNull()
                         probes[language.key] = probes[language.key].orEmpty() + (source to probe)
+                        completedProbes[language.key to source] = true
                     }
                 }
             }
         }
     }
 
-    val selected = languages.orEmpty().filter { it.key in selectedKeys }
+    val allLanguages = languages.orEmpty()
+    val selected = allLanguages.filter { it.key in selectedKeys }
     val answered = selected.flatMap { probes[it.key].orEmpty().values.filterNotNull() }
-    val pending = selected.any { language -> probes[language.key].orEmpty().let { it.isEmpty() || it.values.any { p -> p == null } } }
+    val pending = selected.any { language ->
+        language.sources.any { source -> completedProbes[language.key to source] != true }
+    }
+    val allPending = allLanguages.any { language ->
+        language.sources.any { source -> completedProbes[language.key to source] != true }
+    }
     val rows = answered
-        .flatMap { probe -> probe.qualities.map { QualityPick(it.height, probe.source.server) to it.label } }
-        .distinctBy { it.first }
-        .sortedWith(compareByDescending<Pair<QualityPick, String>> { it.first.height }.thenBy { it.first.server?.number ?: 0 })
+        .flatMap { probe ->
+            probe.qualities.map { quality ->
+                QualityRowData(
+                    pick = QualityPick(quality.height, probe.source.server),
+                    label = quality.label,
+                    bitrateBps = quality.bitrateBps,
+                )
+            }
+        }
+        .distinctBy { it.pick }
+        .sortedWith(compareByDescending<QualityRowData> { it.pick.height }.thenBy { it.pick.server?.number ?: 0 })
     val subtitleLabels = answered.flatMap { it.subtitles }.distinct()
     val defaultLabel = stringResource(
         if (defaultQuality == DownloadQuality.HD) R.string.ui_download_quality_hd else R.string.ui_download_quality_highest,
     )
 
-    fun requestsFor(): List<DownloadRequest> = selected.map { language ->
+    fun requestsFor(languageList: List<DownloadLanguage>): List<DownloadRequest> = languageList.map { language ->
         val probed = probes[language.key].orEmpty().values.filterNotNull()
         val target = if (pick.height > 0) pick.height else Int.MAX_VALUE
         // The picked server when it has this language, else whichever server comes closest.
@@ -197,6 +228,16 @@ internal fun DownloadOptionsSheet(
             ) { it.second }?.first
             ?: language.sources.first()
         DownloadRequest(language, source, target, subtitle)
+    }
+
+    LaunchedEffect(downloadAllLanguages, allPending, allLanguages) {
+        if (!downloadAllLanguages) return@LaunchedEffect
+        if (allLanguages.isEmpty() || allPending) return@LaunchedEffect
+        val probed = allLanguages.any { language ->
+            probes[language.key].orEmpty().values.any { it != null }
+        }
+        downloadAllLanguages = false
+        if (probed) onDownload(requestsFor(allLanguages))
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -225,6 +266,7 @@ internal fun DownloadOptionsSheet(
                         FilterChip(
                             selected = on,
                             onClick = {
+                                downloadAllLanguages = false
                                 selectedKeys = if (on) selectedKeys - language.key else selectedKeys + language.key
                             },
                             label = { Text(language.label) },
@@ -252,12 +294,24 @@ internal fun DownloadOptionsSheet(
                 highlighted = pick.auto,
                 onClick = { pick = QualityPick(defaultQuality.targetHeight, null, auto = true) },
             )
-            rows.forEach { (row, label) ->
+            rows.forEach { row ->
+                val card = DownloadPresentation.card(row.label, row.pick.height)
+                val tier = when (card.tier) {
+                    DownloadQualityTier.FULL_HD -> stringResource(R.string.ui_download_tier_full_hd)
+                    DownloadQualityTier.HD -> stringResource(R.string.ui_download_tier_hd)
+                    DownloadQualityTier.SD -> stringResource(R.string.ui_download_tier_sd)
+                    DownloadQualityTier.LOW -> stringResource(R.string.ui_download_tier_low)
+                    DownloadQualityTier.ORIGINAL -> stringResource(R.string.ui_download_tier_original)
+                }
+                val bitrate = DownloadPresentation.bitrateMbps(row.bitrateBps)?.let {
+                    stringResource(R.string.ui_download_quality_bitrate, it)
+                }
+                val hint = listOfNotNull(tier, row.pick.server?.label, bitrate).joinToString(" · ")
                 QualityRow(
-                    title = label,
-                    hint = row.server?.label,
-                    highlighted = !pick.auto && pick == row,
-                    onClick = { pick = row },
+                    title = card.title,
+                    hint = hint,
+                    highlighted = !pick.auto && pick == row.pick,
+                    onClick = { pick = row.pick },
                 )
             }
             if (pending && selected.isNotEmpty()) LoadingLine(stringResource(R.string.ui_download_loading))
@@ -290,8 +344,42 @@ internal fun DownloadOptionsSheet(
                 }
             }
 
+            if (allLanguages.size > 1) {
+                OutlinedButton(
+                    onClick = {
+                        if (downloadAllLanguages) {
+                            downloadAllLanguages = false
+                        } else {
+                            selectedKeys = allLanguages.map { it.key }.toSet()
+                            downloadAllLanguages = true
+                        }
+                    },
+                    enabled = allLanguages.isNotEmpty(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                ) {
+                    if (downloadAllLanguages && allPending) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.ui_download_all_languages_preparing))
+                    } else {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.ui_download_all_languages, allLanguages.size))
+                    }
+                }
+            }
+
             Button(
-                onClick = { onDownload(requestsFor()) },
+                onClick = {
+                    downloadAllLanguages = false
+                    onDownload(requestsFor(selected))
+                },
                 enabled = selected.isNotEmpty() && (answered.isNotEmpty() || !pending),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -336,15 +424,21 @@ private fun LoadingLine(text: String) {
 @Composable
 private fun QualityRow(title: String, hint: String?, highlighted: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.small
+    val shape = MaterialTheme.shapes.medium
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (highlighted) colors.primary.copy(alpha = 0.10f) else colors.surfaceContainer)
+            .background(
+                if (highlighted) {
+                    colors.primary.copy(alpha = 0.12f)
+                } else {
+                    colors.surfaceContainerHigh
+                },
+            )
             .border(
-                1.dp,
-                if (highlighted) colors.primary.copy(alpha = 0.45f) else colors.outline.copy(alpha = 0.4f),
+                if (highlighted) 1.5.dp else 1.dp,
+                if (highlighted) colors.primary.copy(alpha = 0.7f) else colors.outlineVariant.copy(alpha = 0.6f),
                 shape,
             )
             .clickable(onClick = onClick)
@@ -352,16 +446,33 @@ private fun QualityRow(title: String, hint: String?, highlighted: Boolean, onCli
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(
-            imageVector = Icons.Rounded.HighQuality,
-            contentDescription = null,
-            tint = if (highlighted) colors.primary else colors.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.primary.copy(alpha = if (highlighted) 0.22f else 0.10f))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.HighQuality,
+                contentDescription = null,
+                tint = if (highlighted) colors.primary else colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+            )
             if (hint != null) {
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
         }
     }

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.animo.app.domain.model.AudioTrack
+import com.animo.app.domain.model.AudioLanguageChain
 import com.animo.app.ui.theme.animoUiPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +41,11 @@ class SettingsPreferences(private val context: Context) {
      */
     val autoFullscreen: Flow<Boolean> = store.data
         .map { prefs -> prefs[AutoFullscreenKey] ?: false }
+        .distinctUntilChanged()
+
+    /** Ordered audio-language preference chain; empty = unset (legacy default pick). */
+    val preferredAudioLanguages: Flow<List<String>> = store.data
+        .map { prefs -> AudioLanguageChain.parse(prefs[PreferredAudioLanguagesKey]) }
         .distinctUntilChanged()
 
     /** Quality a download starts at when the viewer does not pick one from the list. */
@@ -79,6 +85,17 @@ class SettingsPreferences(private val context: Context) {
         store.edit { prefs -> prefs[DefaultAudioKey] = audio.name }
     }
 
+    suspend fun setPreferredAudioLanguages(codes: List<String>) {
+        val normalized = AudioLanguageChain.format(codes)
+        store.edit { prefs ->
+            if (normalized.isEmpty()) {
+                prefs.remove(PreferredAudioLanguagesKey)
+            } else {
+                prefs[PreferredAudioLanguagesKey] = normalized
+            }
+        }
+    }
+
     /**
      * Stamps "Last sync". Called from every completed sync path (catalogue, Home-triggered, Hindi),
      * so callers must only pass a time for a run that actually finished — not for a no-op or error.
@@ -104,6 +121,7 @@ class SettingsPreferences(private val context: Context) {
     companion object {
         val AutoplayNextKey = booleanPreferencesKey("ui_autoplay_next")
         val DefaultAudioKey = stringPreferencesKey("ui_default_audio")
+        val PreferredAudioLanguagesKey = stringPreferencesKey("ui_preferred_audio_languages")
         val LastSyncEpochKey = longPreferencesKey("ui_last_sync_epoch")
         val ChangelogSeenKey = stringPreferencesKey("ui_changelog_seen_version")
         val AutoFullscreenKey = booleanPreferencesKey("ui_auto_fullscreen")

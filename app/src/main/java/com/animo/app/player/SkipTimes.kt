@@ -15,7 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * Community opening/ending timestamps, keyed by MAL id + episode + episode length.
+ * Community opening/recap/ending timestamps, keyed by MAL id + episode + episode length.
  *
  * Used only when the stream itself publishes no markers (Server 2, the Hindi catalogue): the
  * timestamps are crowd-sourced against a specific release, so the source's own markers always win.
@@ -23,11 +23,17 @@ import okhttp3.Request
  * different cut of the episode from inheriting the wrong times.
  *
  * Measured 2026-11-18: `{"found":true,"results":[{"interval":{"startTime":0,"endTime":96.25},
- * "skipType":"op"}, {"interval":{…},"skipType":"ed"}]}`.
+ * "skipType":"op"}, {"interval":{…},"skipType":"ed"}]}`. `recap` is the third AniSkip marker type
+ * (a "previously on" montage before the opening) and is parsed the same way.
  */
 object SkipTimes {
 
-    data class Markers(val intro: LongRange?, val outro: LongRange?)
+    data class Markers(
+        val intro: LongRange?,
+        val outro: LongRange?,
+        /** "Previously on…" segment, when the community data marks one. */
+        val recap: LongRange? = null,
+    )
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -37,6 +43,7 @@ object SkipTimes {
         val results = root["results"] as? JsonArray ?: return null
         var intro: LongRange? = null
         var outro: LongRange? = null
+        var recap: LongRange? = null
         for (element in results) {
             val result = element as? JsonObject ?: continue
             val interval = result["interval"] as? JsonObject ?: continue
@@ -47,9 +54,14 @@ object SkipTimes {
             when ((result["skipType"] as? JsonPrimitive)?.contentOrNull) {
                 "op" -> if (intro == null) intro = range
                 "ed" -> if (outro == null) outro = range
+                "recap" -> if (recap == null) recap = range
             }
         }
-        return if (intro == null && outro == null) null else Markers(intro, outro)
+        return if (intro == null && outro == null && recap == null) {
+            null
+        } else {
+            Markers(intro, outro, recap)
+        }
     }
 
     suspend fun fetch(
@@ -63,6 +75,7 @@ object SkipTimes {
         val url = "${api.trimEnd('/')}/v2/skip-times/$malId/$episode".toHttpUrlOrNull()?.newBuilder()
             ?.addQueryParameter("types[]", "op")
             ?.addQueryParameter("types[]", "ed")
+            ?.addQueryParameter("types[]", "recap")
             ?.addQueryParameter("episodeLength", (episodeLengthMs / 1000.0).toString())
             ?.build() ?: return@withContext null
         runCatching {

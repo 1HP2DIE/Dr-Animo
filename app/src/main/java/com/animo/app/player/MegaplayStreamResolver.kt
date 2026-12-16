@@ -152,6 +152,7 @@ class MegaplayStreamResolver(
             thumbnails = JsonLite.stringField(sources.body, "image"),
             intro = MegaplayParser.markerMs(sources.body, "intro"),
             outro = MegaplayParser.markerMs(sources.body, "outro"),
+            recap = MegaplayParser.markerMs(sources.body, "recap"),
             // Subtitle and preview hosts gate on the same referer as the CDN (measured: 403 without).
             subtitles = tracks.subtitles,
             previewVtt = tracks.previewVtt,

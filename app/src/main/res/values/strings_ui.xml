@@ -152,6 +152,10 @@
     <string name="ui_settings_autoplay">Autoplay next episode</string>
     <string name="ui_settings_autoplay_body">Start the next episode when one finishes.</string>
     <string name="ui_settings_default_audio">Default audio</string>
+    <string name="ui_settings_audio_priority">Audio language priority</string>
+    <string name="ui_settings_audio_priority_body">Try these languages in order when a stream has several audio tracks, then fall back to the original.</string>
+    <string name="ui_settings_audio_priority_current">Order: %1$s → Original</string>
+    <string name="ui_settings_audio_priority_reset">Reset</string>
     <string name="ui_settings_about">About</string>
     <string name="ui_settings_version_value">Version %1$s</string>
     <string name="ui_settings_data_source">Data source</string>

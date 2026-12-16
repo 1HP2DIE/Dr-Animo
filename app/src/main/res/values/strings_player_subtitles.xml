@@ -57,6 +57,14 @@
     <string name="ui_sub_preview">Preview</string>
     <string name="ui_sub_preview_line">This is how your subtitles will look on screen</string>
 
+    <!-- Timing -->
+    <string name="ui_sub_section_timing">Timing</string>
+    <string name="ui_sub_timing_label">Subtitle delay</string>
+    <string name="ui_sub_timing_hint">Shifts subtitles without moving the video. Steps are 0.1 s.</string>
+    <string name="ui_sub_timing_earlier">%1$s</string>
+    <string name="ui_sub_timing_later">%1$s</string>
+    <string name="ui_sub_timing_reset">Reset</string>
+
     <!-- Style -->
     <string name="ui_sub_section_text">Text</string>
     <string name="ui_sub_size">Size</string>

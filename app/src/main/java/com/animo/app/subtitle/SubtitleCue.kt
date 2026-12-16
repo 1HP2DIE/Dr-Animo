@@ -26,6 +26,14 @@ data class SubtitleCue(
 private const val MAX_LOOKBACK_MS = 30_000L
 
 /**
+ * The cues that should be visible at [positionMs], using the viewer's global timing offset.
+ *
+ * The offset shifts only the lookup clock, never the video or the stored cue times.
+ */
+fun List<SubtitleCue>.activeAt(positionMs: Long, timingOffsetMs: Long): List<SubtitleCue> =
+    activeAt(SubtitleTiming.shiftedClockMs(positionMs, timingOffsetMs))
+
+/**
  * The cues that should be visible at [positionMs].
  *
  * Binary search for the last cue that started, then a bounded walk back so an unusually long line
