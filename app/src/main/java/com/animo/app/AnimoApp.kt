@@ -85,7 +85,6 @@ class AnimoApp : Application() {
                 if (movieBoxApi != null && movieBoxHost != null && movieBoxReferer != null) {
                     add(
                         MovieBoxSource(
-                            client = ServiceLocator.httpClient,
                             api = { movieBoxApi },
                             host = { movieBoxHost },
                             referer = { movieBoxReferer },

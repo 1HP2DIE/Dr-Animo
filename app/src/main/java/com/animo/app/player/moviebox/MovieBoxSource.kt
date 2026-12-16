@@ -17,6 +17,7 @@ import com.animo.app.provider.ProviderKey
 import com.animo.app.provider.ProviderVault
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +56,6 @@ import kotlinx.coroutines.withContext
  * [ProviderVault].
  */
 class MovieBoxSource(
-    private val client: okhttp3.OkHttpClient,
     private val api: () -> String = { ProviderVault.optionalUrl(ProviderKey.MOVIEBOX_API).orEmpty() },
     private val host: () -> String = { ProviderVault.optionalUrl(ProviderKey.MOVIEBOX_HOST).orEmpty() },
     private val referer: () -> String = { ProviderVault.optionalUrl(ProviderKey.MOVIEBOX_REFERER).orEmpty() },
@@ -75,6 +75,16 @@ class MovieBoxSource(
         val season: Int,
         val episode: Int,
     )
+
+    /** See [box]: the BFF rejects the shared client's extra fingerprint headers. */
+    private val plainClient: okhttp3.OkHttpClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
+            .build()
+    }
 
     @Volatile
     private var cachedClient: MovieBoxClient? = null
@@ -372,7 +382,12 @@ class MovieBoxSource(
             val again = cachedClient
             if (again != null && signature == clientSignature) return again
             val fresh = MovieBoxClient(
-                client = client,
+                // Dedicated plain client on purpose: the shared app client adds its generic
+                // desktop-Chrome fingerprint headers (sec-ch-ua v124, sec-fetch-*) and a cookie
+                // jar; h5-api.aoneroom.com answers 200 to that mix but silently omits the guest
+                // JWT (`x-user`/Set-Cookie), which made every probe fail with "no guest token".
+                // The BFF wants exactly the headers below and nothing else.
+                client = plainClient,
                 baseUrl = apiValue,
                 host = hostValue,
                 refererOrigin = refererValue,

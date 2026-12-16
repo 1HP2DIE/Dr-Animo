@@ -505,7 +505,9 @@ class MovieLinkStreamRepository(
         const val CACHE_TTL_MS = 15 * 60 * 1000L
         const val MAX_ENTRIES = 24
         const val INITIAL_CAPACITY = 16
-        const val PROBE_TIMEOUT_MS = 3_000L
+        // A fallback probe is two or three sequential requests (token/detail/search); measured on
+        // the emulator, MovieBox search+detail took 1–2 s and occasionally crossed 3 s.
+        const val PROBE_TIMEOUT_MS = 6_000L
 
         const val HTTP_FORBIDDEN = 403
         const val HTTP_NOT_FOUND = 404

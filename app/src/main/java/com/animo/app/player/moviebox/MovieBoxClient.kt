@@ -244,9 +244,13 @@ class MovieBoxClient(
         val response = execute(request)
         response.use {
             val header = it.header("x-user")
+            val cookieToken = it.headers("Set-Cookie")
+                .firstNotNullOfOrNull { cookie -> TOKEN_COOKIE.find(cookie)?.groupValues?.get(1) }
+            val bodyText = if (header == null && cookieToken == null) it.body?.string().orEmpty() else ""
             val token = MovieBoxProtocol.parseBearer(header)
-                ?: MovieBoxProtocol.parseBearer(it.body?.string())
-                ?: throw MovieBoxException(it.code, "moviebox: no guest token in /home")
+                ?: cookieToken?.takeIf { value -> value.startsWith("eyJ") && value.count { c -> c == '.' } >= 2 }
+                ?: MovieBoxProtocol.parseBearer(bodyText)
+                ?: throw MovieBoxException(it.code, "moviebox: no guest token in /home (HTTP ${it.code})")
             bearer = token
             log("moviebox: guest token harvested (${token.length} chars)")
         }
@@ -263,6 +267,7 @@ class MovieBoxClient(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+        private val TOKEN_COOKIE = Regex("""(?:^|[;\s])token=([^;]+)""")
     }
 }
 
