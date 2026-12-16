@@ -26,7 +26,7 @@ object SubtitleCatSource : OnlineSubtitleSource {
     override val id: String = "s1"
     override val name: String = "Source A"
 
-    private val BASE: String get() = ProviderVault.url(ProviderKey.SUBTITLE_HOST_A)
+    private val BASE: String get() = ProviderVault.url(ProviderKey.SUBTITLE_HOST_A).trimEnd('/') + "/"
 
     /** A handful of release pages is plenty; more only adds duplicate languages. */
     private const val MAX_RELEASE_PAGES = 4

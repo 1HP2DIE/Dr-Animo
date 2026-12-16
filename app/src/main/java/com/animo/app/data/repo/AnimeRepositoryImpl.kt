@@ -17,6 +17,7 @@ import com.animo.app.data.sync.CatalogSyncer
 import com.animo.app.data.sync.EpisodeBackfill
 import com.animo.app.domain.model.Anime
 import com.animo.app.domain.model.CatalogueCounts
+import com.animo.app.domain.model.ContentKind
 import com.animo.app.domain.model.Episode
 import com.animo.app.domain.model.FilterFacets
 import com.animo.app.domain.model.Filters
@@ -246,24 +247,32 @@ class AnimeRepositoryImpl(
             ?: return Result.failure(IllegalStateException("no MovieLink title with id $animeId"))
 
         return repository.episodes(animeId, row.originUrl).map { episodes ->
-            episodeDao.upsertAll(
-                episodes.map { episode ->
-                    EpisodeEntity(
-                        episodeId = episode.id,
-                        animeId = animeId,
-                        number = episode.number,
-                        title = episode.title,
-                        jpTitle = "",
-                        embedId = episode.embedId,
-                        subUrl = episode.subUrl,
-                        dubUrl = episode.dubUrl,
-                        updatedAt = "",
-                        updatedAtEpoch = episode.updatedAtEpoch,
-                    )
-                },
-            )
             val fetchedAt = System.currentTimeMillis()
-            animeDao.updateDetailMeta(animeId, episodes.size, fetchedAt)
+            db.withTransaction {
+                episodeDao.upsertAll(
+                    episodes.map { episode ->
+                        EpisodeEntity(
+                            episodeId = episode.id,
+                            animeId = animeId,
+                            number = episode.number,
+                            title = episode.title,
+                            jpTitle = "",
+                            embedId = episode.embedId,
+                            subUrl = episode.subUrl,
+                            dubUrl = episode.dubUrl,
+                            updatedAt = "",
+                            updatedAtEpoch = episode.updatedAtEpoch,
+                        )
+                    },
+                )
+                val owner = row.providerId.ifBlank { Providers.MOVIE_LINK }
+                animeDao.updateDetailMeta(
+                    id = animeId,
+                    count = episodes.size,
+                    fetchedAt = fetchedAt,
+                    contentKind = ContentKind.infer(owner, row.type, episodes.size).name,
+                )
+            }
         }
     }
 
@@ -281,24 +290,32 @@ class AnimeRepositoryImpl(
             ?: return Result.failure(IllegalStateException("no Hindi title with id $animeId"))
 
         return catalog.episodes(animeId, row.originUrl).map { episodes ->
-            episodeDao.upsertAll(
-                episodes.map { episode ->
-                    EpisodeEntity(
-                        episodeId = episode.id,
-                        animeId = animeId,
-                        number = episode.number,
-                        title = episode.title,
-                        jpTitle = "",
-                        embedId = episode.embedId,
-                        subUrl = episode.subUrl,
-                        dubUrl = episode.dubUrl,
-                        updatedAt = "",
-                        updatedAtEpoch = episode.updatedAtEpoch,
-                    )
-                },
-            )
             val fetchedAt = System.currentTimeMillis()
-            animeDao.updateDetailMeta(animeId, episodes.size, fetchedAt)
+            db.withTransaction {
+                episodeDao.upsertAll(
+                    episodes.map { episode ->
+                        EpisodeEntity(
+                            episodeId = episode.id,
+                            animeId = animeId,
+                            number = episode.number,
+                            title = episode.title,
+                            jpTitle = "",
+                            embedId = episode.embedId,
+                            subUrl = episode.subUrl,
+                            dubUrl = episode.dubUrl,
+                            updatedAt = "",
+                            updatedAtEpoch = episode.updatedAtEpoch,
+                        )
+                    },
+                )
+                val owner = row.providerId.ifBlank { Providers.HINDI }
+                animeDao.updateDetailMeta(
+                    id = animeId,
+                    count = episodes.size,
+                    fetchedAt = fetchedAt,
+                    contentKind = ContentKind.infer(owner, row.type, episodes.size).name,
+                )
+            }
         }
     }
 
@@ -324,6 +341,13 @@ class AnimeRepositoryImpl(
 
     override suspend fun progressFor(episodeId: Long): Long =
         progressDao.positionFor(episodeId) ?: 0L
+
+    /**
+     * One indexed lookup (`progress` is indexed on `animeId`, ordered by `updatedAt DESC LIMIT 1`),
+     * matching the continue-watching query's idea of "last touched".
+     */
+    override suspend fun latestWatchedEpisodeId(animeId: Int): Long? =
+        withContext(Dispatchers.IO) { progressDao.latestForAnime(animeId)?.episodeId }
 
     /** Exposed for the detail screen's resume row without leaking the DAO. */
     suspend fun latestProgressForAnime(animeId: Int): ProgressEntity? =

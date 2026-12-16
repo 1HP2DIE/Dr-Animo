@@ -80,7 +80,7 @@ fun ProvidersScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProvidersScreenContent(
+internal fun ProvidersScreenContent(
     state: ProvidersUiState,
     onBack: () -> Unit,
     onSyncModeChange: (String, SyncMode) -> Unit,

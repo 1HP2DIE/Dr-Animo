@@ -182,8 +182,11 @@ interface AnimeDao {
     @Query("SELECT detailFetchedAt FROM anime WHERE id = :id")
     suspend fun detailFetchedAtOf(id: Int): Long?
 
-    @Query("UPDATE anime SET episodeCount = :count, detailFetchedAt = :fetchedAt WHERE id = :id")
-    suspend fun updateDetailMeta(id: Int, count: Int, fetchedAt: Long)
+    @Query(
+        "UPDATE anime SET episodeCount = :count, detailFetchedAt = :fetchedAt, " +
+            "contentKind = COALESCE(:contentKind, contentKind) WHERE id = :id",
+    )
+    suspend fun updateDetailMeta(id: Int, count: Int, fetchedAt: Long, contentKind: String? = null)
 
     /** Rows the nightly worker may still spend requests on (episode list never fetched). */
     @Query(

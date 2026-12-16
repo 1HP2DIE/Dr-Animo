@@ -6,12 +6,18 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.animo.app.data.sync.SYNC_OFF_MESSAGE
+import com.animo.app.data.sync.defaultSyncMode
 import com.animo.app.domain.model.AudioTrack
+import com.animo.app.domain.model.Providers
+import com.animo.app.domain.model.SyncMode
 import com.animo.app.domain.model.SyncProgress
 import com.animo.app.domain.model.SyncState
 import com.animo.app.domain.repo.AnimeRepository
 import com.animo.app.domain.repo.HindiCatalog
+import com.animo.app.net.SafeError
 import com.animo.app.ui.changelog.Changelog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +33,8 @@ data class SettingsUiState(
     val autoFullscreen: Boolean = false,
     val downloadQuality: DownloadQuality = DownloadQuality.HD,
     val defaultAudio: AudioTrack = AudioTrack.SUB,
+    /** Ordered language preference; empty = unset (legacy default pick). */
+    val preferredAudioLanguages: List<String> = emptyList(),
     val sync: SyncProgress = SyncProgress(done = 0, total = 0, state = SyncState.IDLE),
     val isSyncing: Boolean = false,
     val syncMessage: String? = null,
@@ -94,6 +102,7 @@ fun settingsViewModelFactory(
     context: Context,
     hindiCatalog: HindiCatalog? = null,
     movieLinkCatalog: MovieLinkCatalog? = null,
+    syncMode: suspend (String) -> SyncMode = ::defaultSyncMode,
 ): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         SettingsViewModel(
@@ -101,6 +110,7 @@ fun settingsViewModelFactory(
             preferences = SettingsPreferences(context.applicationContext),
             hindiCatalog = hindiCatalog,
             movieLinkCatalog = movieLinkCatalog,
+            syncMode = syncMode,
         )
     }
 }
@@ -123,6 +133,8 @@ class SettingsViewModel(
     private val preferences: SettingsPreferences,
     private val hindiCatalog: HindiCatalog? = null,
     private val movieLinkCatalog: MovieLinkCatalog? = null,
+    /** Resolves the provider's [SyncMode]; `OFF` refuses the manual buttons on this screen. */
+    private val syncMode: suspend (String) -> SyncMode = { SyncMode.AUTO },
 ) : ViewModel() {
 
     private val catalogueSize = MutableStateFlow(0)
@@ -164,6 +176,7 @@ class SettingsViewModel(
     private data class Prefs(
         val autoplayNext: Boolean,
         val defaultAudio: AudioTrack,
+        val preferredAudioLanguages: List<String>,
         val lastSyncEpoch: Long?,
         val changelogSeen: String?,
     )
@@ -171,9 +184,12 @@ class SettingsViewModel(
     private val playback = combine(
         preferences.autoplayNext,
         preferences.defaultAudio,
+        preferences.preferredAudioLanguages,
         preferences.lastSyncEpoch,
         preferences.changelogSeenVersion,
-    ) { autoplay, audio, lastSync, seen -> Prefs(autoplay, audio, lastSync, seen) }
+    ) { autoplay, audio, languages, lastSync, seen ->
+        Prefs(autoplay, audio, languages, lastSync, seen)
+    }
 
     private val viewing = combine(preferences.autoFullscreen, preferences.downloadQuality) { full, quality ->
         full to quality
@@ -202,6 +218,7 @@ class SettingsViewModel(
             autoFullscreen = viewPrefs.first,
             downloadQuality = viewPrefs.second,
             defaultAudio = playbackPrefs.defaultAudio,
+            preferredAudioLanguages = playbackPrefs.preferredAudioLanguages,
             changelogSeenVersion = playbackPrefs.changelogSeen,
             sync = sync,
             isSyncing = syncing,
@@ -264,19 +281,33 @@ class SettingsViewModel(
         viewModelScope.launch {
             isSyncing.value = true
             syncMessage.value = null
-            // A manual sync is the same cheap delta walk as the worker: it stops as soon as the
-            // catalogue tail is unchanged. Nothing in the UI needs a 95-page full walk any more.
-            val result = repository.refreshCatalog(force = false)
-            val failure = result.exceptionOrNull()
-            if (failure != null) {
-                syncMessage.value = failure.message ?: failure::class.simpleName
-            } else {
-                // The result here is authoritative for this run, so it does not depend on the
-                // StateFlow collector above seeing both transitions under conflation.
-                recordSyncFinished()
+            val skipped = try {
+                if (readMode(Providers.ORIGINAL) == SyncMode.OFF) {
+                    syncMessage.value = SYNC_OFF_MESSAGE
+                    true
+                } else {
+                    // A manual sync is the same cheap delta walk as the worker: it stops as soon as
+                    // the catalogue tail is unchanged. Nothing in the UI needs a 95-page walk any more.
+                    val result = repository.refreshCatalog(force = false)
+                    val failure = result.exceptionOrNull()
+                    if (failure != null) {
+                        syncMessage.value = SafeError.message(failure)
+                    } else {
+                        // The result here is authoritative for this run, so it does not depend on
+                        // the StateFlow collector above seeing both transitions under conflation.
+                        recordSyncFinished()
+                    }
+                    false
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                syncMessage.value = SafeError.message(error)
+                false
+            } finally {
+                isSyncing.value = false
             }
-            isSyncing.value = false
-            refreshCatalogueStats()
+            if (!skipped) refreshCatalogueStats()
         }
     }
 
@@ -288,6 +319,10 @@ class SettingsViewModel(
         val catalog = hindiCatalog ?: return
         if (hindi.value.syncing) return
         viewModelScope.launch {
+            if (readMode(Providers.HINDI) == SyncMode.OFF) {
+                hindi.value = hindi.value.copy(message = SYNC_OFF_MESSAGE)
+                return@launch
+            }
             hindi.value = hindi.value.copy(
                 syncing = true,
                 done = 0,
@@ -295,8 +330,15 @@ class SettingsViewModel(
                 resultCount = null,
                 message = null,
             )
-            val result = catalog.sync(force = true) { done, total ->
-                hindi.value = hindi.value.copy(done = done, total = total)
+            val result = try {
+                catalog.sync(force = true) { done, total ->
+                    hindi.value = hindi.value.copy(done = done, total = total)
+                }
+            } catch (cancellation: CancellationException) {
+                hindi.value = hindi.value.copy(syncing = false)
+                throw cancellation
+            } catch (error: Throwable) {
+                Result.failure(error)
             }
             val failure = result.exceptionOrNull()
             val written = result.getOrNull() ?: 0
@@ -305,7 +347,7 @@ class SettingsViewModel(
                 hindi.value.copy(
                     syncing = false,
                     count = count,
-                    message = failure.message ?: failure::class.simpleName,
+                    message = SafeError.message(failure),
                 )
             } else {
                 hindi.value.copy(
@@ -320,7 +362,7 @@ class SettingsViewModel(
                 refreshCatalogueStats()
                 // Hindi has its own providers and never touches `repository.sync`, so it dates the
                 // row itself. A zero-row success means both providers were already in Room.
-                if (written > 0) recordSyncFinished()
+                recordSyncFinished()
             }
         }
     }
@@ -334,24 +376,49 @@ class SettingsViewModel(
         val catalog = movieLinkCatalog ?: return
         if (movieLink.value.syncing) return
         viewModelScope.launch {
+            if (readMode(Providers.MOVIE_LINK) == SyncMode.OFF) {
+                movieLink.value = movieLink.value.copy(message = SYNC_OFF_MESSAGE)
+                return@launch
+            }
             movieLink.value = movieLink.value.copy(
                 syncing = true,
                 done = 0,
                 total = 0,
                 message = null,
             )
-            val result = catalog.sync(force = true) { done, total ->
-                movieLink.value = movieLink.value.copy(done = done, total = total)
+            val result = try {
+                catalog.sync(force = true) { done, total ->
+                    movieLink.value = movieLink.value.copy(done = done, total = total)
+                }
+            } catch (cancellation: CancellationException) {
+                movieLink.value = movieLink.value.copy(syncing = false)
+                throw cancellation
+            } catch (error: Throwable) {
+                Result.failure(error)
             }
             val count = runCatching { catalog.count() }.getOrDefault(movieLink.value.count)
+            val failure = result.exceptionOrNull()
             movieLink.value = movieLink.value.copy(
                 syncing = false,
                 count = count,
-                message = result.exceptionOrNull()?.let { it.message ?: it::class.simpleName },
+                message = failure?.let { SafeError.message(it) },
             )
-            if (result.isSuccess) refreshCatalogueStats()
+            if (failure == null) {
+                refreshCatalogueStats()
+                recordSyncFinished()
+            }
         }
     }
+
+    /** Reads the sync mode through the injected gate; a failing read falls back to MANUAL (tap ok). */
+    private suspend fun readMode(providerId: String): SyncMode =
+        try {
+            syncMode(providerId)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            SyncMode.MANUAL
+        }
 
     fun setAutoFullscreen(enabled: Boolean) {
         viewModelScope.launch { preferences.setAutoFullscreen(enabled) }
@@ -367,6 +434,10 @@ class SettingsViewModel(
 
     fun setDefaultAudio(audio: AudioTrack) {
         viewModelScope.launch { preferences.setDefaultAudio(audio) }
+    }
+
+    fun setPreferredAudioLanguages(codes: List<String>) {
+        viewModelScope.launch { preferences.setPreferredAudioLanguages(codes) }
     }
 
     /** Clears the "New" tag on the About row once the release notes have actually been opened. */

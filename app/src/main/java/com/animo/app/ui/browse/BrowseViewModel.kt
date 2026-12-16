@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.animo.app.data.local.FilterSql
 import com.animo.app.domain.model.Anime
 import com.animo.app.domain.model.FilterFacets
 import com.animo.app.domain.model.Filters
@@ -114,15 +115,34 @@ class BrowseViewModel(private val repository: AnimeRepository) : ViewModel() {
         BrowseRequest(query, filters, pageCount, retry)
     }.distinctUntilChanged()
 
+    /**
+     * Paging note: the repository exposes `limit`/`offset`, but a *reactive* page stack has to merge
+     * emissions that may arrive out of order. Growing the window from offset 0 keeps one
+     * authoritative emission: page N+1 is the same query with a wider window, so a catalogue update
+     * can never leave a stale page stranded in the list.
+     *
+     * The catalogue is far larger than [FilterSql.MAX_LIMIT] (one statement is capped there), so the
+     * window is fetched in consecutive `offset`/`limit` chunks and flattened in order instead of
+     * asking for a single `LIMIT` that SQL clamps. That is what keeps titles past row 1000 reachable.
+     */
     private val pageStream: Flow<UiState<BrowsePage>> = requestStream
         .flatMapLatest { request ->
             val visible = request.pages * BROWSE_PAGE_SIZE
-            repository.search(
-                query = request.query,
-                filters = request.filters,
-                limit = visible + 1,
-                offset = 0,
-            ).map { rows ->
+            val wanted = visible + 1
+            val chunks = (0 until wanted step FilterSql.MAX_LIMIT).map { offset ->
+                repository.search(
+                    query = request.query,
+                    filters = request.filters,
+                    limit = minOf(FilterSql.MAX_LIMIT, wanted - offset),
+                    offset = offset,
+                )
+            }
+            val rowsFlow: Flow<List<Anime>> = if (chunks.size == 1) {
+                chunks[0]
+            } else {
+                combine(chunks) { parts -> parts.flatMap { it } }
+            }
+            rowsFlow.map { rows ->
                 loadInFlight = false
                 if (rows.isEmpty()) {
                     UiState.Empty

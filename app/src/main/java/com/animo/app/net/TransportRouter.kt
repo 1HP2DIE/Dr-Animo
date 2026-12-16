@@ -135,7 +135,12 @@ class TransportRouter(
      */
     private fun refusalOf(response: TransportResponse): String? = when {
         response.code == 403 || response.code == 429 -> "http ${response.code}"
-        ChallengeMarkers.present(response.body) -> "challenge page with http ${response.code}"
+        ChallengeMarkers.present(
+            body = response.body,
+            mitigated = response.headers.entries
+                .firstOrNull { it.key.equals("cf-mitigated", ignoreCase = true) }
+                ?.value,
+        ) -> "challenge page with http ${response.code}"
         else -> null
     }
 

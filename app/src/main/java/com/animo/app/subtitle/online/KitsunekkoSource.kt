@@ -34,7 +34,7 @@ object KitsunekkoSource : OnlineSubtitleSource {
     override val name: String = "Source C"
     override val languages: Set<String> = setOf("ja")
 
-    private val BASE: String get() = ProviderVault.url(ProviderKey.SUBTITLE_HOST_C)
+    private val BASE: String get() = ProviderVault.url(ProviderKey.SUBTITLE_HOST_C).trimEnd('/') + "/"
     private const val ROOT_LISTING = "dirlist.php?dir=subtitles/japanese/"
     private const val INDEX_TTL_MS = 6 * 60 * 60 * 1000L
 
@@ -42,6 +42,14 @@ object KitsunekkoSource : OnlineSubtitleSource {
         """<a href="(/dirlist\.php\?dir=[^"]+)"[^>]*><strong>([^<]+)</strong>""",
     )
     private val FILE_ROW = Regex("""<a href="([^"]+\.(?:srt|ass|ssa|vtt))"[^>]*>(?:<strong>)?([^<]+)""")
+
+    /**
+     * Live folders use names like `.timedS1E01.srt` and `[Group] Show - 01 (720p).ass`.
+     * [ReleaseTitle] requires a word boundary before `SxxEyy`, which `timedS1E01` does not have,
+     * so the fallback patterns below are intentionally anchored anywhere in the name.
+     */
+    private val SEASON_EPISODE = Regex("""(?i)S\d{1,2}E(\d{1,4})""")
+    private val EP_WORD = Regex("""(?i)(?:^|[^a-z0-9])(?:ep|episode)\.?\s*0*(\d{1,4})\b""")
 
     private val writeLock = Mutex()
 
@@ -110,11 +118,7 @@ object KitsunekkoSource : OnlineSubtitleSource {
                 val href = match.groupValues[1]
                 val fileName = match.groupValues[2].plainText().trimStart('.')
                 if (!isSubtitleFileName(fileName)) return@mapNotNull null
-                if (episode != null) {
-                    val parsed = ReleaseTitle.parse(fileName).episodes?.first
-                        ?: fileName.substringBeforeLast('.').trim().toIntOrNull()
-                    if (parsed != episode) return@mapNotNull null
-                }
+                if (episode != null && !matchesEpisode(fileName, episode)) return@mapNotNull null
                 val extension = fileName.substringAfterLast('.', "ass").lowercase(Locale.ROOT)
                 SubtitleResult(
                     id = href,
@@ -129,6 +133,19 @@ object KitsunekkoSource : OnlineSubtitleSource {
                 )
             }
             .toList()
+
+    /**
+     * Whether [fileName] names [episode]. A range (`S01E01-E02`) matches every episode inside it;
+     * otherwise the first explicit episode marker (or a bare numeric stem) has to be the one asked for.
+     */
+    private fun matchesEpisode(fileName: String, episode: Int): Boolean {
+        val range = ReleaseTitle.parse(fileName).episodes
+        if (range != null) return episode in range
+        val found = SEASON_EPISODE.find(fileName)?.groupValues?.get(1)?.toIntOrNull()
+            ?: EP_WORD.find(fileName)?.groupValues?.get(1)?.toIntOrNull()
+            ?: fileName.substringBeforeLast('.').trimStart('.').trim().toIntOrNull()
+        return found == episode
+    }
 
     private const val MAX_FOLDERS = 2
 }

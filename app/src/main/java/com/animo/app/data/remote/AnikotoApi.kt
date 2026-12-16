@@ -10,11 +10,13 @@ import com.animo.app.provider.ProviderVault
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
@@ -38,7 +40,11 @@ class ApiException(
 class AnikotoApi(
     private val client: OkHttpClient,
     private val json: Json = AnimoJson,
-    private val baseUrl: String = ProviderVault.url(ProviderKey.CATALOG_API),
+    /**
+     * Optional override for tests; production reads the vault lazily per call so a missing or
+     * tampered vault fails the request with a typed error instead of crashing construction.
+     */
+    private val baseUrl: String? = null,
 ) {
 
     private val _events = MutableSharedFlow<ApiEvent>(
@@ -51,7 +57,20 @@ class AnikotoApi(
 
     private val gate = RequestGate { event -> _events.tryEmit(event) }
 
-    private val base: String = baseUrl.trimEnd('/')
+    /**
+     * Resolved at call time, never in the constructor: the Home screen builds this graph during its
+     * first composition, and an empty/tampered vault must become a failed sync (error state), not a
+     * process crash.
+     */
+    private fun baseOrFailure(): Result<String> {
+        val raw = baseUrl ?: ProviderVault.optionalUrl(ProviderKey.CATALOG_API)
+        val trimmed = raw?.trim()?.trimEnd('/').orEmpty()
+        return if (trimmed.isEmpty()) {
+            Result.failure(ApiException(0, "catalog provider is not provisioned"))
+        } else {
+            Result.success(trimmed)
+        }
+    }
 
     /**
      * `GET /recent-anime?page={page}&per_page={perPage}`.
@@ -72,10 +91,12 @@ class AnikotoApi(
         }
 
         val parsed = try {
-            json.decodeFromString(RecentAnimeResponse.serializer(), body)
+            withContext(Dispatchers.IO) {
+                json.decodeFromString(RecentAnimeResponse.serializer(), body)
+            }
         } catch (error: Exception) {
             return Result.failure(
-                ApiException(200, "catalog page $safePage: unparseable body (${error.message})", error),
+                ApiException(200, "catalog page $safePage: unparseable body (${error.javaClass.simpleName})", error),
             )
         }
 
@@ -97,9 +118,11 @@ class AnikotoApi(
         }
 
         val parsed = try {
-            json.decodeFromString(SeriesResponse.serializer(), body)
+            withContext(Dispatchers.IO) {
+                json.decodeFromString(SeriesResponse.serializer(), body)
+            }
         } catch (error: Exception) {
-            return Result.failure(ApiException(200, "series $id: unparseable body (${error.message})", error))
+            return Result.failure(ApiException(200, "series $id: unparseable body (${error.javaClass.simpleName})", error))
         }
 
         val data = parsed.data
@@ -112,19 +135,24 @@ class AnikotoApi(
     // ------------------------------------------------------------------ transport
 
     private suspend fun get(path: String): Result<String> {
+        val base = baseOrFailure().getOrElse { error -> return Result.failure(error) }
         var lastError: Throwable? = null
 
         for (attempt in 0 until MAX_ATTEMPTS) {
             gate.acquire()
-            val request = buildRequest(path)
+            val request = buildRequest(base, path)
 
+            // Body read + parse happen off the caller's dispatcher: callers launch sync from
+            // viewModelScope (Main), and a 600 KB body read there freezes the UI / risks an ANR.
             val outcome = try {
-                client.newCall(request).awaitResponse().use { response ->
-                    gate.onResponse(response)
-                    if (response.isSuccessful) {
-                        FetchOutcome.Body(response.body?.string().orEmpty())
-                    } else {
-                        FetchOutcome.HttpError(response.code)
+                withContext(Dispatchers.IO) {
+                    client.newCall(request).awaitResponse().use { response ->
+                        gate.onResponse(response)
+                        if (response.isSuccessful) {
+                            FetchOutcome.Body(response.body?.string().orEmpty())
+                        } else {
+                            FetchOutcome.HttpError(response.code)
+                        }
                     }
                 }
             } catch (error: IOException) {
@@ -152,7 +180,7 @@ class AnikotoApi(
         return Result.failure(lastError ?: ApiException(0, "request failed: $path"))
     }
 
-    private fun buildRequest(path: String): Request = Request.Builder()
+    private fun buildRequest(base: String, path: String): Request = Request.Builder()
         .url(base + path)
         .get()
         .header("User-Agent", HttpClientFactory.UA_DESKTOP)

@@ -48,16 +48,25 @@ data class PlayerUiModel(
      * server has ISO codes. One derivation, used by both the chip and the server pane.
      */
     val displayedLanguageId: String?
-        get() {
-            val number = server?.number ?: StreamServer.PRIMARY.number
-            val row = servers.firstOrNull { it.server.number == number }
-            languageId?.let { return it }
-            if (row == null) return null
-            val audioId = if (audio == AudioTrack.DUB) "dub" else "sub"
-            return row.languages.firstOrNull { it.id == audioId }?.id
-                ?: row.languages.firstOrNull { it.id == "hi" && audio == AudioTrack.DUB }?.id
-                ?: row.languages.firstOrNull()?.id
+        get() = displayedLanguageIdFor(server)
+
+    /**
+     * The language row to mark selected on [actualServer] — the server that really produced the
+     * playing stream, which can differ from the requested one after a fallback (BD-33). An explicit
+     * [languageId] is only trusted when that server's row still offers it.
+     */
+    fun displayedLanguageIdFor(actualServer: StreamServer?): String? {
+        val number = (actualServer ?: server ?: StreamServer.PRIMARY).number
+        val row = servers.firstOrNull { it.server.number == number }
+        languageId?.let { explicit ->
+            if (row == null || row.languages.any { it.id == explicit }) return explicit
         }
+        if (row == null) return null
+        val audioId = if (audio == AudioTrack.DUB) "dub" else "sub"
+        return row.languages.firstOrNull { it.id == audioId }?.id
+            ?: row.languages.firstOrNull { it.id == "hi" && audio == AudioTrack.DUB }?.id
+            ?: row.languages.firstOrNull()?.id
+    }
 
     val hasNext: Boolean get() = index >= 0 && index < episodes.lastIndex
     val hasPrevious: Boolean get() = index > 0
@@ -140,6 +149,24 @@ class PlayerScreenViewModel(
     suspend fun resolveStream(): Result<PlayableStream> {
         val current = (_state.value as? UiState.Content)?.data
             ?: return Result.failure(IllegalStateException("player is not ready"))
+        return streamRepository.resolve(
+            animeId = animeId,
+            episode = current.episode,
+            audio = current.audio,
+            server = current.server,
+            languageId = current.languageId,
+        )
+    }
+
+    /**
+     * Automatic 403/410 recovery: the repository caches are only invalidated by an explicit Retry
+     * today, so calling [resolveStream] here returned the same dead master URL for up to 15 minutes
+     * (BD-01). Drop every cache layer first, then resolve for real.
+     */
+    suspend fun reResolveStream(): Result<PlayableStream> {
+        val current = (_state.value as? UiState.Content)?.data
+            ?: return Result.failure(IllegalStateException("player is not ready"))
+        streamRepository.invalidate(current.episode.id)
         return streamRepository.resolve(
             animeId = animeId,
             episode = current.episode,
@@ -240,6 +267,13 @@ class PlayerScreenViewModel(
         )
     }
 
+    /** The player became READY again (or was re-resolved): the old error card is stale (BD-08). */
+    fun clearError() {
+        val current = current() ?: return
+        if (current.errorMessage == null) return
+        _state.value = UiState.Content(current.copy(errorMessage = null))
+    }
+
     fun onProgress(positionMs: Long, durationMs: Long) {
         lastPositionMs = positionMs
         lastDurationMs = durationMs
@@ -283,9 +317,7 @@ class PlayerScreenViewModel(
                 val position = startPositionMs ?: runCatching { repository.progressFor(episode.id) }
                     .getOrDefault(0L)
                 val index = episodes.indexOfFirst { it.id == episode.id }
-                val audio = episode.pickAudio(preferredAudio)
-                // A language id belongs to one episode's server row; see [carriedLanguageId].
-                val language = carriedLanguageId(languageId, preferredAudio, audio)
+                val (audio, language) = openedTrack(episode, preferredAudio, languageId)
                 _state.value = UiState.Content(
                     PlayerUiModel(
                         anime = loadedAnime,
@@ -375,3 +407,24 @@ internal fun carriedLanguageId(
     requested: AudioTrack,
     resolved: AudioTrack,
 ): String? = languageId.takeIf { resolved == requested }
+
+/**
+ * The audio + language an episode opens with.
+ *
+ * Only the catalogue's own `sub` / `dub` names can be validated against `episode.dubUrl`; the
+ * multi-language servers (Server 2/4) name languages by ISO code (`hi`, `en`, `ta`, …) and carry a
+ * DUB audio enum that `pickAudio` would downgrade to SUB when the catalogue row has no `dubUrl`,
+ * dropping the explicit language in [carriedLanguageId]. Such an explicit server-language choice is
+ * kept verbatim; the no-language/catalogue path keeps the existing fallback behaviour.
+ */
+internal fun openedTrack(
+    episode: Episode,
+    preferredAudio: AudioTrack,
+    languageId: String?,
+): Pair<AudioTrack, String?> {
+    if (languageId != null && languageId != "sub" && languageId != "dub") {
+        return preferredAudio to languageId
+    }
+    val audio = episode.pickAudio(preferredAudio)
+    return audio to carriedLanguageId(languageId, preferredAudio, audio)
+}

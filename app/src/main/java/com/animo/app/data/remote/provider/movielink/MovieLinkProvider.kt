@@ -9,17 +9,21 @@ import com.animo.app.data.remote.provider.ProviderHit
 import com.animo.app.data.remote.provider.ProviderResolveException
 import com.animo.app.domain.model.AudioTrack
 import com.animo.app.domain.model.StreamContainer
+import com.animo.app.net.ChallengeMarkers
+import com.animo.app.net.SafeError
 import com.animo.app.player.StreamResolver
 import com.animo.app.player.movielink.MovieLinkPd2
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -249,7 +253,7 @@ class MovieLinkProvider(
         // A stored `/p/<token>` is a token, not an id, and it rotates — but it is usually still good,
         // so it is tried first and only a 400 pays for a fresh one.
         val stream = resolveWith(resolverProvider(), stored, episode).getOrElse { error ->
-            throw ProviderResolveException("resolver: ${error.message}", error)
+            throw ProviderResolveException("resolver: ${SafeError.message(error)}", error)
         }
 
         if (audio == AudioTrack.DUB) {
@@ -372,7 +376,7 @@ class MovieLinkProvider(
                 log("$key: page published no player frame")
                 return@withLock playerTokens[key]?.link
             }
-            playerTokens[key] = PlayerToken(link, System.currentTimeMillis())
+            playerTokens[key] = PlayerToken(link, clock())
             log("$key: player token refreshed")
             link
         }
@@ -380,7 +384,7 @@ class MovieLinkProvider(
 
     private fun cachedPlayerLink(key: String): String? {
         val entry = playerTokens[key] ?: return null
-        if (System.currentTimeMillis() - entry.atMs > playerTokenTtlMs) return null
+        if (clock() - entry.atMs > playerTokenTtlMs) return null
         return entry.link
     }
 
@@ -496,12 +500,14 @@ class MovieLinkProvider(
                 .build()
 
             val outcome = try {
-                client.newCall(request).awaitResponse().use { response ->
-                    Outcome(
-                        code = response.code,
-                        body = response.body?.string().orEmpty(),
-                        mitigated = response.header(HEADER_MITIGATED),
-                    )
+                withContext(Dispatchers.IO) {
+                    client.newCall(request).awaitResponse().use { response ->
+                        Outcome(
+                            code = response.code,
+                            body = response.body?.string().orEmpty(),
+                            mitigated = response.header(HEADER_MITIGATED),
+                        )
+                    }
                 }
             } catch (error: IOException) {
                 // A cancelled call surfaces as an IOException; cancellation must not become a retry.
@@ -510,16 +516,18 @@ class MovieLinkProvider(
             }
 
             if (looksChallenged(outcome)) {
-                log("challenge on $url (HTTP ${outcome.code})")
-                return Result.failure(MovieLinkBlockedException(outcome.code, "challenge on $url"))
+                log("challenge on index request (HTTP ${outcome.code})")
+                return Result.failure(
+                    MovieLinkBlockedException(outcome.code, "challenge on index page (HTTP ${outcome.code})"),
+                )
             }
 
             val error = outcome.error
             if (error != null) {
-                last = MovieLinkException("GET $url failed: ${error.message}", error)
+                last = MovieLinkException("GET index page failed: ${SafeError.message(error)}", error)
                 if (attempt < MAX_ATTEMPTS - 1) {
                     val wait = backoffMs(attempt)
-                    log("io error on $url -> retry in ${wait}ms (${attempt + 1}/$MAX_ATTEMPTS)")
+                    log("io error on index request -> retry in ${wait}ms (${attempt + 1}/$MAX_ATTEMPTS)")
                     delay(wait)
                 }
                 attempt += 1
@@ -529,23 +537,23 @@ class MovieLinkProvider(
             if (outcome.code in 200..299) return Result.success(bound(outcome.body))
 
             if (outcome.code == HTTP_FORBIDDEN) {
-                log("403 on $url — the request did not look like a browser")
-                return Result.failure(MovieLinkBlockedException(outcome.code, "HTTP 403 on $url"))
+                log("index request answered 403 — the request did not look like a browser")
+                return Result.failure(MovieLinkBlockedException(outcome.code, "HTTP 403 on index page"))
             }
 
             if (outcome.code in RETRYABLE_CODES && attempt < MAX_ATTEMPTS - 1) {
-                last = MovieLinkHttpException(outcome.code, "HTTP ${outcome.code} on $url")
+                last = MovieLinkHttpException(outcome.code, "HTTP ${outcome.code} on index page")
                 val wait = backoffMs(attempt)
-                log("HTTP ${outcome.code} on $url -> retry in ${wait}ms (${attempt + 1}/$MAX_ATTEMPTS)")
+                log("HTTP ${outcome.code} on index request -> retry in ${wait}ms (${attempt + 1}/$MAX_ATTEMPTS)")
                 delay(wait)
                 attempt += 1
                 continue
             }
 
-            return Result.failure(MovieLinkHttpException(outcome.code, "HTTP ${outcome.code} on $url"))
+            return Result.failure(MovieLinkHttpException(outcome.code, "HTTP ${outcome.code} on index page"))
         }
 
-        return Result.failure(last ?: MovieLinkException("GET $url failed after $MAX_ATTEMPTS attempts"))
+        return Result.failure(last ?: MovieLinkException("GET index page failed after $MAX_ATTEMPTS attempts"))
     }
 
     /**
@@ -571,19 +579,14 @@ class MovieLinkProvider(
      * True only for an interstitial, never for a real page.
      *
      * The index started injecting Cloudflare's JS-detection bootstrap
-     * (`/cdn-cgi/challenge-platform/scripts/jsd/main.js`) into **ordinary** title pages, and that
-     * snippet contains one of [CHALLENGE_MARKERS]. Matching on the marker alone therefore declared
-     * every 200 a block and took the whole catalogue offline; measured on 2026-11-26 a real title
-     * page is ~535 KB while a Cloudflare block is a ~6 KB interstitial, so the size gate is what
-     * distinguishes them. The header is still trusted outright — it is the origin saying so.
+     * (`/cdn-cgi/challenge-platform/scripts/jsd/main.js`) into **ordinary** title pages, so matching
+     * on that snippet alone declared every 200 a block and took the whole catalogue offline; measured
+     * on 2026-11-26 a real title page is ~535 KB while a Cloudflare block is a ~6 KB interstitial.
+     * The shared heuristic ([ChallengeMarkers.looksLikeChallenge]) keeps the size gate and still
+     * trusts the `cf-mitigated` header outright — it is the origin saying so.
      */
-    private fun looksChallenged(outcome: Outcome): Boolean {
-        if (outcome.mitigated?.contains("challenge", ignoreCase = true) == true) return true
-        if (outcome.body.isEmpty()) return false
-        // A challenge never carries a whole catalogue page.
-        if (outcome.body.length > MAX_CHALLENGE_CHARS) return false
-        return CHALLENGE_MARKERS.any { outcome.body.contains(it, ignoreCase = true) }
-    }
+    private fun looksChallenged(outcome: Outcome): Boolean =
+        ChallengeMarkers.looksLikeChallenge(outcome.code, outcome.body, outcome.mitigated)
 
     private fun bound(body: String): String =
         if (body.length <= MAX_DOCUMENT_CHARS) body else body.substring(0, MAX_DOCUMENT_CHARS)
@@ -655,12 +658,6 @@ class MovieLinkProvider(
         const val MIN_INTERVAL_MS = 1_000L
 
         /**
-         * Largest body that can still be a Cloudflare interstitial. A real page is two orders of
-         * magnitude past this, and a block page is well under it.
-         */
-        const val MAX_CHALLENGE_CHARS = 64_000
-
-        /**
          * Reuse window for a refreshed `/p/<token>`.
          *
          * The token is stable for at least tens of minutes (measured 2026-11-26: three tokens read
@@ -681,15 +678,6 @@ class MovieLinkProvider(
         const val HEADER_MITIGATED = "cf-mitigated"
 
         val RETRYABLE_CODES = setOf(408, 425, 429, 500, 502, 503, 504)
-
-        /** Shapes Cloudflare serves instead of the page; a retry against any of them is pointless. */
-        val CHALLENGE_MARKERS = listOf(
-            "Just a moment...",
-            "Attention Required!",
-            "__cf_chl",
-            "cf-challenge",
-            "challenge-platform/scripts/jsd",
-        )
 
         val SLUG = Regex("[A-Za-z0-9][A-Za-z0-9._~%+-]{0,240}")
         val PLAYER_TOKEN = Regex("/p/([A-Za-z0-9_-]{2,128})")

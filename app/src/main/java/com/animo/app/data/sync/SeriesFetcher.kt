@@ -53,7 +53,7 @@ class SeriesFetcher(
 
         val count = db.withTransaction {
             animeDao.upsert(anime)
-            if (episodes.isEmpty()) {
+            val stored = if (episodes.isEmpty()) {
                 // 7/40 series legitimately answer `episodes: []` with HTTP 200 — keep what we have.
                 episodeDao.countForAnime(animeId)
             } else {
@@ -63,9 +63,12 @@ class SeriesFetcher(
                 }
                 episodes.size
             }
+            // Same transaction as the episode rows: a process death between the two used to leave
+            // the row with a stale episodeCount/detailFetchedAt and skip the detail pass forever.
+            animeDao.updateDetailMeta(animeId, stored, fetchedAt)
+            stored
         }
 
-        animeDao.updateDetailMeta(animeId, count, fetchedAt)
         return Result.success(count)
     }
 

@@ -74,15 +74,19 @@ internal object ChannelGate {
         code: Int,
         text: String = "",
         headers: Map<String, String> = emptyMap(),
-    ): ChannelFault = when {
-        code == 404 || code == 410 -> ChannelFault.DEAD
-        code == 403 || code == 429 -> ChannelFault.BLOCKED
-        code == 408 || code == 425 || code >= 500 -> ChannelFault.TRANSIENT
-        headers.entries.firstOrNull { it.key.equals("cf-mitigated", ignoreCase = true) }
-            ?.value?.contains("challenge", ignoreCase = true) == true -> ChannelFault.BLOCKED
-        text.isNotEmpty() && ChallengeMarkers.present(text) -> ChannelFault.BLOCKED
-        code in 200..299 -> ChannelFault.OK
-        else -> ChannelFault.OTHER
+    ): ChannelFault {
+        val mitigated = headers.entries
+            .firstOrNull { it.key.equals("cf-mitigated", ignoreCase = true) }
+            ?.value
+        return when {
+            code == 404 || code == 410 -> ChannelFault.DEAD
+            code == 403 || code == 429 -> ChannelFault.BLOCKED
+            mitigated?.contains("challenge", ignoreCase = true) == true -> ChannelFault.BLOCKED
+            ChallengeMarkers.present(text, mitigated) -> ChannelFault.BLOCKED
+            code == 408 || code == 425 || code >= 500 -> ChannelFault.TRANSIENT
+            code in 200..299 -> ChannelFault.OK
+            else -> ChannelFault.OTHER
+        }
     }
 
     /**

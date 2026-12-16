@@ -28,7 +28,7 @@ object SubdlSource : OnlineSubtitleSource {
     override val id: String = "s2"
     override val name: String = "Source B"
 
-    private val BASE: String get() = ProviderVault.url(ProviderKey.SUBTITLE_HOST_B)
+    private val BASE: String get() = ProviderVault.url(ProviderKey.SUBTITLE_HOST_B).trimEnd('/') + "/"
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
 
     private val SHOW_LINK = Regex("""href="(/subtitle/sd\d+/[^"]+)"""")

@@ -1,18 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The catalog DB is a rebuildable cache of the catalogue API (~12 MB). Excluding it keeps
-  Auto Backup off the quota and guarantees a restore never resurrects a half-written schema.
+  `animo.db` holds the viewer's own data (favourites, watch history, resume progress) alongside the
+  rebuildable catalogue cache, all in one Room database — so it must be backed up rather than
+  excluded wholesale. Losing it on a device transfer would silently drop everything the viewer saved.
 -->
 <full-backup-content>
-    <exclude
-        domain="database"
-        path="animo.db" />
-    <exclude
-        domain="database"
-        path="animo.db-wal" />
-    <exclude
-        domain="database"
-        path="animo.db-shm" />
     <exclude
         domain="file"
         path="datastore" />

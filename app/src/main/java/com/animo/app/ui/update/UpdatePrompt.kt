@@ -61,8 +61,30 @@ fun UpdatePrompt(modifier: Modifier = Modifier) {
     if (!state.visible) return
     val latest = state.latest ?: return
 
+    UpdatePromptContent(
+        state = state,
+        latest = latest,
+        onDismiss = viewModel::dismiss,
+        onDownload = { openApk(context, latest.apkUrl) },
+        modifier = modifier,
+    )
+}
+
+/**
+ * The notice itself, split from the singleton [UpdateCenter] lookup so it can be rendered from a
+ * plain [UpdateUiState] (previews and UI tests).
+ */
+@Composable
+internal fun UpdatePromptContent(
+    state: UpdateUiState,
+    latest: com.animo.app.data.update.LatestRelease,
+    onDismiss: () -> Unit,
+    onDownload: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
     AlertDialog(
-        onDismissRequest = { viewModel.dismiss() },
+        onDismissRequest = onDismiss,
         modifier = modifier,
         title = {
             Column {
@@ -115,12 +137,12 @@ fun UpdatePrompt(modifier: Modifier = Modifier) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { openApk(context, latest.apkUrl) }) {
+            TextButton(onClick = onDownload, enabled = isSafeApkUrl(latest.apkUrl)) {
                 Text(stringResource(R.string.ui_update_download))
             }
         },
         dismissButton = {
-            TextButton(onClick = { viewModel.dismiss() }) {
+            TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.ui_update_later))
             }
         },
@@ -183,14 +205,21 @@ private fun changeKindColor(kind: ChangeKind) = when (kind) {
 private fun formatSize(bytes: Long): String =
     String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 
+/** Only a real http(s) URL may be handed to the browser; a feed entry cannot pick another scheme. */
+internal fun isSafeApkUrl(url: String): Boolean {
+    val parsed = android.net.Uri.parse(url.trim())
+    val scheme = parsed.scheme?.lowercase()
+    return (scheme == "http" || scheme == "https") && !parsed.host.isNullOrBlank()
+}
+
 /** Hands the APK URL to the browser; the system installer takes over from there. */
 private fun openApk(context: Context, url: String) {
-    if (url.isBlank()) return
-    val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+    if (!isSafeApkUrl(url)) return
+    val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url.trim()))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
         context.startActivity(intent)
     } catch (e: ActivityNotFoundException) {
-        AppLog.w("no browser for ${url.take(48)}…: ${e.message}")
+        AppLog.w("no browser for update link: ${e.javaClass.simpleName}")
     }
 }

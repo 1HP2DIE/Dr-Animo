@@ -336,8 +336,12 @@ class StreamRepositoryImpl(
         val anilistId = runCatching { anilistIdOf(animeId) }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: return Result.failure(ResolveException.NotFound("title has no AniList id"))
         // The primary server names its languages "sub"/"dub"; the alternative speaks ISO codes.
+        // An auto DUB request must stay English when it falls through to this server: leaving it
+        // null made AltStreamSource fall back to its own preferredAudio(DUB), which is Hindi —
+        // silently switching the audio the viewer asked for.
         val altLanguage = when (languageId) {
-            null, "sub" -> null
+            null -> if (audio == AudioTrack.DUB) "en" else null
+            "sub" -> null
             "dub" -> "en"
             else -> languageId
         }

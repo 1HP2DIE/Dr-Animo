@@ -47,26 +47,48 @@ sealed interface ChannelOutcome {
 }
 
 /**
- * The four markers every Cloudflare interstitial ships, in the form a body actually contains them.
+ * Shared "is this a Cloudflare/edge interstitial" heuristic.
  *
- * Scanned case-insensitively over the first [HEAD_CHARS] characters only: the markers live in the
- * `<head>`, and a long article that happens to quote "challenge-platform" halfway down the page is
- * a legitimate 200, not a block.
+ * The markers alone are not enough: Cloudflare injects its JS-detection bootstrap
+ * (`/cdn-cgi/challenge-platform/scripts/jsd/main.js`) into **ordinary** pages too (measured
+ * 2026-11-26 on the second catalogue: a real title page is ~535 KB while a block page is a ~6 KB
+ * interstitial). Matching on the marker alone therefore declared every real page a block and took a
+ * whole catalogue offline. The size gate distinguishes them, and a `cf-mitigated: challenge` header
+ * is still trusted outright — it is the origin saying so.
  */
 internal object ChallengeMarkers {
 
-    private const val HEAD_CHARS = 8 * 1024
+    /** Largest body that can still be an interstitial; a real content page is far past this. */
+    const val MAX_CHALLENGE_CHARS = 64_000
+
+    /** The cookie Cloudflare issues once its JS challenge passes. */
+    val DEFAULT_CLEARANCE_COOKIES: Set<String> = setOf("cf_clearance")
 
     private val markers = listOf(
         "just a moment",
         "cf_chl",
         "attention required",
+        "checking your browser",
+        "checking if the site connection is secure",
+        "verifying you are human",
+        "enable javascript and cookies to continue",
+        "cf-browser-verification",
+        "ddos-guard",
         "challenge-platform",
     )
 
-    fun present(body: String): Boolean {
+    /**
+     * True when [body] (optionally accompanied by a `cf-mitigated` header value) looks like an
+     * interstitial. A body larger than [MAX_CHALLENGE_CHARS] is never a challenge page.
+     */
+    fun present(body: String, mitigated: String? = null): Boolean {
+        if (mitigated?.contains("challenge", ignoreCase = true) == true) return true
         if (body.isEmpty()) return false
-        val head = if (body.length <= HEAD_CHARS) body else body.substring(0, HEAD_CHARS)
-        return markers.any { head.contains(it, ignoreCase = true) }
+        if (body.length > MAX_CHALLENGE_CHARS) return false
+        return markers.any { body.contains(it, ignoreCase = true) }
     }
+
+    /** Same verdict given an HTTP status and the `cf-mitigated` header. */
+    fun looksLikeChallenge(code: Int, body: String, mitigated: String? = null): Boolean =
+        present(body, mitigated)
 }

@@ -1,15 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  `animo.db` holds favourites, history and resume progress next to the rebuildable catalogue cache,
+  so it stays included in both cloud backup and device transfer (see backup_rules.xml).
+-->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude
-            domain="database"
-            path="animo.db" />
-        <exclude
-            domain="database"
-            path="animo.db-wal" />
-        <exclude
-            domain="database"
-            path="animo.db-shm" />
         <exclude
             domain="file"
             path="datastore" />
@@ -19,15 +14,6 @@
             path="downloads.json" />
     </cloud-backup>
     <device-transfer>
-        <exclude
-            domain="database"
-            path="animo.db" />
-        <exclude
-            domain="database"
-            path="animo.db-wal" />
-        <exclude
-            domain="database"
-            path="animo.db-shm" />
         <exclude
             domain="file"
             path="datastore" />

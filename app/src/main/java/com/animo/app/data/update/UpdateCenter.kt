@@ -11,6 +11,9 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -54,6 +57,10 @@ class UpdateCenter private constructor(context: Context) {
     @Volatile
     private var cachedAt: Long = 0L
 
+    /** Observable last successful feed, so a screen opened before the fetch finishes updates live. */
+    private val _feed = MutableStateFlow<UpdateFeed?>(null)
+    val feedState: StateFlow<UpdateFeed?> = _feed.asStateFlow()
+
     /** The version the user has waved away; it never prompts again until a newer one exists. */
     val dismissedVersion: Flow<String?> = appContext.animoUiPreferences.data
         .map { prefs -> prefs[DismissedVersionKey] }
@@ -91,6 +98,7 @@ class UpdateCenter private constructor(context: Context) {
                     return@withContext null
                 }
                 cached = parsed
+                _feed.value = parsed
                 cachedAt = System.currentTimeMillis()
                 AppLog.i(
                     "update feed: latest ${parsed.latest?.version} " +

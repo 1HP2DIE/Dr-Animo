@@ -77,7 +77,6 @@ import kotlinx.coroutines.launch
  * Every download, newest first: play it here, hand it to another player, or delete it. Running
  * downloads show live progress (the worker writes it to the same list the screen reads).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     onBack: () -> Unit,
@@ -86,13 +85,64 @@ fun DownloadsScreen(
 ) {
     val center = ServiceLocator.downloads
     val entries by center.entries.collectAsStateWithLifecycle()
-    val sorted = remember(entries) { entries.sortedByDescending { it.createdAtMs } }
-    val totalBytes = remember(entries) { entries.filter { it.status == DownloadStatus.DONE }.sumOf { it.bytesTotal } }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var switching by remember { mutableStateOf<DownloadEntry?>(null) }
     val chooserTitle = stringResource(R.string.ui_downloads_open_with_title)
     val noPlayer = stringResource(R.string.ui_downloads_no_player)
+
+    DownloadsScreenContent(
+        entries = entries,
+        onBack = onBack,
+        onPlay = { entry ->
+            center.pinForPlayback(entry)
+            val audio = AudioTrack.entries.firstOrNull { it.name == entry.audio } ?: AudioTrack.SUB
+            onPlay(entry.animeId, entry.episodeId, audio)
+        },
+        onOpenWith = { entry ->
+            val intent = center.externalPlayerIntent(entry)
+            if (intent == null) {
+                Toast.makeText(context, noPlayer, Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    context.startActivity(Intent.createChooser(intent, chooserTitle))
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, noPlayer, Toast.LENGTH_SHORT).show()
+                }
+            }
+        },
+        onRetry = { entry -> scope.launch { center.retry(entry.id) } },
+        onChangeServer = { entry -> switching = entry },
+        onDelete = { entry -> scope.launch { center.delete(entry.id) } },
+        modifier = modifier,
+    )
+
+    switching?.let { entry ->
+        ChangeServerDialog(
+            entry = entry,
+            onPick = { source ->
+                switching = null
+                scope.launch { center.changeServer(entry.id, source) }
+            },
+            onDismiss = { switching = null },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DownloadsScreenContent(
+    entries: List<DownloadEntry>,
+    onBack: () -> Unit,
+    onPlay: (DownloadEntry) -> Unit,
+    onOpenWith: (DownloadEntry) -> Unit,
+    onRetry: (DownloadEntry) -> Unit,
+    onChangeServer: (DownloadEntry) -> Unit,
+    onDelete: (DownloadEntry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sorted = remember(entries) { entries.sortedByDescending { it.createdAtMs } }
+    val totalBytes = remember(entries) { entries.filter { it.status == DownloadStatus.DONE }.sumOf { it.bytesTotal } }
 
     Scaffold(
         modifier = modifier,
@@ -139,40 +189,14 @@ fun DownloadsScreen(
             items(sorted, key = { it.id }) { entry ->
                 DownloadRow(
                     entry = entry,
-                    onPlay = {
-                        center.pinForPlayback(entry)
-                        val audio = AudioTrack.entries.firstOrNull { it.name == entry.audio } ?: AudioTrack.SUB
-                        onPlay(entry.animeId, entry.episodeId, audio)
-                    },
-                    onOpenWith = {
-                        val intent = center.externalPlayerIntent(entry)
-                        if (intent == null) {
-                            Toast.makeText(context, noPlayer, Toast.LENGTH_SHORT).show()
-                        } else {
-                            try {
-                                context.startActivity(Intent.createChooser(intent, chooserTitle))
-                            } catch (_: ActivityNotFoundException) {
-                                Toast.makeText(context, noPlayer, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    },
-                    onRetry = { scope.launch { center.retry(entry.id) } },
-                    onChangeServer = { switching = entry },
-                    onDelete = { scope.launch { center.delete(entry.id) } },
+                    onPlay = { onPlay(entry) },
+                    onOpenWith = { onOpenWith(entry) },
+                    onRetry = { onRetry(entry) },
+                    onChangeServer = { onChangeServer(entry) },
+                    onDelete = { onDelete(entry) },
                 )
             }
         }
-    }
-
-    switching?.let { entry ->
-        ChangeServerDialog(
-            entry = entry,
-            onPick = { source ->
-                switching = null
-                scope.launch { center.changeServer(entry.id, source) }
-            },
-            onDismiss = { switching = null },
-        )
     }
 }
 

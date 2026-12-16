@@ -33,8 +33,6 @@ private const val CONTINUE_RAIL_LIMIT = 8
 /** History is a scroll, not a summary; the cap only stops an unbounded query. */
 private const val HISTORY_LIMIT = 500
 
-/** Cap on the per-series episode probe used to guess the resume point. */
-private const val PROGRESS_SCAN_LIMIT = 600
 
 data class LibraryUiModel(
     val continueWatching: List<Anime> = emptyList(),
@@ -92,10 +90,11 @@ class LibraryViewModel(private val repository: AnimeRepository) : ViewModel() {
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
 
     /**
-     * Resolves "resume" lazily, on tap: the domain layer exposes progress per episode but not the
-     * last-watched episode of a series, so the latest playable episode with a position is the best
-     * available answer. Anything unresolved (no episodes backfilled yet, progress rows gone) falls
-     * back to the detail screen, which owns the episode picker.
+     * Resolves "resume" lazily, on tap: the repository resolves the progress row with the newest
+     * `updatedAt` for this series (the same rule the continue-watching rail orders by), and the
+     * episode row only supplies number/title/audio. Anything unresolved (no progress yet, episode
+     * list not backfilled, progress row gone) falls back to the detail screen, which owns the
+     * episode picker.
      */
     fun resume(anime: Anime) {
         if (_resolving.value != null) return
@@ -143,17 +142,10 @@ class LibraryViewModel(private val repository: AnimeRepository) : ViewModel() {
     }
 
     private suspend fun latestWatchedEpisode(animeId: Int): Pair<Episode, AudioTrack>? {
-        val episodes = repository.observeEpisodes(animeId)
-            .first()
-            .filter { it.isPlayable() }
-            .sortedByDescending { it.number }
-            .take(PROGRESS_SCAN_LIMIT)
-
-        for (episode in episodes) {
-            if (repository.progressFor(episode.id) > 0L) {
-                return episode to episode.pickAudio(AudioTrack.SUB)
-            }
-        }
-        return null
+        val episodeId = repository.latestWatchedEpisodeId(animeId) ?: return null
+        val episode = repository.observeEpisodes(animeId).first()
+            .firstOrNull { it.id == episodeId && it.isPlayable() }
+            ?: return null
+        return episode to episode.pickAudio(AudioTrack.SUB)
     }
 }

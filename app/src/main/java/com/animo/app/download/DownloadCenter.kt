@@ -127,15 +127,32 @@ class DownloadCenter(
     }
 
     /** Qualities and subtitle tracks one server has for one language. Resolving is the slow part. */
-    suspend fun probe(animeId: Int, episode: Episode, language: DownloadLanguage, source: LanguageSource): Result<Probe> =
-        streamRepository().resolve(animeId, episode, language.audio, source.server, source.languageId).mapCatching { stream ->
-            Probe(
-                source = source,
-                qualities = engine.options(stream),
-                subtitles = stream.subtitles.map { it.label }.distinct(),
-                defaultSubtitle = engine.defaultSubtitle(stream),
-            )
+    suspend fun probe(animeId: Int, episode: Episode, language: DownloadLanguage, source: LanguageSource): Result<Probe> {
+        val resolved = try {
+            streamRepository().resolve(animeId, episode, language.audio, source.server, source.languageId)
+        } catch (cancelled: CancellationException) {
+            // mapCatching used to convert cancellation into a "failed" probe result, letting the
+            // caller mark a cancelled probe complete and skip that server forever (BD-05).
+            throw cancelled
+        } catch (error: Throwable) {
+            return Result.failure(error)
         }
+        val stream = resolved.getOrElse { return Result.failure(it) }
+        return try {
+            Result.success(
+                Probe(
+                    source = source,
+                    qualities = engine.options(stream),
+                    subtitles = stream.subtitles.map { it.label }.distinct(),
+                    defaultSubtitle = engine.defaultSubtitle(stream),
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Result.failure(error)
+        }
+    }
 
     suspend fun enqueue(anime: Anime, episode: Episode, request: DownloadRequest) {
         val id = DownloadEntry.idOf(episode.id, request.language.key)
@@ -272,7 +289,11 @@ class DownloadCenter(
             // Cancelled, or another server was picked meanwhile: that run owns the row now.
             if (!kotlinx.coroutines.currentCoroutineContext().isActive) return false
             val failed = store.get(id)?.takeIf { it.runToken == token } ?: return false
-            failed.server?.let(tried::add)
+            // Auto-order resolution already swept every server inside the repository; without a
+            // concrete failed server there is nothing new to try (and retrying the same sweep was
+            // the "up to 4 full sweeps" path).
+            val failedServer = failed.server ?: return false
+            tried.add(failedServer)
             val next = runCatching { sourcesFor(failed) }.getOrDefault(emptyList())
                 .firstOrNull { it.server != null && it.server.number !in tried }
                 ?: return false
@@ -374,8 +395,12 @@ class DownloadCenter(
             Attempt.DONE
         } catch (cancelled: CancellationException) {
             // Deleted or stopped by the system: WorkManager reschedules a stopped job by itself.
-            store.get(id)?.let { current ->
-                if (current.status == DownloadStatus.RUNNING) mine { it.copy(status = DownloadStatus.QUEUED) }
+            // The coroutine is already cancelled, so a plain suspend store write would throw before
+            // persisting and leave the row stuck at RUNNING until the next process start (BD-28).
+            withContext(NonCancellable) {
+                store.get(id)?.let { current ->
+                    if (current.status == DownloadStatus.RUNNING) mine { it.copy(status = DownloadStatus.QUEUED) }
+                }
             }
             throw cancelled
         } catch (error: Throwable) {
@@ -386,35 +411,17 @@ class DownloadCenter(
     }
 
     /**
-     * Whether another server has a chance. A refused file, a dead host or a truncated body is the
-     * server's fault; a full disk or a vanished folder is ours, and retrying it elsewhere would only
-     * burn the same traffic again.
-     */
-    private fun Throwable.isServerProblem(): Boolean = when (this) {
-        is DownloadException -> true
-        is java.io.FileNotFoundException -> false
-        is SecurityException -> false
-        is java.net.UnknownHostException,
-        is java.net.ConnectException,
-        is java.net.SocketTimeoutException,
-        is java.net.SocketException,
-        is java.io.InterruptedIOException,
-        is javax.net.ssl.SSLException,
-        -> true
-        is java.io.IOException -> message?.let { text ->
-            text.startsWith("HTTP ") || text.startsWith("short ") || text.startsWith("range ")
-        } ?: false
-        else -> false
-    }
-
-    /**
      * The downloaded file as a stream the app's own player can open, or `null` when this episode
      * and audio are not downloaded (or the file was removed behind the app's back).
      */
     fun localStream(episodeId: Long, audio: AudioTrack): PlayableStream? {
-        val entry = pinned[episodeId]?.let(store::get)?.takeIf { it.isFinished && it.audio == audio.name }
-            ?: entry(episodeId, audio)?.takeIf { it.isFinished }
-            ?: return null
+        val entry = selectOfflineEntry(
+            episodeId = episodeId,
+            audioName = audio.name,
+            pinnedId = pinned[episodeId],
+            get = store::get,
+            entriesForEpisode = { entriesFor(episodeId) },
+        ) ?: return null
         val file = entry.file ?: return null
         val subtitle = entry.subtitlePath?.let(::File)?.takeIf { it.exists() }
         return PlayableStream(

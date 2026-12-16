@@ -27,6 +27,7 @@ import androidx.media3.ui.PlayerView
 import com.animo.app.domain.model.PlayableStream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -159,9 +160,14 @@ fun PlayerHost(
                 scope.launch {
                     val fresh = try {
                         reResolver()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        // A disposed player cancels this scope; swallowing the cancellation would
+                        // still run the error callback against a dead screen (BD-08).
+                        throw cancelled
                     } catch (e: Exception) {
                         null
                     }
+                    if (!kotlinx.coroutines.currentCoroutineContext().isActive) return@launch
                     if (fresh != null) {
                         // Swapping [source] rebuilds the player at the failure position; the old
                         // instance is released by this effect's onDispose.
@@ -206,8 +212,23 @@ fun PlayerHost(
     }
 
     DisposableEffect(lifecycleOwner, player) {
+        // Backgrounding pauses; coming back resumes only if it was actually playing, so an explicit
+        // pause is never overridden (BD-11).
+        var wasPlaying = false
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    wasPlaying = player.isPlaying
+                    if (wasPlaying) player.pause()
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (wasPlaying) {
+                        wasPlaying = false
+                        player.play()
+                    }
+                }
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

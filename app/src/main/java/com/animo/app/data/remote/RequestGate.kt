@@ -22,6 +22,7 @@ internal class RequestGate(
     private val mutex = Mutex()
 
     private var lastStartedAt = 0L
+    @Volatile
     private var penaltyUntil = 0L
 
     @Volatile

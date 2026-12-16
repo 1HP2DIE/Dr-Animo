@@ -28,7 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,9 +63,12 @@ fun ChangelogScreen(
     val context = LocalContext.current
     // Releases published after this build are not bundled in [Changelog] yet: the update feed
     // supplies them, so "What's new" always ends at the newest version even on an older APK.
-    val releases = remember(context) {
-        val center = UpdateCenter.get(context)
-        (center.newerReleases(center.cachedFeed()) + Changelog.releases).distinctBy { it.version }
+    // Collected instead of snapshotted: opening this screen while the shell's feed fetch is still in
+    // flight must show those releases as soon as the fetch lands.
+    val center = remember(context) { UpdateCenter.get(context) }
+    val feed by center.feedState.collectAsStateWithLifecycle()
+    val releases = remember(feed) {
+        (center.newerReleases(feed) + Changelog.releases).distinctBy { it.version }
     }
     Scaffold(
         modifier = modifier.fillMaxSize(),

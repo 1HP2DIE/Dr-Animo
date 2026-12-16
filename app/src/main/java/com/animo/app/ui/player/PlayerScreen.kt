@@ -65,6 +65,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -243,6 +244,11 @@ private fun PlayerStage(
     val surfaceState = remember(model.episode.id, model.audio, model.reloadToken) {
         PlayerSurfaceState(initialSpeed = speed)
     }
+    // Subtitle/online work is launched in the session scope, which survives episode/audio switches.
+    // These trackers are read after every suspension so a late result from the previous episode or
+    // source is discarded instead of painting into the new one (BD-07).
+    val activeEpisodeId = rememberUpdatedState(model.episode.id)
+    val activeSurface = rememberUpdatedState(surfaceState)
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     var controlsVisible by remember { mutableStateOf(true) }
@@ -294,6 +300,13 @@ private fun PlayerStage(
     // step that lived inside the same effect.
     var sleepFired by rememberSaveable { mutableIntStateOf(0) }
 
+    // Ordered audio-language preference (Settings > Playback). Read here so the controller's
+    // chain sees updates without being recreated and losing its pinned quality/subtitle state.
+    val preferredAudioLanguages by remember(context) {
+        SettingsPreferences(context).preferredAudioLanguages
+    }.collectAsState(initial = emptyList())
+    val latestPreferredAudio = rememberUpdatedState(preferredAudioLanguages)
+
     // One controller per route, not per source: PlayerHost attaches/detaches it on every rebuild,
     // which is what keeps the chosen quality and subtitle preference across an episode change.
     val controller = remember(viewModel) {
@@ -302,6 +315,7 @@ private fun PlayerStage(
             switchAudio = null,
             onNext = viewModel::next,
             onPrev = viewModel::previous,
+            preferredAudioLanguages = { latestPreferredAudio.value },
         )
     }
     val qualities by controller.qualities.collectAsState()
@@ -367,12 +381,14 @@ private fun PlayerStage(
 
 
     val installSubtitle: (String, String) -> Unit = { name, content ->
+        val episodeId = activeEpisodeId.value
         scope.launch {
             subtitleBusy = name
             subtitleError = null
             val parsed = withContext(Dispatchers.Default) {
-                runCatching { SubtitleParser.parse(name, content) }.getOrDefault(emptyList())
+                cancellableRunCatching { SubtitleParser.parse(name, content) }.getOrDefault(emptyList())
             }
+            if (activeEpisodeId.value != episodeId) return@launch
             subtitleBusy = null
             if (parsed.isEmpty()) {
                 subtitleError = context.getString(R.string.ui_sub_error_empty)
@@ -393,12 +409,14 @@ private fun PlayerStage(
         val stream = surfaceState.stream
         if (track != null && stream != null) {
             val id = TrackRow.STREAM_PREFIX + index
+            val episodeId = activeEpisodeId.value
+            val launchSurface = surfaceState
             scope.launch {
                 subtitleError = null
                 val cached = streamCueCache[track.url]
                 val cues = cached ?: run {
                     subtitleBusy = track.label
-                    val file = runCatching {
+                    val file = cancellableRunCatching {
                         SubtitleFiles.download(
                             client = ServiceLocator.httpClient,
                             url = track.url,
@@ -408,15 +426,18 @@ private fun PlayerStage(
                         .getOrNull()
                     val parsed = file?.let {
                         withContext(Dispatchers.Default) {
-                            runCatching { SubtitleParser.parse(it.name, it.content) }
+                            cancellableRunCatching { SubtitleParser.parse(it.name, it.content) }
                                 .onFailure { e -> com.animo.app.AppLog.w("stream subtitle parse failed: ${it.name}", e) }
                                 .getOrDefault(emptyList())
                         }
                     }.orEmpty()
                     com.animo.app.AppLog.d("stream subtitle ${track.label}: file=${file?.name} len=${file?.content?.length} cues=${parsed.size}")
-                    subtitleBusy = null
+                    if (activeEpisodeId.value == episodeId && activeSurface.value === launchSurface) {
+                        subtitleBusy = null
+                    }
                     parsed
                 }
+                if (activeEpisodeId.value != episodeId || activeSurface.value !== launchSurface) return@launch
                 if (cues.isEmpty()) {
                     subtitleError = context.getString(R.string.ui_sub_error_load)
                 } else {
@@ -516,6 +537,8 @@ private fun PlayerStage(
         onlinePhase = OnlineSubtitlePhase.Idle
         onlineDownloadingId = null
         onlineNote = null
+        subtitleBusy = null
+        subtitleError = null
         fileCues = emptyList()
         fileLabel = null
         fileActive = false
@@ -527,10 +550,12 @@ private fun PlayerStage(
 
     val startOnlineSearch: () -> Unit = {
         if (onlinePhase !is OnlineSubtitlePhase.Searching) {
+            val episodeId = activeEpisodeId.value
             scope.launch {
                 onlinePhase = OnlineSubtitlePhase.Searching
                 onlineNote = null
-                val report = runCatching { onlineRepository.search(subtitleQuery) }.getOrNull()
+                val report = cancellableRunCatching { onlineRepository.search(subtitleQuery) }.getOrNull()
+                if (activeEpisodeId.value != episodeId) return@launch
                 onlinePhase = if (report == null) {
                     OnlineSubtitlePhase.Failed(context.getString(R.string.ui_sub_online_failed))
                 } else {
@@ -542,10 +567,12 @@ private fun PlayerStage(
 
     val downloadOnline: (SubtitleResult) -> Unit = { result ->
         if (onlineDownloadingId == null) {
+            val episodeId = activeEpisodeId.value
             scope.launch {
                 onlineDownloadingId = result.id
                 onlineNote = null
-                val file = runCatching { onlineRepository.download(result) }.getOrNull()
+                val file = cancellableRunCatching { onlineRepository.download(result) }.getOrNull()
+                if (activeEpisodeId.value != episodeId) return@launch
                 onlineDownloadingId = null
                 if (file == null) {
                     onlineNote = context.getString(R.string.ui_sub_online_download_failed)
@@ -572,10 +599,12 @@ private fun PlayerStage(
             scope.launch { subtitlePrefs.setPresets(customPresets.filterNot { it.id == id }) }
         },
         onLoadFile = { uri ->
+            val episodeId = activeEpisodeId.value
             scope.launch {
                 subtitleBusy = context.getString(R.string.ui_sub_loading_generic)
                 subtitleError = null
-                val file = runCatching { SubtitleFiles.read(context, uri) }.getOrNull()
+                val file = cancellableRunCatching { SubtitleFiles.read(context, uri) }.getOrNull()
+                if (activeEpisodeId.value != episodeId) return@launch
                 subtitleBusy = null
                 if (file == null) {
                     subtitleError = context.getString(R.string.ui_sub_error_load)
@@ -585,12 +614,14 @@ private fun PlayerStage(
             }
         },
         onLoadUrl = { url ->
+            val episodeId = activeEpisodeId.value
             scope.launch {
                 subtitleBusy = context.getString(R.string.ui_sub_loading_link)
                 subtitleError = null
-                val file = runCatching {
+                val file = cancellableRunCatching {
                     SubtitleFiles.download(ServiceLocator.httpClient, url)
                 }.getOrNull()
+                if (activeEpisodeId.value != episodeId) return@launch
                 subtitleBusy = null
                 if (file == null) {
                     subtitleError = context.getString(R.string.ui_sub_error_load)
@@ -629,8 +660,8 @@ private fun PlayerStage(
     val onProgress = remember(viewModel) { { position: Long, duration: Long ->
         viewModel.onProgress(position, duration)
     } }
-    val onError = remember(viewModel) { { error: Throwable ->
-        viewModel.onPlaybackError(error)
+    val onError = remember(viewModel) { { error: Throwable? ->
+        if (error == null) viewModel.clearError() else viewModel.onPlaybackError(error)
     } }
     val masterUrlProvider: suspend () -> Result<PlayableStream> = remember(
         viewModel,
@@ -639,6 +670,9 @@ private fun PlayerStage(
         model.reloadToken,
     ) {
         suspend { viewModel.resolveStream() }
+    }
+    val reResolveProvider: suspend () -> Result<PlayableStream> = remember(viewModel) {
+        suspend { viewModel.reResolveStream() }
     }
 
     DisposableEffect(viewModel) {
@@ -722,12 +756,15 @@ private fun PlayerStage(
     }
 
     // ---- markers fallback -------------------------------------------------------
-    // Sources without their own intro/outro (Server 2, Hindi) borrow community timestamps once the
-    // duration is known — the lookup is matched against the episode length.
+    // Sources without their own intro/outro/recap (Server 2, Hindi) borrow community timestamps
+    // once the duration is known — the lookup is matched against the episode length. Only missing
+    // markers are filled, so a source's own chapter data always wins over the crowd's.
     val durationKnown = surfaceState.durationMs > 0L
     LaunchedEffect(surfaceState, durationKnown) {
         if (!durationKnown || surfaceState.stream == null) return@LaunchedEffect
-        if (surfaceState.intro != null || surfaceState.outro != null) return@LaunchedEffect
+        if (surfaceState.intro != null && surfaceState.outro != null && surfaceState.recap != null) {
+            return@LaunchedEffect
+        }
         val malId = model.anime.malId?.toIntOrNull() ?: return@LaunchedEffect
         val markers = com.animo.app.player.SkipTimes.fetch(
             client = ServiceLocator.httpClient,
@@ -735,12 +772,22 @@ private fun PlayerStage(
             episode = model.episode.number,
             episodeLengthMs = surfaceState.durationMs,
         ) ?: return@LaunchedEffect
-        surfaceState.setMarkers(markers.intro, markers.outro)
+        surfaceState.setMarkers(
+            intro = surfaceState.intro ?: markers.intro,
+            outro = surfaceState.outro ?: markers.outro,
+            recap = surfaceState.recap ?: markers.recap,
+        )
     }
 
     // ---- chapters & up next ---------------------------------------------------
     // derivedStateOf: these flip a handful of times per episode, while the position ticks 4x a
     // second — reading the position directly here would recompose the whole stage on every tick.
+    val inRecap by remember(surfaceState) {
+        derivedStateOf {
+            val recap = surfaceState.recap
+            recap != null && surfaceState.positionMs in recap.first until (recap.last - CHAPTER_TAIL_MS)
+        }
+    }
     val inIntro by remember(surfaceState) {
         derivedStateOf {
             val intro = surfaceState.intro
@@ -763,12 +810,14 @@ private fun PlayerStage(
                 )
         }
     }
+    val recapLabel = stringResource(R.string.ui_player_ctl_chapter_recap)
     val introLabel = stringResource(R.string.ui_player_ctl_chapter_intro)
     val outroLabel = stringResource(R.string.ui_player_ctl_chapter_outro)
     val chapters = listOfNotNull(
+        surfaceState.recap?.let { SeekChapter(it, recapLabel) },
         surfaceState.intro?.let { SeekChapter(it, introLabel) },
         surfaceState.outro?.let { SeekChapter(it, outroLabel) },
-    )
+    ).sortedBy { it.range.first }
 
     // Two roads lead to the next episode (the countdown and the player's own "ended"); whichever
     // arrives first wins, so a short outro can never advance twice and skip an episode.
@@ -817,6 +866,7 @@ private fun PlayerStage(
         key(model.episode.id, model.audio, model.reloadToken) {
             PlayerHostSlot(
                 masterUrlProvider = masterUrlProvider,
+                reResolveProvider = reResolveProvider,
                 onProgress = onProgress,
                 onError = onError,
                 state = surfaceState,
@@ -959,6 +1009,11 @@ private fun PlayerStage(
             horizontalAlignment = Alignment.End,
         ) {
             SkipChapterButton(
+                visible = overlaysAllowed && inRecap,
+                label = stringResource(R.string.ui_player_ctl_skip_recap),
+                onClick = { surfaceState.recap?.let { surfaceState.seekTo(it.last) } },
+            )
+            SkipChapterButton(
                 visible = overlaysAllowed && inIntro,
                 label = stringResource(R.string.ui_player_ctl_skip_intro),
                 onClick = { surfaceState.intro?.let { surfaceState.seekTo(it.last) } },
@@ -1045,7 +1100,7 @@ private fun PlayerStage(
                         )
                     },
                     activeServer = surfaceState.stream?.server?.number ?: model.server?.number,
-                    activeLanguageId = model.displayedLanguageId,
+                    activeLanguageId = model.displayedLanguageIdFor(surfaceState.stream?.server),
                 ),
                 sleepTimer = sleep,
                 initialTab = settingsTab ?: PlayerMenuTab.QUALITY,
@@ -1589,8 +1644,11 @@ private fun StreamSubtitleLayer(
     style: com.animo.app.subtitle.SubtitleStyle,
     liftForControls: Boolean,
 ) {
-    val lines by remember(cues) {
-        derivedStateOf { cues.activeAt(clockMs()).flatMap { cue -> cue.text.split('\n') } }
+    val offsetMs = style.timingOffsetMs
+    val lines by remember(cues, offsetMs) {
+        derivedStateOf {
+            cues.activeAt(clockMs(), offsetMs).flatMap { cue -> cue.text.split('\n') }
+        }
     }
     SubtitleOverlay(
         lines = lines,
@@ -1625,4 +1683,16 @@ private fun EpisodeDrawerSlot(
         onSelect = onSelect,
         onDismiss = onDismiss,
     )
+}
+
+/**
+ * [Result]-catching for cancellable work: a cancelled coroutine must keep propagating so its
+ * `finally`/episode guards run instead of turning cancellation into a normal failure (BD-07).
+ */
+private suspend fun <T> cancellableRunCatching(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (error: Throwable) {
+    Result.failure(error)
 }

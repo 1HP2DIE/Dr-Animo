@@ -274,3 +274,23 @@ class ProviderSync(
  */
 class SyncDisabledException(val providerId: String) :
     IllegalStateException("sync is disabled for provider $providerId")
+
+/** Copy shown when a manual action is refused because the provider is set to [SyncMode.OFF]. */
+const val SYNC_OFF_MESSAGE: String =
+    "Sync is off for this provider. Pick Manual or Auto to sync."
+
+/**
+ * Mode lookup safe for UI callers that only have an injected sync-mode lambda.
+ *
+ * A container that has not finished installing (previews, Robolectric flows) or an unreadable
+ * preference table must not crash a screen; it degrades to [SyncMode.MANUAL], which still allows an
+ * explicit tap and never starts background work.
+ */
+suspend fun defaultSyncMode(providerId: String): SyncMode =
+    try {
+        ServiceLocator.providerSync.syncMode(providerId)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Throwable) {
+        SyncMode.MANUAL
+    }

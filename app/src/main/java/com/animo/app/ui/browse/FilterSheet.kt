@@ -549,14 +549,18 @@ private fun YearInput(
 ) {
     val colors = MaterialTheme.colorScheme
     var text by remember { mutableStateOf(value?.toString().orEmpty()) }
+    var lastModel by remember { mutableStateOf(value) }
 
-    // Only re-seeds when the model value changes from outside (decade chip, reset). Typing never
-    // changes `value` to a *different* number unless the draft is a complete, valid year.
+    // Re-seed only when the model value changes from *outside* (decade chip, reset). An incomplete
+    // draft such as "201" parses to null and calls onChange(null); that echo must not wipe the field
+    // the viewer is still typing into, so a change that matches the local draft is ignored.
     LaunchedEffect(value) {
-        val external = value?.toString()
-        when {
-            external != null -> if (external != text) text = external
-            text.isNotEmpty() -> text = ""
+        if (value != lastModel) {
+            lastModel = value
+            val draftValue = text.toIntOrNull()?.takeIf { it in MIN_YEAR..MAX_YEAR }
+            if (value != draftValue) {
+                text = value?.toString().orEmpty()
+            }
         }
     }
 

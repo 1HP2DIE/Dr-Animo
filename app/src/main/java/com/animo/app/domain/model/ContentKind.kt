@@ -40,13 +40,19 @@ enum class ContentKind(val label: String) {
         /**
          * Best guess for a row whose provider does not state a kind.
          *
-         *  - a film source with one episode is a film, with more than one it is a series;
+         *  - a film source whose provider says `Movie` is a film; a provider that says `TV` is a
+         *    series regardless of whether the episode list has been fetched yet (a fresh listing
+         *    card carries no episode count, and inferring MOVIE from `0` misclassified every series);
          *  - an anime-format `Movie` is a film, everything else (`TV`, `ONA`, `OVA`, `Special`) is
          *    an anime;
          *  - anything else falls back to [ANIME].
          */
         fun infer(providerId: String?, type: String?, episodeCount: Int): ContentKind = when {
-            providerId == Providers.MOVIE_LINK -> if (episodeCount > 1) SERIES else MOVIE
+            providerId == Providers.MOVIE_LINK -> when {
+                type.equals("Movie", ignoreCase = true) -> MOVIE
+                type.isNullOrBlank() -> if (episodeCount > 1) SERIES else MOVIE
+                else -> SERIES
+            }
             type?.equals("Movie", ignoreCase = true) == true -> MOVIE
             type.isNullOrBlank() -> ANIME
             else -> ANIME

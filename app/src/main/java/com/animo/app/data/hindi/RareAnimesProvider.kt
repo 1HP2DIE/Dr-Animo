@@ -6,14 +6,18 @@ import com.animo.app.provider.ProviderVault
 import com.animo.app.data.remote.Normalize
 import com.animo.app.data.remote.dto.AnimoJson
 import com.animo.app.di.ServiceLocator
+import com.animo.app.net.ChallengeMarkers
+import com.animo.app.net.SafeError
 import com.animo.app.net.TransportRouter
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -63,7 +67,11 @@ import okhttp3.Response
  */
 class RareAnimesProvider(
     private val http: OkHttpClient,
-    baseUrl: String = DEFAULT_BASE_URL,
+    /**
+     * Base origin override for tests. `null` reads the vault lazily on first request, so building
+     * this provider in `Application.onCreate` can never crash when the vault is missing/tampered.
+     */
+    baseUrl: String? = null,
     private val userAgent: String = UA_DESKTOP,
     private val catalogIntervalMs: Long = CATALOG_INTERVAL_MS,
     private val resolveIntervalMs: Long = RESOLVE_INTERVAL_MS,
@@ -77,7 +85,9 @@ class RareAnimesProvider(
     private val transport: TransportRouter? = null,
 ) {
 
-    private val base: String = baseUrl.trimEnd('/')
+    private val base: String by lazy {
+        (baseUrl ?: ProviderVault.url(ProviderKey.DUB_HOST_B)).trimEnd('/')
+    }
 
     /**
      * Resolved lazily so constructing a provider never touches the container: the tests build one
@@ -264,7 +274,7 @@ class RareAnimesProvider(
             while (hop < MAX_EMBED_HOPS) {
                 hop += 1
                 val parsed = url.toHttpUrlOrNull()
-                    ?: throw RareAnimesException("embedUrl(): not an absolute url: $url")
+                    ?: throw RareAnimesException("embedUrl(): not an absolute url")
                 val host = parsed.host.lowercase()
                 val path = parsed.encodedPath
                 hops += "hop $hop"
@@ -272,7 +282,7 @@ class RareAnimesProvider(
                 // 1. Dead player mirror — same id space as the live player.
                 if (host == GATE_HOST || host.endsWith(".$GATE_HOST")) {
                     val id = lastSegment(path)
-                        ?: throw RareEmbedUnavailableException(host, "no video id in $url")
+                        ?: throw RareEmbedUnavailableException(host, "no video id in player link")
                     hops += "nxdomain player host -> argon rewrite"
                     return argonEmbed(id)
                 }
@@ -286,20 +296,23 @@ class RareAnimesProvider(
                 // 3. Download landing page carrying the same video id.
                 if (path.contains("/downlead/", ignoreCase = true)) {
                     val id = lastSegment(path)
-                        ?: throw RareEmbedUnavailableException(host, "no video id in $url")
+                        ?: throw RareEmbedUnavailableException(host, "no video id in download link")
                     hops += "downlead -> argon embed"
                     return argonEmbed(id)
                 }
 
-                // 4. Player wrapper page.
-                if (path.contains(GATE_PATH, ignoreCase = true)) {
+                // 4. Player wrapper page (`/multiquality`, and the newer `/streambeta` layout
+                //    that `animetoonhindi.com/zipper` redirects to since 2026-12).
+                if (path.contains(GATE_PATH, ignoreCase = true) ||
+                    path.contains(STREAMBETA_PATH, ignoreCase = true)
+                ) {
                     val response = fetch(url, accept = ACCEPT_HTML, referer = RARE_REFERER, intervalMs = resolveIntervalMs)
                     hops += "gate ${response.code} ${response.body.length}b"
                     if (!response.isSuccessful) {
                         throw RareAnimesException("embed: gate answered HTTP ${response.code}")
                     }
                     val frame = playerFrame(response.body)
-                        ?: throw RareEmbedUnavailableException(host, "no #playerIframe on $url")
+                        ?: throw RareEmbedUnavailableException(host, "no #playerIframe on gate page")
                     url = absolute(response.finalUrl, frame)
                     continue
                 }
@@ -310,6 +323,16 @@ class RareAnimesProvider(
                     hops += "zipper ${response.code} ${response.body.length}b"
                     if (!response.isSuccessful) {
                         throw RareAnimesException("embed: zipper answered HTTP ${response.code} (expired token?)")
+                    }
+                    // Measured 2026-12-16: the new zipper host answers 302 to
+                    // `/streambeta/?url=<id>`, whose HTML embeds the argon player in an iframe.
+                    // Older zipper pages still carry a `data-href`/JS redirect, so try the frame
+                    // first and keep those as fallbacks.
+                    val frame = playerFrame(response.body)
+                    if (frame != null) {
+                        hops += "zipper -> player frame"
+                        url = absolute(response.finalUrl, frame)
+                        continue
                     }
                     val next = dataHref(response.body) ?: jsRedirect(response.body)
                         ?: throw RareAnimesException("embed: zipper page carried no data-href")
@@ -326,7 +349,7 @@ class RareAnimesProvider(
                 throw RareEmbedUnavailableException(host, "host is not a player")
             }
 
-            throw RareAnimesException("embedUrl(): exceeded $MAX_EMBED_HOPS hops for $zipperUrl")
+            throw RareAnimesException("embedUrl(): exceeded $MAX_EMBED_HOPS hops")
         } finally {
             trace = hops
             log("ra embed ${hops.joinToString(" | ")}")
@@ -444,7 +467,7 @@ class RareAnimesProvider(
             val response = try {
                 http.newCall(request).awaitCall()
             } catch (error: IOException) {
-                lastError = error.message ?: error.javaClass.simpleName
+                lastError = SafeError.message(error)
                 if (attempt == maxAttempts - 1) {
                     throw RareAnimesException("GET failed after ${attempt + 1} attempts: $lastError", error)
                 }
@@ -457,9 +480,9 @@ class RareAnimesProvider(
 
             val code = response.code
             val body = try {
-                response.body?.string().orEmpty()
+                withContext(Dispatchers.IO) { response.body?.string().orEmpty() }
             } catch (error: IOException) {
-                lastError = "body read failed: ${error.message}"
+                lastError = "body read failed: ${SafeError.message(error)}"
                 ""
             } finally {
                 response.close()
@@ -538,10 +561,8 @@ class RareAnimesProvider(
         return null
     }
 
-    private fun looksChallenged(cfMitigated: String?, body: String): Boolean {
-        if (cfMitigated != null && cfMitigated.contains("challenge", ignoreCase = true)) return true
-        return CHALLENGE_MARKERS.any { body.contains(it) }
-    }
+    private fun looksChallenged(cfMitigated: String?, body: String): Boolean =
+        ChallengeMarkers.looksLikeChallenge(0, body, cfMitigated)
 
     // ------------------------------------------------------------------ response
 
@@ -665,19 +686,13 @@ class RareAnimesProvider(
 
         val GATE_HOST: String get() = ProviderVault.text(ProviderKey.DUB_GATE_HOST)
         val GATE_PATH: String get() = ProviderVault.text(ProviderKey.DUB_GATE_PATH)
+
+        /** Newer wrapper route; path shape, not a hostname. */
+        const val STREAMBETA_PATH = "/streambeta"
         val ARGON_BASE: String by lazy { ProviderVault.url(ProviderKey.DUB_CDN) }
         val ARGON_EMBED_PREFIX: String by lazy { "$ARGON_BASE/embed/" }
 
         val RETRYABLE_CODES = setOf(403, 408, 425, 429, 500, 502, 503, 504)
-
-        /** Shapes Cloudflare serves instead of the page; a retry against any of them is pointless. */
-        val CHALLENGE_MARKERS = listOf(
-            "Just a moment...",
-            "Attention Required!",
-            "__cf_chl",
-            "cf-challenge",
-            "challenge-platform/scripts/jsd",
-        )
 
         val VIDEO_ID = Regex("^[A-Za-z0-9_-]{3,64}$")
         val DATA_HREF = Regex("data-href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
@@ -686,7 +701,7 @@ class RareAnimesProvider(
             RegexOption.IGNORE_CASE,
         )
         val PLAYER_FRAME_ID = Regex(
-            "<iframe[^>]*\\bid\\s*=\\s*[\"']playerIframe[\"'][^>]*\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']",
+            "<iframe[^>]*\\bid\\s*=\\s*[\"'](?:mq)?playerIframe[\"'][^>]*\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
         )
         /** Built from the vault: the CDN host and the wrapper marker are not literals here. */
@@ -835,6 +850,7 @@ data class RareLink(
             url.contains("/embed/", ignoreCase = true) ||
             url.contains("/downlead/", ignoreCase = true) ||
             url.contains(ProviderVault.text(ProviderKey.DUB_GATE_PATH), ignoreCase = true) ||
+            url.contains("/streambeta", ignoreCase = true) ||
             url.contains("/zipper", ignoreCase = true)
 }
 

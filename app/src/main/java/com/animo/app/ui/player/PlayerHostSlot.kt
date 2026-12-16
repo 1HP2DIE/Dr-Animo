@@ -42,7 +42,8 @@ import kotlinx.coroutines.delay
 internal fun PlayerHostSlot(
     masterUrlProvider: suspend () -> Result<PlayableStream>,
     onProgress: (positionMs: Long, durationMs: Long) -> Unit,
-    onError: (Throwable) -> Unit,
+    /** `null` clears a previous error (playback reached READY again). */
+    onError: (Throwable?) -> Unit,
     state: PlayerSurfaceState,
     startPositionMs: Long,
     modifier: Modifier = Modifier,
@@ -50,6 +51,11 @@ internal fun PlayerHostSlot(
     onEnded: (() -> Unit)? = null,
     onCues: ((List<String>) -> Unit)? = null,
     videoFit: VideoFit = VideoFit.FIT,
+    /**
+     * Automatic 403/410 recovery. Defaults to [masterUrlProvider]; the player screen passes the
+     * ViewModel's cache-invalidating re-resolve so a stale repository entry cannot replay (BD-01).
+     */
+    reResolveProvider: (suspend () -> Result<PlayableStream>)? = null,
 ) {
     var stream by remember { mutableStateOf<PlayableStream?>(null) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
@@ -58,7 +64,16 @@ internal fun PlayerHostSlot(
     LaunchedEffect(masterUrlProvider) {
         stream = null
         failure = null
-        masterUrlProvider().fold(
+        // A provider that throws (e.g. a mis-wired delegate) must show the error card instead of
+        // crashing the composition; cancellation still propagates (D8/BD-08).
+        val result = try {
+            masterUrlProvider()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Result.failure(error)
+        }
+        result.fold(
             onSuccess = {
                 // The controller may start a different rendition (the viewer's pinned quality).
                 stream = controller?.prepareStream(it) ?: it
@@ -151,10 +166,10 @@ internal fun PlayerHostSlot(
         userAgent = activeStream.userAgent,
         startPositionMs = startPositionMs,
         onProgress = onProgress,
-        onError = { error -> error?.let(onError) },
+        onError = onError,
         controller = controller,
         modifier = modifier,
-        reResolve = { masterUrlProvider().getOrNull() },
+        reResolve = { (reResolveProvider ?: masterUrlProvider)().getOrNull() },
         onPlayerAvailable = { livePlayer -> player = livePlayer },
         onEnded = onEnded,
         onCues = onCues,

@@ -15,6 +15,7 @@ import com.animo.app.domain.model.Episode
 import com.animo.app.domain.model.Filters
 import com.animo.app.domain.model.Providers
 import com.animo.app.domain.model.SortOrder
+import com.animo.app.net.SafeError
 import com.animo.app.domain.repo.HindiCatalog
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -179,7 +180,7 @@ class HindiCatalogImpl(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Throwable) {
-            log("hindi sync aborted: ${error.message}")
+            log("hindi sync aborted: ${SafeError.message(error)}")
             Result.failure(error)
         }
 
@@ -216,7 +217,7 @@ class HindiCatalogImpl(
             try {
                 onProgress(done, estimated)
             } catch (received: Throwable) {
-                log("hindi progress callback threw: ${received.message}")
+                log("hindi progress callback threw: ${SafeError.message(received)}")
             }
         }
 
@@ -229,8 +230,8 @@ class HindiCatalogImpl(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
-                failures += "source A: ${error.message ?: error.javaClass.simpleName}"
-                log("hindi sync: source A phase failed — ${error.message}")
+                failures += "source A: ${SafeError.message(error)}"
+                log("hindi sync: source A phase failed — ${SafeError.message(error)}")
             }
         }
 
@@ -240,8 +241,8 @@ class HindiCatalogImpl(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
-                failures += "source B: ${error.message ?: error.javaClass.simpleName}"
-                log("hindi sync: source B phase failed — ${error.message}")
+                failures += "source B: ${SafeError.message(error)}"
+                log("hindi sync: source B phase failed — ${SafeError.message(error)}")
             }
         }
 
@@ -337,7 +338,7 @@ class HindiCatalogImpl(
             .mapNotNull { title ->
                 val id = HindiIds.toono(title.slug)
                 runCatching { toonoRow(title, id, stamps[id], now) }
-                    .onFailure { log("source A: unmappable card '${title.slug}': ${it.message}") }
+                    .onFailure { log("source A: unmappable card '${title.slug}': ${SafeError.message(it)}") }
                     .getOrNull()
             }
             .distinctBy { it.id }
@@ -432,7 +433,7 @@ class HindiCatalogImpl(
             .mapNotNull { post ->
                 val id = HindiIds.rare(post.id)
                 runCatching { rareRow(post, id, stamps[id], now) }
-                    .onFailure { log("ra: unmappable post ${post.id}: ${it.message}") }
+                    .onFailure { log("ra: unmappable post ${post.id}: ${SafeError.message(it)}") }
                     .getOrNull()
             }
             .distinctBy { it.id }
@@ -538,11 +539,10 @@ class HindiCatalogImpl(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Throwable) {
-            log("hindi episodes($animeId) failed: ${error.message}")
+            log("hindi episodes($animeId) failed: ${SafeError.message(error)}")
             Result.failure(
                 IllegalStateException(
-                    "Could not read the ${origin.label} episode list: " +
-                        (error.message ?: error.javaClass.simpleName),
+                    "Could not read the ${origin.label} episode list: ${SafeError.message(error)}",
                     error,
                 ),
             )

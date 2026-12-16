@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,6 +40,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -53,6 +57,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.animo.app.BuildConfig
 import com.animo.app.R
 import com.animo.app.di.ServiceLocator
+import com.animo.app.domain.model.AudioLanguageChain
 import com.animo.app.domain.model.AudioTrack
 import com.animo.app.domain.model.SyncState
 import com.animo.app.ui.changelog.Changelog
@@ -102,6 +107,7 @@ fun SettingsScreen(
         onAutoFullscreenChange = viewModel::setAutoFullscreen,
         onDownloadQualityChange = viewModel::setDownloadQuality,
         onDefaultAudioChange = viewModel::setDefaultAudio,
+        onPreferredAudioChange = viewModel::setPreferredAudioLanguages,
         onSyncNow = viewModel::syncNow,
         onSyncHindi = viewModel::syncHindiNow,
         onSyncMovieLink = viewModel::syncMovieLinkNow,
@@ -141,6 +147,7 @@ private fun SettingsScreenContent(
     onThemeModeChange: (ThemeMode) -> Unit,
     onAutoplayChange: (Boolean) -> Unit,
     onDefaultAudioChange: (AudioTrack) -> Unit,
+    onPreferredAudioChange: (List<String>) -> Unit = {},
     onAutoFullscreenChange: (Boolean) -> Unit = {},
     onDownloadQualityChange: (DownloadQuality) -> Unit = {},
     onSyncNow: () -> Unit,
@@ -185,8 +192,10 @@ private fun SettingsScreenContent(
                 PlaybackSection(
                     autoplayNext = state.autoplayNext,
                     defaultAudio = state.defaultAudio,
+                    preferredAudioLanguages = state.preferredAudioLanguages,
                     onAutoplayChange = onAutoplayChange,
                     onDefaultAudioChange = onDefaultAudioChange,
+                    onPreferredAudioChange = onPreferredAudioChange,
                     autoFullscreen = state.autoFullscreen,
                     onAutoFullscreenChange = onAutoFullscreenChange,
                     downloadQuality = state.downloadQuality,
@@ -615,13 +624,15 @@ private fun CatalogueSection(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PlaybackSection(
     autoplayNext: Boolean,
     defaultAudio: AudioTrack,
     onAutoplayChange: (Boolean) -> Unit,
     onDefaultAudioChange: (AudioTrack) -> Unit,
+    preferredAudioLanguages: List<String> = emptyList(),
+    onPreferredAudioChange: (List<String>) -> Unit = {},
     autoFullscreen: Boolean = false,
     onAutoFullscreenChange: (Boolean) -> Unit = {},
     downloadQuality: DownloadQuality = DownloadQuality.HD,
@@ -745,6 +756,67 @@ private fun PlaybackSection(
                             )
                         },
                     )
+                }
+            }
+        }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+        )
+
+        Column(Modifier.padding(vertical = 8.dp)) {
+            Text(
+                text = stringResource(R.string.ui_settings_audio_priority),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.ui_settings_audio_priority_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AudioLanguageChain.options.forEach { option ->
+                    val index = preferredAudioLanguages.indexOf(option.code)
+                    FilterChip(
+                        selected = index >= 0,
+                        onClick = {
+                            val next = if (index >= 0) {
+                                preferredAudioLanguages - option.code
+                            } else {
+                                preferredAudioLanguages + option.code
+                            }
+                            onPreferredAudioChange(next)
+                        },
+                        label = {
+                            Text(
+                                if (index >= 0) "${index + 1}. ${option.label}" else option.label,
+                            )
+                        },
+                    )
+                }
+            }
+            if (preferredAudioLanguages.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.ui_settings_audio_priority_current,
+                            preferredAudioLanguages.joinToString(" → ") { AudioLanguageChain.label(it) },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { onPreferredAudioChange(emptyList()) }) {
+                        Text(stringResource(R.string.ui_settings_audio_priority_reset))
+                    }
                 }
             }
         }

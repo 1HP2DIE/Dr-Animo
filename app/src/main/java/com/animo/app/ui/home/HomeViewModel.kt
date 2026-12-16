@@ -5,20 +5,25 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.animo.app.data.sync.SYNC_OFF_MESSAGE
+import com.animo.app.data.sync.defaultSyncMode
 import com.animo.app.domain.model.Anime
+import com.animo.app.domain.model.Providers
+import com.animo.app.domain.model.SyncMode
 import com.animo.app.domain.model.SyncProgress
 import com.animo.app.domain.model.SyncState
 import com.animo.app.domain.repo.AnimeRepository
 import com.animo.app.domain.repo.ContinueWatchingItem
+import com.animo.app.net.SafeError
 import com.animo.app.ui.UiState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -44,8 +49,11 @@ data class HomeUiModel(
         get() = recent.isEmpty() && hindi.isEmpty() && topRated.isEmpty() && continueWatching.isEmpty()
 }
 
-fun homeViewModelFactory(repository: AnimeRepository): ViewModelProvider.Factory = viewModelFactory {
-    initializer { HomeViewModel(repository) }
+fun homeViewModelFactory(
+    repository: AnimeRepository,
+    syncMode: suspend (String) -> SyncMode = ::defaultSyncMode,
+): ViewModelProvider.Factory = viewModelFactory {
+    initializer { HomeViewModel(repository, syncMode) }
 }
 
 /** Intermediate holder: `combine` takes at most five flows, so the four lists fold first. */
@@ -56,13 +64,21 @@ private data class Shelves(
     val continueWatching: List<ContinueWatchingItem>,
 )
 
-class HomeViewModel(private val repository: AnimeRepository) : ViewModel() {
+class HomeViewModel(
+    private val repository: AnimeRepository,
+    /** Resolves the provider's [SyncMode]; `OFF` refuses even an explicit pull-to-refresh. */
+    private val syncMode: suspend (String) -> SyncMode = { SyncMode.AUTO },
+) : ViewModel() {
 
     private val refreshing = MutableStateFlow(false)
 
-    /** Technical causes only — the screen owns the user-facing copy. */
-    private val _syncFailures = MutableSharedFlow<String>(extraBufferCapacity = 2)
-    val syncFailures: SharedFlow<String> = _syncFailures.asSharedFlow()
+    /**
+     * Technical causes only — the screen owns the user-facing copy. A channel rather than a
+     * `SharedFlow(extraBufferCapacity=…)` so a failure raised while Home is not collecting is
+     * delivered on the next collection instead of silently dropped.
+     */
+    private val _syncFailures = Channel<String>(Channel.BUFFERED)
+    val syncFailures: Flow<String> = _syncFailures.receiveAsFlow()
 
     private val shelves: Flow<Shelves> = combine(
         repository.observeRecentOriginal(24),
@@ -103,12 +119,30 @@ class HomeViewModel(private val repository: AnimeRepository) : ViewModel() {
     fun refresh() {
         if (refreshing.value) return
         viewModelScope.launch {
+            val mode = try {
+                syncMode(Providers.ORIGINAL)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                SyncMode.MANUAL
+            }
+            if (mode == SyncMode.OFF) {
+                _syncFailures.trySend(SYNC_OFF_MESSAGE)
+                return@launch
+            }
             refreshing.value = true
-            // Pull-to-refresh is a delta walk, not a re-download of 95 pages.
-            val result = repository.refreshCatalog(force = false)
-            refreshing.value = false
-            result.exceptionOrNull()?.let { error ->
-                _syncFailures.tryEmit(error.message ?: error::class.simpleName ?: "unknown")
+            try {
+                // Pull-to-refresh is a delta walk, not a re-download of 95 pages.
+                val result = repository.refreshCatalog(force = false)
+                result.exceptionOrNull()?.let { error ->
+                    _syncFailures.trySend(SafeError.message(error))
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                _syncFailures.trySend(SafeError.message(error))
+            } finally {
+                refreshing.value = false
             }
         }
     }

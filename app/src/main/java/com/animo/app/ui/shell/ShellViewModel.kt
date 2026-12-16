@@ -5,10 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.animo.app.data.sync.defaultSyncMode
 import com.animo.app.domain.model.FilterFacets
+import com.animo.app.domain.model.Providers
+import com.animo.app.domain.model.SyncMode
 import com.animo.app.domain.model.SyncProgress
 import com.animo.app.domain.model.SyncState
 import com.animo.app.domain.repo.AnimeRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,14 +34,21 @@ data class ShellUiState(
         get() = genres.take(5)
 }
 
-fun shellViewModelFactory(repository: AnimeRepository): ViewModelProvider.Factory =
-    viewModelFactory { initializer { ShellViewModel(repository) } }
+fun shellViewModelFactory(
+    repository: AnimeRepository,
+    syncMode: suspend (String) -> SyncMode = ::defaultSyncMode,
+): ViewModelProvider.Factory =
+    viewModelFactory { initializer { ShellViewModel(repository, syncMode) } }
 
 /**
  * Owns the app-shell chrome: catalogue count for the drawer header, the genre shortcuts and the
  * manual sync trigger. It never filters or loads lists itself — Browse does that.
  */
-class ShellViewModel(private val repository: AnimeRepository) : ViewModel() {
+class ShellViewModel(
+    private val repository: AnimeRepository,
+    /** Resolves the provider's [SyncMode]; `OFF` refuses the drawer's manual sync too. */
+    private val syncMode: suspend (String) -> SyncMode = { SyncMode.AUTO },
+) : ViewModel() {
 
     private val catalogueSize = MutableStateFlow(0)
     private val isSyncing = MutableStateFlow(false)
@@ -69,11 +80,29 @@ class ShellViewModel(private val repository: AnimeRepository) : ViewModel() {
     fun syncNow() {
         if (isSyncing.value) return
         viewModelScope.launch {
+            val mode = try {
+                syncMode(Providers.ORIGINAL)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                SyncMode.MANUAL
+            }
+            if (mode == SyncMode.OFF) {
+                refreshCatalogueSize()
+                return@launch
+            }
             isSyncing.value = true
-            // Drawer "Sync now": delta walk, same as the worker and the settings button.
-            repository.refreshCatalog(force = false)
-            isSyncing.value = false
-            refreshCatalogueSize()
+            try {
+                // Drawer "Sync now": delta walk, same as the worker and the settings button.
+                repository.refreshCatalog(force = false)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // The repository flow already owns the error state; the drawer has no toast.
+            } finally {
+                isSyncing.value = false
+                refreshCatalogueSize()
+            }
         }
     }
 

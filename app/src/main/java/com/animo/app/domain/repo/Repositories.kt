@@ -2,6 +2,7 @@ package com.animo.app.domain.repo
 
 import com.animo.app.domain.model.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 interface AnimeRepository {
     fun observeRecent(limit: Int = 60): Flow<List<Anime>>
@@ -43,6 +44,17 @@ interface AnimeRepository {
     suspend fun ensureEpisodes(animeId: Int): Result<Unit>
     suspend fun saveProgress(animeId: Int, episodeId: Long, positionMs: Long, durationMs: Long)
     suspend fun progressFor(episodeId: Long): Long
+
+    /**
+     * The progress row with the newest `updatedAt` for [animeId], or `null` when nothing was watched.
+     *
+     * Resume must follow the most recently watched episode, not the highest-numbered one with any
+     * progress: the continue-watching rail is ordered by MAX(updatedAt), so the card's episode and the
+     * target of a tap have to agree. Default implementation derives it from history so existing
+     * fakes keep working; `AnimeRepositoryImpl` overrides it with a single indexed query.
+     */
+    suspend fun latestWatchedEpisodeId(animeId: Int): Long? =
+        observeHistory(500).first().firstOrNull { it.animeId == animeId }?.episodeId
 }
 
 /**

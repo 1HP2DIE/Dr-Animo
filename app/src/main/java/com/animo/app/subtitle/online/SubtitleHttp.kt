@@ -3,6 +3,7 @@ package com.animo.app.subtitle.online
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -43,8 +44,8 @@ internal object SubtitleHttp {
             .build()
 
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code} for $url")
-            val body = response.body ?: throw IOException("empty body for $url")
+            if (!response.isSuccessful) throw IOException("subtitle source answered HTTP ${response.code}")
+            val body = response.body ?: throw IOException("subtitle source returned an empty body")
             val stream = body.byteStream()
             val out = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(32 * 1024)
@@ -83,13 +84,32 @@ internal fun String.hrefs(): List<String> =
         .mapNotNull { it.groupValues.getOrNull(1) }
         .toList()
 
-/** Absolute URL for a possibly relative link. */
-internal fun absolute(base: String, link: String): String = when {
-    link.startsWith("http://") || link.startsWith("https://") -> link
-    link.startsWith("//") -> "https:$link"
-    link.startsWith("/") -> {
-        val root = Regex("""^(https?://[^/]+)""").find(base)?.groupValues?.get(1).orEmpty()
-        root + link
+/**
+ * Absolute URL for a possibly relative link.
+ *
+ * Resolved through OkHttp's [okhttp3.HttpUrl] so relative paths work against a base with or
+ * without a trailing slash, and characters that real release pages put in links (spaces in
+ * SubtitleCat file names, `+` in Kitsunekko directory names) are percent-encoded before the
+ * request is built. The old string concatenation dropped the host when the slot had no trailing
+ * slash and left raw spaces in the URL.
+ */
+internal fun absolute(base: String, link: String): String {
+    val trimmed = link.trim()
+    if (trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true)
+    ) {
+        return trimmed
     }
-    else -> base.substringBeforeLast('/') + "/" + link
+    if (trimmed.startsWith("//")) return "https:$trimmed"
+
+    val resolved = runCatching {
+        base.trim().toHttpUrlOrNull()?.resolve(trimmed)?.toString()
+    }.getOrNull()
+    if (resolved != null) return resolved
+
+    return if (trimmed.startsWith("/")) {
+        Regex("""^(https?://[^/]+)""").find(base)?.groupValues?.get(1)?.let { it + trimmed } ?: trimmed
+    } else {
+        base.trimEnd('/') + "/" + trimmed.trimStart('/')
+    }
 }

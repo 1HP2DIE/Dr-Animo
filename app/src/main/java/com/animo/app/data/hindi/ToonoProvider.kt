@@ -6,14 +6,17 @@ import com.animo.app.provider.ProviderVault
 import com.animo.app.AppLog
 import com.animo.app.data.remote.Normalize
 import com.animo.app.di.ServiceLocator
+import com.animo.app.net.SafeError
 import com.animo.app.net.TransportRouter
 import com.animo.app.player.ResolveException
 import java.io.IOException
 import java.net.URLEncoder
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -135,7 +138,7 @@ class ToonoProvider(
             lastCode = page.code
             if (page.isOk()) return parseTitlePage(candidate, page.body)
         }
-        throw ToonoException("title '$slug': HTTP $lastCode")
+        throw ToonoException("title page answered HTTP $lastCode")
     }
 
     // ------------------------------------------------------------------ embed
@@ -158,17 +161,17 @@ class ToonoProvider(
     suspend fun embedId(episodeUrl: String): String {
         val pageUrl = absoluteUrl(episodeUrl)
         val page = fetch(pageUrl, referer = "$BASE/")
-        if (!page.isOk()) throw ToonoException("embed: $pageUrl answered HTTP ${page.code}")
+        if (!page.isOk()) throw ToonoException("embed: episode page answered HTTP ${page.code}")
 
         val trembed = parsePlayerFrame(page.body)
             ?: parseFallbackTrembed(page.body)
-            ?: throw ToonoException("embed: no player frame on $pageUrl")
+            ?: throw ToonoException("embed: no player frame on episode page")
 
         val embed = fetch(trembed, referer = pageUrl, accept = "*/*")
         if (!embed.isOk()) throw ToonoException("embed: trembed answered HTTP ${embed.code}")
 
         val videoId = match(EMBED_ID, embed.body)
-            ?: throw ToonoException("embed: no /embed/<id> in trembed response for $pageUrl")
+            ?: throw ToonoException("embed: no /embed/<id> in trembed response")
 
         AppLog.d("source A embed -> $videoId")
         return videoId
@@ -465,17 +468,19 @@ class ToonoProvider(
             }
 
             val outcome = try {
-                http.newCall(request).await().use { response ->
-                    if (response.isSuccessful) {
-                        Page(response.code, response.body?.string().orEmpty(), url)
-                    } else {
-                        lastCode = response.code
-                        null
+                withContext(Dispatchers.IO) {
+                    http.newCall(request).await().use { response ->
+                        if (response.isSuccessful) {
+                            Page(response.code, response.body?.string().orEmpty(), url)
+                        } else {
+                            lastCode = response.code
+                            null
+                        }
                     }
                 }
             } catch (error: IOException) {
                 lastError = error
-                AppLog.w("source A fetch failed: ${error.message}")
+                AppLog.w("source A fetch failed: ${SafeError.message(error)}")
                 null
             }
 
