@@ -17,6 +17,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -87,9 +88,17 @@ class OkHttpTransportChannel(
         return if (body == null) {
             builder.get().build()
         } else {
-            // A body with no caller-supplied type is form-ish plain text, which is what every
-            // third-party POST endpoint here expects.
-            builder.post(body.toRequestBody(PLAIN.toMediaType())).build()
+            // OkHttp's BridgeInterceptor overwrites the `Content-Type` header with the body's own
+            // media type, so the caller's declared type has to live on the RequestBody, not only
+            // in the headers map. Sending a form POST as `text/plain` made toono's WordPress
+            // `admin-ajax.php` answer HTTP 400 with a 1-byte body, breaking the Hindi catalogue
+            // sync for every request routed through the transport.
+            val declaredType = headers.entries
+                .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                ?.value
+                ?.toMediaTypeOrNull()
+            val mediaType = declaredType ?: PLAIN.toMediaType()
+            builder.post(body.toRequestBody(mediaType)).build()
         }
     }
 
