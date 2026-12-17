@@ -60,6 +60,9 @@
     <string name="ui_detail_no_episodes_title">No episodes yet</string>
     <string name="ui_detail_no_episodes_body">This series returns an empty episode list. That is a normal upstream answer for some titles — check again later.</string>
     <string name="ui_detail_no_episodes_action">Check again</string>
+    <string name="ui_detail_checking">Checking…</string>
+    <string name="ui_detail_refresh_done">Episode list refreshed</string>
+    <string name="ui_detail_refresh_empty">Checked again — still no episodes</string>
     <string name="ui_detail_episodes_failed">Could not load episodes: %1$s</string>
     <string name="ui_detail_not_found">This series is not in the local catalog</string>
     <string name="ui_detail_no_source">No playable source for this episode</string>

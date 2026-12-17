@@ -42,6 +42,14 @@ interface AnimeRepository {
     suspend fun catalogSize(): Int
     suspend fun refreshCatalog(force: Boolean = false): Result<Unit>
     suspend fun ensureEpisodes(animeId: Int): Result<Unit>
+
+    /**
+     * Force a fresh episode fetch for the detail screen's Refresh / Check again action, ignoring
+     * the freshness windows the automatic backfill respects. Without this a tap on a title the
+     * policy considers up to date returned success without asking anyone, so the button looked
+     * dead. Defaults to [ensureEpisodes] so existing fakes keep working.
+     */
+    suspend fun refreshEpisodes(animeId: Int): Result<Unit> = ensureEpisodes(animeId)
     suspend fun saveProgress(animeId: Int, episodeId: Long, positionMs: Long, durationMs: Long)
     suspend fun progressFor(episodeId: Long): Long
 

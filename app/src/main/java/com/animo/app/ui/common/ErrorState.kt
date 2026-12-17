@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +40,8 @@ fun ErrorState(
     title: String = stringResource(R.string.ui_error_title),
     retryLabel: String = stringResource(R.string.action_retry),
     onRetry: (() -> Unit)? = null,
+    /** The retry is running: shows a spinner inside the button and ignores further taps. */
+    retrying: Boolean = false,
     secondaryLabel: String? = null,
     onSecondary: (() -> Unit)? = null,
 ) {
@@ -77,7 +82,17 @@ fun ErrorState(
         )
         if (onRetry != null) {
             Spacer(Modifier.height(20.dp))
-            Button(onClick = onRetry) { Text(retryLabel) }
+            Button(onClick = onRetry, enabled = !retrying) {
+                if (retrying) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(retryLabel)
+            }
         }
         if (onSecondary != null && secondaryLabel != null) {
             TextButton(onClick = onSecondary) { Text(secondaryLabel) }

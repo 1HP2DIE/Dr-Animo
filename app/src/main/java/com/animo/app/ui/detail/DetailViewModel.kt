@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -36,6 +37,11 @@ data class DetailUiModel(
     val resume: ResumePoint? = null,
     val isRefreshingEpisodes: Boolean = false,
     val episodesError: String? = null,
+    /**
+     * Bumped every time a user-initiated refresh finishes. The grid is already rebuilt from Room,
+     * so this is the only signal the screen has for "the check ended" when the list did not change.
+     */
+    val refreshFinished: Int = 0,
 ) {
     val hasSub: Boolean get() = episodes.any { !it.subUrl.isNullOrBlank() }
     val hasDub: Boolean get() = episodes.any { it.dubUrl != null }
@@ -80,6 +86,8 @@ class DetailViewModel(
     private data class EpisodeSyncFlags(
         val refreshing: Boolean = false,
         val error: String? = null,
+        /** Counts finished *user* refreshes; the on-open backfill stays silent. */
+        val finished: Int = 0,
     )
 
     private val syncFlags = MutableStateFlow(EpisodeSyncFlags())
@@ -108,6 +116,7 @@ class DetailViewModel(
                     resume = resolveResume(episodes, progress),
                     isRefreshingEpisodes = flags.refreshing,
                     episodesError = flags.error,
+                    refreshFinished = flags.finished,
                 ),
             )
         }
@@ -119,17 +128,43 @@ class DetailViewModel(
         initialValue = UiState.Loading,
     )
 
+    /** True while an episode fetch is in flight, for states that carry no [DetailUiModel] (error). */
+    val refreshing: StateFlow<Boolean> = syncFlags
+        .map { it.refreshing }
+        .stateIn(scope = viewModelScope, started = SharingStarted.Eagerly, initialValue = false)
+
     init {
         // Episode backfill on detail open — the architecture's budgeted trigger.
-        refreshEpisodes()
+        backfillEpisodes()
     }
 
+    /**
+     * The viewer tapped Refresh / Check again: ask the repository again regardless of freshness
+     * windows. Guarded so a double tap cannot start two fetches, and the finishing bump is what
+     * lets the screen say the check ended even when the episode list stayed the same.
+     */
     fun refreshEpisodes() {
         if (syncFlags.value.refreshing) return
         viewModelScope.launch {
             syncFlags.update { it.copy(refreshing = true, error = null) }
-            val result = repository.ensureEpisodes(animeId)
+            val result = repository.refreshEpisodes(animeId)
             val failure = result.exceptionOrNull()
+            syncFlags.update {
+                it.copy(
+                    refreshing = false,
+                    finished = it.finished + 1,
+                    error = failure?.let { error -> error.message ?: error::class.simpleName ?: "unknown" },
+                )
+            }
+        }
+    }
+
+    /** Opening the page: budgeted on-open backfill, no completion signal for the UI. */
+    private fun backfillEpisodes() {
+        if (syncFlags.value.refreshing) return
+        viewModelScope.launch {
+            syncFlags.update { it.copy(refreshing = true, error = null) }
+            val failure = repository.ensureEpisodes(animeId).exceptionOrNull()
             syncFlags.update {
                 it.copy(
                     refreshing = false,

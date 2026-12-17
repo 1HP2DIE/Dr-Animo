@@ -229,6 +229,13 @@ class AnimeRepositoryImpl(
         else -> episodeBackfill.ensure(animeId)
     }
 
+    /** Manual refresh: the detail screen's button must really ask again, not replay the cache policy. */
+    override suspend fun refreshEpisodes(animeId: Int): Result<Unit> = when {
+        MovieLinkIds.isMovieLink(animeId) -> ensureMovieLinkEpisodes(animeId, force = true)
+        animeId < 0 -> ensureHindiEpisodes(animeId, force = true)
+        else -> episodeBackfill.refetch(animeId).map { }
+    }
+
     /**
      * The movielink index has no episode API either: the list is the `#mlbdEpisodeDownloads` grid of the
      * title page, and each cell's `/p/<token>` is the player itself. A re-open is free once rows exist,
@@ -238,10 +245,10 @@ class AnimeRepositoryImpl(
      * The rows are written with ids derived from `(animeId, number)` ([MovieLinkIds.episodeId]), so a
      * second sync upserts the same keys instead of appending a duplicate list.
      */
-    private suspend fun ensureMovieLinkEpisodes(animeId: Int): Result<Unit> {
+    private suspend fun ensureMovieLinkEpisodes(animeId: Int, force: Boolean = false): Result<Unit> {
         val repository = movieLinkStream()
             ?: return Result.failure(IllegalStateException("MovieLink catalogue is not available"))
-        if (episodeDao.countForAnime(animeId) > 0) return Result.success(Unit)
+        if (!force && episodeDao.countForAnime(animeId) > 0) return Result.success(Unit)
 
         val row = animeDao.findById(animeId)
             ?: return Result.failure(IllegalStateException("no MovieLink title with id $animeId"))
@@ -281,10 +288,10 @@ class AnimeRepositoryImpl(
      * cached the same way. A re-open is free once rows exist, which matters because the resolve chain
      * (page -> embed -> decrypt) is the expensive part and must not be repeated just to draw a list.
      */
-    private suspend fun ensureHindiEpisodes(animeId: Int): Result<Unit> {
+    private suspend fun ensureHindiEpisodes(animeId: Int, force: Boolean = false): Result<Unit> {
         val catalog = hindiCatalog()
             ?: return Result.failure(IllegalStateException("Hindi catalogue is not available"))
-        if (episodeDao.countForAnime(animeId) > 0) return Result.success(Unit)
+        if (!force && episodeDao.countForAnime(animeId) > 0) return Result.success(Unit)
 
         val row = animeDao.findById(animeId)
             ?: return Result.failure(IllegalStateException("no Hindi title with id $animeId"))

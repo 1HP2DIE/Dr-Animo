@@ -332,6 +332,8 @@ fun DetailScreen(
     onPickAudio: (AudioTrack) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Lives outside the Content model so Loading/Empty/Error still know a refresh is running.
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     Box(
         Modifier
             .then(modifier)
@@ -348,6 +350,7 @@ fun DetailScreen(
             is UiState.Error -> ErrorState(
                 message = current.message,
                 onRetry = viewModel::refreshEpisodes,
+                retrying = refreshing,
                 secondaryLabel = stringResource(R.string.ui_action_back),
                 onSecondary = onBack,
             )
@@ -429,6 +432,19 @@ private fun DetailContent(
     ) { /* the download runs either way; the permission only makes its progress visible */ }
 
     val sortedEpisodes = remember(model.episodes) { model.episodes.sortedBy { it.number } }
+
+    // A finished refresh has to say so even when the episode list stayed the same — otherwise the
+    // button looks like it did nothing. Errors are already spelled out under the episodes header.
+    LaunchedEffect(model.refreshFinished) {
+        if (model.refreshFinished == 0 || model.isRefreshingEpisodes || model.episodesError != null) {
+            return@LaunchedEffect
+        }
+        snackbarHostState.showSnackbar(
+            context.getString(
+                if (sortedEpisodes.isEmpty()) R.string.ui_detail_refresh_empty else R.string.ui_detail_refresh_done,
+            ),
+        )
+    }
     val resumeEpisode = sortedEpisodes.firstOrNull { it.id == playingEpisodeId } ?: model.resume?.episode
     val headerTarget = resumeEpisode ?: sortedEpisodes.firstOrNull()
     // Availability is a fact about one episode, not about the series: a show can ship a dub for its
@@ -574,6 +590,8 @@ private fun DetailContent(
                         icon = Icons.Rounded.SearchOff,
                         actionLabel = stringResource(R.string.ui_detail_no_episodes_action),
                         onAction = onRefreshEpisodes,
+                        actionBusy = model.isRefreshingEpisodes,
+                        actionBusyLabel = stringResource(R.string.ui_detail_checking),
                     )
                 }
             } else {

@@ -2,6 +2,7 @@ package com.animo.app.ui.detail
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -17,6 +18,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.animo.app.di.ServiceLocator
 import com.animo.app.domain.model.AudioTrack
 import com.animo.app.domain.repo.EpisodeProgress
+import com.animo.app.ui.common.EmptyState
+import com.animo.app.ui.common.ErrorState
 import com.animo.app.ui.flow.FakeAnimeRepository
 import com.animo.app.ui.flow.testAnime
 import com.animo.app.ui.flow.testEpisode
@@ -158,5 +161,63 @@ class DetailScreenLayoutTest {
         compose.onNode(hasText("SUB") and isSelectable()).assertIsSelected()
         compose.onNode(hasText("DUB") and isSelectable()).performClick()
         assertEquals(AudioTrack.DUB, picked)
+    }
+
+    @Test
+    fun `check again button shows a spinner label while busy and stops accepting taps`() {
+        compose.setContent {
+            AnimoTheme {
+                EmptyState(
+                    title = "No episodes yet",
+                    actionLabel = "Check again",
+                    onAction = {},
+                    actionBusy = true,
+                    actionBusyLabel = "Checking…",
+                )
+            }
+        }
+
+        compose.onNodeWithText("Checking…").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithText("Check again").assertDoesNotExist()
+    }
+
+    @Test
+    fun `retry button is disabled while a retry is running`() {
+        compose.setContent {
+            AnimoTheme {
+                ErrorState(message = "boom", onRetry = {}, retrying = true)
+            }
+        }
+
+        compose.onNodeWithText("Retry").assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
+    fun `check again asks the repository again and reports the empty result`() {
+        ServiceLocator.install(ApplicationProvider.getApplicationContext())
+        val repo = FakeAnimeRepository()
+        repo.seedAnime(testAnime(id = 1, title = "Frieren"))
+        val viewModel = DetailViewModel(animeId = 1, repository = repo)
+        compose.setContent {
+            AnimoTheme {
+                DetailScreen(
+                    viewModel = viewModel,
+                    onBack = {},
+                    onPlayEpisode = { _, _ -> },
+                )
+            }
+        }
+
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Check again").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(1, repo.ensureEpisodesCalls)
+
+        compose.onNodeWithText("Check again").performClick()
+        compose.waitUntil(timeoutMillis = 5_000) { repo.ensureEpisodesCalls == 2 }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Checked again — still no episodes")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }
