@@ -516,27 +516,11 @@ private fun DetailContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // While the inline player is up, the title, back arrow and heart live on the player's own
+            // top row — repeating them here would push the meta chips a row further down.
             if (!playerActive) {
                 item(key = "hero", span = FullSpan, contentType = "hero") {
                     DetailHero(anime = anime)
-                }
-            } else {
-                item(key = "now-playing-title", span = FullSpan, contentType = "title") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = anime.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        com.animo.app.ui.common.FavoriteButton(animeId = anime.id)
-                    }
                 }
             }
 

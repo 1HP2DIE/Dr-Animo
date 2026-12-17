@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.animo.app.di.ServiceLocator
 import com.animo.app.ui.theme.AnimoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -31,8 +33,10 @@ class InlineControlsTest {
     private fun inlineControls(
         opened: MutableList<PlayerMenuTab>,
         onToggleFullscreen: () -> Unit = {},
-        serverLabel: String? = "S1 · Hindi",
+        onBack: () -> Unit = {},
+        title: String = "Frieren",
     ) {
+        ServiceLocator.install(ApplicationProvider.getApplicationContext())
         compose.setContent {
             AnimoTheme {
                 InlineControlsOverlay(
@@ -46,14 +50,14 @@ class InlineControlsTest {
                     chapters = emptyList(),
                     preview = null,
                     speed = 1f,
-                    serverLabel = serverLabel,
-                    qualityLabel = "Auto",
-                    audioLabel = "Audio",
+                    title = title,
+                    animeId = 1,
                     subtitlesOn = false,
                     onOpenSettings = { opened += it },
+                    onBack = onBack,
                     onToggleFullscreen = onToggleFullscreen,
                     // The stage hands this overlay a full-size box; without it the layout wraps
-                    // its content and the top chips sit under the bottom row.
+                    // its content and the top row sits under the bottom row.
                     modifier = Modifier.size(360.dp, 202.dp),
                 )
             }
@@ -71,36 +75,22 @@ class InlineControlsTest {
     }
 
     @Test
-    fun `inline quick chips open their matching settings tabs`() {
+    fun `inline top row shows the title and a back button, and bottom glyphs open their tabs`() {
         val opened = mutableListOf<PlayerMenuTab>()
-        inlineControls(opened)
+        var backs = 0
+        inlineControls(opened, onBack = { backs++ })
 
-        compose.onNodeWithText("S1 · Hindi").performClick()
-        compose.onNodeWithText("Auto").performClick()
-        compose.onNodeWithText("Audio").performClick()
+        compose.onNodeWithText("Frieren").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertEquals(1, backs)
+
         compose.onNodeWithContentDescription("Subtitles").performClick()
         compose.onNodeWithContentDescription("Playback speed").performClick()
 
         assertEquals(
-            listOf(
-                PlayerMenuTab.SERVERS,
-                PlayerMenuTab.QUALITY,
-                PlayerMenuTab.AUDIO,
-                PlayerMenuTab.SUBTITLE,
-                PlayerMenuTab.SPEED,
-            ),
+            listOf(PlayerMenuTab.SUBTITLE, PlayerMenuTab.SPEED),
             opened,
         )
-    }
-
-    @Test
-    fun `inline server chip is hidden when no server is usable`() {
-        val opened = mutableListOf<PlayerMenuTab>()
-        inlineControls(opened, serverLabel = null)
-
-        compose.onNodeWithText("S1 · Hindi").assertDoesNotExist()
-        compose.onNodeWithText("Auto").assertIsDisplayed()
-        compose.onNodeWithText("Audio").assertIsDisplayed()
     }
 
     @Test

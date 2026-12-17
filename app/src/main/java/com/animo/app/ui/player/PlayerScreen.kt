@@ -109,6 +109,7 @@ import com.animo.app.ui.UiState
 import com.animo.app.ui.common.LoadingState
 import com.animo.app.ui.common.findActivity
 import com.animo.app.ui.common.ErrorState
+import com.animo.app.ui.common.FavoriteButton
 import com.animo.app.ui.common.displayTitle
 import com.animo.app.ui.common.formatClock
 import com.animo.app.ui.settings.SettingsPreferences
@@ -1238,16 +1239,11 @@ private fun PlayerControlsOverlay(
             chapters = chapters,
             preview = preview,
             speed = speed,
-            // Empty servers stay hidden everywhere, including the chip.
-            serverLabel = if (model.servers.any { it.reachable && it.isUsable }) {
-                serverChipLabel(model, surfaceState.stream?.server)
-            } else {
-                null
-            },
-            qualityLabel = qualityLabel,
-            audioLabel = audioLabel,
+            title = model.anime.title,
+            animeId = model.anime.id,
             subtitlesOn = subtitlesOn,
             onOpenSettings = onOpenSettings,
+            onBack = onBack,
             onToggleFullscreen = onToggleFullscreen,
             modifier = modifier,
         )
@@ -1499,11 +1495,13 @@ private fun PlayerControlsOverlay(
 
 /**
  * Controls for the inline player at the top of the title page: the same centred transport and seek
- * bar, plus a compact settings row.
+ * bar, a top row with the title and its navigation, and a gear that opens the same settings sheet
+ * the full-screen player uses.
  *
- * A 16:9 strip cannot hold the full-screen tool bar, but it can hold three one-tap chips (server,
- * quality, audio) and a gear that opens the same settings sheet the full-screen player uses. The
- * subtitles and speed glyphs sit next to the clock so those two stay one tap away as well.
+ * A 16:9 strip cannot hold the full-screen tool bar. The top row carries back, the title, the
+ * favourite heart and the settings gear; the subtitles and speed glyphs sit next to the clock so
+ * those two stay one tap away as well. Server/quality/audio live in the sheet (Servers, Quality,
+ * Audio tabs) — a chip row here would have to share the same 44dp strip.
  */
 @Composable
 internal fun InlineControlsOverlay(
@@ -1515,11 +1513,11 @@ internal fun InlineControlsOverlay(
     chapters: List<SeekChapter>,
     preview: SeekPreviewState?,
     speed: Float,
-    serverLabel: String?,
-    qualityLabel: String,
-    audioLabel: String,
+    title: String,
+    animeId: Int,
     subtitlesOn: Boolean,
     onOpenSettings: (PlayerMenuTab) -> Unit,
+    onBack: () -> Unit,
     onToggleFullscreen: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -1536,25 +1534,26 @@ internal fun InlineControlsOverlay(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 2.dp, top = 4.dp),
+                .padding(start = 2.dp, end = 2.dp, top = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (serverLabel != null) {
-                InlineChip(
-                    label = serverLabel,
-                    onClick = { onOpenSettings(PlayerMenuTab.SERVERS) },
-                )
-            }
-            InlineChip(
-                label = qualityLabel,
-                onClick = { onOpenSettings(PlayerMenuTab.QUALITY) },
+            PlayerGlyph(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                description = stringResource(R.string.ui_action_back),
+                onClick = onBack,
+                size = 22.dp,
             )
-            InlineChip(
-                label = audioLabel,
-                onClick = { onOpenSettings(PlayerMenuTab.AUDIO) },
+            Text(
+                text = title,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 2.dp),
+                style = MaterialTheme.typography.titleSmall,
+                color = PlayerForeground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.weight(1f))
+            FavoriteButton(animeId = animeId, tint = PlayerForeground)
             PlayerGlyph(
                 icon = Icons.Rounded.Settings,
                 description = stringResource(R.string.ui_player_settings),
@@ -1663,25 +1662,6 @@ internal fun InlineControlsOverlay(
     }
 }
 
-private val InlineChipShape = RoundedCornerShape(8.dp)
-
-/** Small floating chip for the inline strip: panel fill + hairline border reads on any frame. */
-@Composable
-private fun InlineChip(label: String, onClick: () -> Unit) {
-    Text(
-        text = label,
-        modifier = Modifier
-            .clip(InlineChipShape)
-            .background(PlayerChrome.panel)
-            .border(1.dp, PlayerChrome.panelBorder, InlineChipShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
-        style = MaterialTheme.typography.labelMedium,
-        color = PlayerForeground,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-}
 
 /** Compact icon button used by the bottom bar; 44dp keeps a real touch target in landscape. */
 @Composable

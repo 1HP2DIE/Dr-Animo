@@ -111,7 +111,7 @@ class DetailScreenLayoutTest {
     }
 
     @Test
-    fun `player active replaces the hero with the now playing title and no floating back bar`() {
+    fun `player active hides the hero and the floating back bar`() {
         val viewModel = DetailViewModel(animeId = 1, repository = seededRepository())
         compose.setContent {
             AnimoTheme {
@@ -126,16 +126,17 @@ class DetailScreenLayoutTest {
         }
 
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithText("Frieren").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Episodes").fetchSemanticsNodes().isNotEmpty()
         }
 
-        assertEquals(1, compose.onAllNodesWithText("Frieren").fetchSemanticsNodes().size)
-        compose.onAllNodesWithText("Frieren").onFirst().assertIsDisplayed()
+        // Title, back arrow and heart live on the inline player's own top row instead of the grid.
+        assertTrue(compose.onAllNodesWithText("Frieren").fetchSemanticsNodes().isEmpty())
         assertTrue(
             compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty(),
         )
         // The SUB/DUB switch stays available while the video is up.
         compose.onNode(hasText("DUB") and isSelectable()).assertIsDisplayed()
+        compose.onNodeWithText("Episodes").assertIsDisplayed()
     }
 
     @Test
