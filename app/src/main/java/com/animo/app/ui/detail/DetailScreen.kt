@@ -2,12 +2,15 @@ package com.animo.app.ui.detail
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +35,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
@@ -39,24 +42,28 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import android.Manifest
@@ -89,10 +96,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -109,10 +119,8 @@ import com.animo.app.ui.LocalAppContainer
 import com.animo.app.ui.UiState
 import com.animo.app.ui.common.BadgeTone
 import com.animo.app.ui.common.EmptyState
-import com.animo.app.ui.common.EpisodeRow
 import com.animo.app.ui.common.ErrorState
 import com.animo.app.ui.common.LoadingState
-import com.animo.app.ui.common.PillBadge
 import com.animo.app.ui.common.PreviewData
 import com.animo.app.ui.common.SectionHeader
 import com.animo.app.ui.common.displayTitle
@@ -131,7 +139,19 @@ import kotlinx.coroutines.launch
 
 private val FullSpan: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
 
-private val HeroShape = RoundedCornerShape(20.dp)
+private val HeroShape = RoundedCornerShape(18.dp)
+private val ResumeCardShape = RoundedCornerShape(14.dp)
+private val PrimaryButtonShape = RoundedCornerShape(12.dp)
+
+/**
+ * Top padding for the detail grid.
+ *
+ * The inline player above owns the top status-bar inset, so the grid drops its own while a video
+ * is up. Kept as a padding *value* (not a modifier swap): swapping left the grid stuck with the
+ * old inset after playback started, costing a whole status bar of dead space under the player.
+ */
+internal fun detailGridTopInset(playerActive: Boolean, statusBarTop: Dp): Dp =
+    if (playerActive) 0.dp else statusBarTop
 
 /**
  * One grid cell's worth of state, resolved before the grid is built.
@@ -459,15 +479,10 @@ private fun DetailContent(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // The inline player above owns the top status-bar inset, so the grid drops its own while a
-        // video is up. Applied as a padding *value* instead of swapping the modifier chain: swapping
-        // left the grid stuck with the old inset after playback started, costing a whole status bar
-        // of dead space under the player.
-        val gridTopInset = if (playerActive) {
-            0.dp
-        } else {
-            WindowInsets.statusBars.asPaddingValues(LocalDensity.current).calculateTopPadding()
-        }
+        val gridTopInset = detailGridTopInset(
+            playerActive = playerActive,
+            statusBarTop = WindowInsets.statusBars.asPaddingValues(LocalDensity.current).calculateTopPadding(),
+        )
         LazyVerticalGrid(
             // 160dp, not 104dp: the tile now carries a big number, a real title and up to three
             // audio badges, and three of those on a 393dp phone was the cramped grid this replaced.
@@ -478,9 +493,9 @@ private fun DetailContent(
                 .fillMaxSize()
                 .padding(top = gridTopInset)
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!playerActive) {
                 item(key = "hero", span = FullSpan, contentType = "hero") {
@@ -488,7 +503,11 @@ private fun DetailContent(
                 }
             } else {
                 item(key = "now-playing-title", span = FullSpan, contentType = "title") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(
                             text = anime.title,
                             style = MaterialTheme.typography.titleLarge,
@@ -526,23 +545,12 @@ private fun DetailContent(
 
             model.resume?.let { resume ->
                 item(key = "resume", span = FullSpan, contentType = "resume") {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SectionHeader(title = stringResource(R.string.ui_home_continue))
-                        EpisodeRow(
-                            episode = resume.episode,
-                            onClick = { onEpisodeTap(resume.episode) },
-                            watchedFraction = model.progress[resume.episode.id]?.fraction ?: 0f,
-                            subtitle = stringResource(
-                                R.string.ui_detail_resume_at,
-                                formatClock(resume.positionMs),
-                            ),
-                        )
-                    }
+                    ContinueWatchingSection(
+                        episode = resume.episode,
+                        progress = model.progress[resume.episode.id],
+                        positionMs = resume.positionMs,
+                        onClick = { onEpisodeTap(resume.episode) },
+                    )
                 }
             }
 
@@ -551,6 +559,7 @@ private fun DetailContent(
                     episodeCount = sortedEpisodes.size,
                     target = headerTarget,
                     isResume = resumeEpisode != null,
+                    refreshing = model.isRefreshingEpisodes,
                     error = model.episodesError,
                     onPlayTarget = onEpisodeTap,
                     onRefresh = onRefreshEpisodes,
@@ -597,49 +606,16 @@ private fun DetailContent(
             }
         }
 
-        if (!playerActive) Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.ui_action_back),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            Text(
-                text = anime.title,
-                modifier = Modifier
-                    .weight(1f)
-                    .graphicsLayer { alpha = titleAlpha }
-                    .padding(end = 12.dp),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        if (!playerActive) {
+            DetailTopBar(
+                title = anime.title,
+                titleAlpha = titleAlpha,
+                collapsed = collapsed,
+                animeId = anime.id,
+                refreshing = model.isRefreshingEpisodes,
+                onBack = onBack,
+                onOpenDownloads = onOpenDownloads,
             )
-            com.animo.app.ui.common.FavoriteButton(animeId = anime.id)
-            IconButton(onClick = onOpenDownloads) {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = stringResource(R.string.ui_downloads_title),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            if (model.isRefreshingEpisodes) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(end = 12.dp)
-                        .size(16.dp),
-                )
-            }
         }
 
         downloadEpisode?.let { episode ->
@@ -680,6 +656,94 @@ private fun DetailContent(
 }
 
 /**
+ * Floating header over the detail grid: back, action icons, and the title that fades in once the
+ * hero has scrolled away.
+ *
+ * Over the artwork the icons wear [AnimoPalette.onPoster] (the hero scrim is dark in both themes),
+ * then cross over to the theme's `onSurface` once the solid bar appears behind them — using
+ * `onSurface` over the poster made the buttons near-black on a dark hero in light mode.
+ */
+@Composable
+private fun DetailTopBar(
+    title: String,
+    titleAlpha: Float,
+    collapsed: Boolean,
+    animeId: Int,
+    refreshing: Boolean,
+    onBack: () -> Unit,
+    onOpenDownloads: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val iconTint by animateColorAsState(
+        targetValue = if (collapsed) colors.onSurface else AnimoPalette.onPoster,
+        animationSpec = tween(180),
+        label = "detail-topbar-icon",
+    )
+    val barColor by animateColorAsState(
+        targetValue = colors.background.copy(alpha = if (collapsed) 0.97f else 0f),
+        animationSpec = tween(180),
+        label = "detail-topbar-bg",
+    )
+    val refreshLabel = stringResource(R.string.ui_action_refresh)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(barColor)
+            .statusBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.ui_action_back),
+                    tint = iconTint,
+                )
+            }
+            Text(
+                text = title,
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer { alpha = titleAlpha }
+                    .padding(end = 8.dp),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            com.animo.app.ui.common.FavoriteButton(animeId = animeId, tint = iconTint)
+            IconButton(onClick = onOpenDownloads) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = stringResource(R.string.ui_downloads_title),
+                    tint = iconTint,
+                )
+            }
+            if (refreshing) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(end = 12.dp)
+                        .size(16.dp)
+                        .semantics { contentDescription = refreshLabel },
+                    strokeWidth = 2.dp,
+                    color = colors.primary,
+                )
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(colors.outlineVariant.copy(alpha = titleAlpha)),
+        )
+    }
+}
+
+/**
  * "Episodes / N episodes" plus the two things the section can do: jump straight back into the series
  * and re-fetch the list.
  *
@@ -691,12 +755,23 @@ private fun EpisodesHeader(
     episodeCount: Int,
     target: Episode?,
     isResume: Boolean,
+    refreshing: Boolean,
     error: String?,
     onPlayTarget: (Episode) -> Unit,
     onRefresh: () -> Unit,
 ) {
-    Column(Modifier.padding(top = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val colors = MaterialTheme.colorScheme
+    val refreshLabel = stringResource(R.string.ui_action_refresh)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             SectionHeader(
                 title = stringResource(R.string.ui_detail_episodes),
                 subtitle = if (episodeCount == 0) {
@@ -707,10 +782,17 @@ private fun EpisodesHeader(
                 modifier = Modifier.weight(1f),
             )
             if (target != null) {
-                TextButton(
+                FilledTonalButton(
                     onClick = { onPlayTarget(target) },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = if (isResume) {
                             stringResource(R.string.ui_detail_resume, target.number)
@@ -722,16 +804,23 @@ private fun EpisodesHeader(
                     )
                 }
             }
-            IconButton(
-                onClick = onRefresh,
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = stringResource(R.string.ui_action_refresh),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(17.dp),
-                )
+            IconButton(onClick = onRefresh, enabled = !refreshing) {
+                if (refreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .semantics { contentDescription = refreshLabel },
+                        strokeWidth = 2.dp,
+                        color = colors.primary,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = refreshLabel,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
             }
         }
         if (error != null) {
@@ -739,7 +828,106 @@ private fun EpisodesHeader(
                 text = stringResource(R.string.ui_detail_episodes_failed, error),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Continue-watching card: a real play affordance, the episode name, how far in the viewer is and a
+ * 4 dp progress track, all on one tap target.
+ */
+@Composable
+private fun ContinueWatchingSection(
+    episode: Episode,
+    progress: EpisodeProgress?,
+    positionMs: Long,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val fraction = (progress?.fraction ?: 0f).coerceIn(0f, 1f)
+    val percent = (fraction * 100f).roundToInt()
+    val state = stringResource(R.string.ui_card_progress_state_episode, episode.number, percent)
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SectionHeader(title = stringResource(R.string.ui_home_continue))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(ResumeCardShape)
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.primary.copy(alpha = 0.35f), ResumeCardShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { stateDescription = state }
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(colors.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = colors.onPrimary,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (episode.title.isNotBlank()) {
+                    Text(
+                        text = episode.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        R.string.ui_detail_resume_meta,
+                        episode.number,
+                        formatClock(positionMs),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(colors.onSurface.copy(alpha = 0.12f)),
+                ) {
+                    if (fraction > 0f) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(fraction)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(colors.primary),
+                        )
+                    }
+                }
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
             )
         }
     }
@@ -773,10 +961,11 @@ private fun EpisodeTile(
 ) {
     val colors = MaterialTheme.colorScheme
     val playable = episode.isPlayable()
-    val shape = MaterialTheme.shapes.small
+    val shape = MaterialTheme.shapes.medium
     val fraction = progress?.fraction
     val watched = progress?.isWatched == true
     val title = episode.displayTitle()
+    val hasBadges = !episode.subUrl.isNullOrBlank() || episode.dubUrl != null || showHindi
     val stateText = when {
         watched -> stringResource(R.string.ui_detail_episodes_state_watched, episode.number)
         fraction != null -> stringResource(
@@ -794,13 +983,13 @@ private fun EpisodeTile(
             .background(if (isCurrent) colors.primary.copy(alpha = 0.10f) else colors.surfaceContainer)
             .border(
                 width = 1.dp,
-                color = if (isCurrent) colors.primary.copy(alpha = 0.45f) else colors.outline.copy(alpha = 0.55f),
+                color = if (isCurrent) colors.primary.copy(alpha = 0.55f) else colors.outline.copy(alpha = 0.5f),
                 shape = shape,
             )
             .clickable(enabled = playable, onClick = onClick)
             .semantics { stateDescription = stateText }
-            .padding(horizontal = 9.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -808,7 +997,11 @@ private fun EpisodeTile(
                 // Tabular figures keep "9" and "11" the same width, so a column of numbers reads as a
                 // column instead of a ragged edge.
                 style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                color = if (playable) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.45f),
+                color = when {
+                    !playable -> colors.onSurfaceVariant.copy(alpha = 0.45f)
+                    isCurrent -> colors.primary
+                    else -> colors.onSurface
+                },
                 maxLines = 1,
             )
             Spacer(Modifier.weight(1f))
@@ -817,7 +1010,7 @@ private fun EpisodeTile(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,
                     tint = colors.primary,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
             if (playable && onDownload != null) {
@@ -835,45 +1028,47 @@ private fun EpisodeTile(
             // catalogue; when that is all a row has, the big number above already says it.
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (playable) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.55f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            if (!episode.subUrl.isNullOrBlank()) {
-                PillBadge(
-                    text = stringResource(R.string.label_sub),
-                    tone = if (playingAudio == AudioTrack.SUB) BadgeTone.Accent else BadgeTone.Muted,
-                )
-            }
-            if (episode.dubUrl != null) {
-                PillBadge(
-                    text = stringResource(R.string.label_dub),
-                    tone = if (playingAudio == AudioTrack.DUB) BadgeTone.Accent else BadgeTone.Muted,
-                )
-            }
-            if (showHindi) {
-                PillBadge(text = stringResource(R.string.ui_detail_episodes_hindi), tone = BadgeTone.Amber)
+        if (hasBadges) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (!episode.subUrl.isNullOrBlank()) {
+                    DetailBadge(
+                        text = stringResource(R.string.label_sub),
+                        tone = if (playingAudio == AudioTrack.SUB) BadgeTone.Accent else BadgeTone.Muted,
+                    )
+                }
+                if (episode.dubUrl != null) {
+                    DetailBadge(
+                        text = stringResource(R.string.label_dub),
+                        tone = if (playingAudio == AudioTrack.DUB) BadgeTone.Accent else BadgeTone.Muted,
+                    )
+                }
+                if (showHindi) {
+                    DetailBadge(text = stringResource(R.string.ui_detail_episodes_hindi), tone = BadgeTone.Amber)
+                }
             }
         }
 
-        // Always 2 dp tall so every cell in a row has the same height whether or not it was started.
+        // Always 3 dp tall so every cell in a row has the same height whether or not it was started.
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(2.dp),
+                .height(3.dp),
         ) {
             if (!watched) {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
+                        .height(3.dp)
                         .clip(CircleShape)
                         .background(colors.onSurface.copy(alpha = 0.10f)),
                 ) {
@@ -882,7 +1077,7 @@ private fun EpisodeTile(
                         Box(
                             Modifier
                                 .fillMaxWidth(safe)
-                                .height(2.dp)
+                                .height(3.dp)
                                 .clip(CircleShape)
                                 .background(colors.primary),
                         )
@@ -891,6 +1086,45 @@ private fun EpisodeTile(
             }
         }
     }
+}
+
+/** Compact detail-page badge: one step larger than the shared PillBadge so tile and meta labels stay legible. */
+@Composable
+private fun DetailBadge(
+    text: String,
+    tone: BadgeTone,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+) {
+    val colors = MaterialTheme.colorScheme
+    val background = when (tone) {
+        BadgeTone.Accent -> colors.primary.copy(alpha = 0.16f)
+        BadgeTone.Muted -> colors.onSurface.copy(alpha = 0.07f)
+        BadgeTone.Outlined -> Color.Transparent
+        BadgeTone.Danger -> colors.error.copy(alpha = 0.16f)
+        BadgeTone.Amber -> colors.tertiary.copy(alpha = 0.16f)
+    }
+    val content = when (tone) {
+        BadgeTone.Accent -> colors.primary
+        BadgeTone.Muted -> colors.onSurfaceVariant
+        BadgeTone.Outlined -> colors.onSurfaceVariant
+        BadgeTone.Danger -> colors.error
+        BadgeTone.Amber -> colors.tertiary
+    }
+    val shape = RoundedCornerShape(6.dp)
+    var box = modifier
+        .clip(shape)
+        .background(background)
+    if (tone == BadgeTone.Outlined) {
+        box = box.border(1.dp, colors.outline, shape)
+    }
+    Text(
+        text = text,
+        modifier = box.padding(contentPadding),
+        style = MaterialTheme.typography.labelMedium,
+        color = content,
+        maxLines = 1,
+    )
 }
 
 @Composable
@@ -916,13 +1150,13 @@ private fun DetailHero(anime: Anime) {
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(14.dp),
+                .padding(16.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(
                 Modifier
-                    .width(94.dp)
+                    .width(96.dp)
                     .aspectRatio(2f / 3f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(
@@ -937,9 +1171,10 @@ private fun DetailHero(anime: Anime) {
                             )
                         },
                     )
+                    // Artwork is dark in both themes, so its edge has to be light in both too.
                     .border(
                         1.dp,
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+                        AnimoPalette.onPoster.copy(alpha = 0.14f),
                         RoundedCornerShape(12.dp),
                     ),
             ) {
@@ -970,7 +1205,7 @@ private fun DetailHero(anime: Anime) {
             ) {
                 Text(
                     text = anime.title,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     color = AnimoPalette.onPoster,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
@@ -988,7 +1223,7 @@ private fun DetailHero(anime: Anime) {
                     Text(
                         text = anime.alternative,
                         style = MaterialTheme.typography.bodySmall,
-                        color = AnimoPalette.onPosterSecondary.copy(alpha = 0.8f),
+                        color = AnimoPalette.onPosterSecondary.copy(alpha = 0.78f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -998,6 +1233,7 @@ private fun DetailHero(anime: Anime) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MetaSection(
     model: DetailUiModel,
@@ -1011,7 +1247,7 @@ private fun MetaSection(
     val anime = model.anime
     val episodesLabel = stringResource(R.string.label_episodes_count, model.episodes.size)
     val metaChips = buildList {
-        formatScore(anime.score)?.let { add(it to BadgeTone.Amber) }
+        formatScore(anime.score)?.let { add("★ $it" to BadgeTone.Amber) }
         anime.year?.let { add(it.toString() to BadgeTone.Muted) }
         anime.type.takeIf { it.isNotBlank() }?.let { add(it to BadgeTone.Muted) }
         anime.status.takeIf { it.isNotBlank() }?.let { add(it to BadgeTone.Muted) }
@@ -1020,105 +1256,173 @@ private fun MetaSection(
             ?.let { add(it to BadgeTone.Outlined) }
         if (model.episodes.isNotEmpty()) add(episodesLabel to BadgeTone.Accent)
     }
+    val genres = remember(anime.genres) { anime.genres.distinct() }
 
     Column(
         Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(count = metaChips.size, key = { index -> "meta-$index" }) { index ->
-                val (label, tone) = metaChips[index]
-                PillBadge(text = label, tone = tone)
+        if (metaChips.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                metaChips.forEach { (label, tone) ->
+                    DetailBadge(
+                        text = label,
+                        tone = tone,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
 
-        if (anime.genres.isNotEmpty()) {
-            val genres = remember(anime.genres) { anime.genres.distinct() }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(items = genres, key = { it }) { genre ->
-                    PillBadge(
-                        text = genre,
-                        tone = BadgeTone.Outlined,
-                        onClick = { onOpenGenre(genre) },
-                    )
+        if (genres.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                genres.forEach { genre ->
+                    GenreChip(label = genre, onClick = { onOpenGenre(genre) })
                 }
             }
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val resume = model.resume
-            if (resume != null) {
-                Button(onClick = { onPlayEpisode(resume.episode) }) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.ui_detail_resume, resume.episode.number))
-                }
+            val first = model.firstEpisode
+            val playLabel = if (resume != null) {
+                stringResource(R.string.ui_detail_resume, resume.episode.number)
             } else {
-                val first = model.firstEpisode
-                Button(
-                    onClick = { first?.let(onPlayEpisode) },
-                    enabled = first != null,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.ui_detail_play))
-                }
+                stringResource(R.string.ui_detail_play)
+            }
+            Button(
+                onClick = {
+                    if (resume != null) onPlayEpisode(resume.episode) else first?.let(onPlayEpisode)
+                },
+                enabled = resume != null || first != null,
+                shape = PrimaryButtonShape,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = playLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             // Only what this episode can actually start: a chip that cannot be honoured is worse
             // than no chip at all.
             if (canSub || canDub) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (canSub) {
-                        AudioChip(
-                            label = stringResource(R.string.label_sub),
-                            selected = selectedAudio == AudioTrack.SUB,
-                            onClick = { onSelectAudio(AudioTrack.SUB) },
-                        )
-                    }
-                    if (canDub) {
-                        AudioChip(
-                            label = stringResource(R.string.label_dub),
-                            selected = selectedAudio == AudioTrack.DUB,
-                            onClick = { onSelectAudio(AudioTrack.DUB) },
-                        )
-                    }
-                }
+                AudioSwitch(
+                    canSub = canSub,
+                    canDub = canDub,
+                    selected = selectedAudio,
+                    onSelect = onSelectAudio,
+                )
             }
         }
     }
 }
 
+/** Genre chip: looks like the app's other chips, acts as a button, keeps a 48 dp touch target. */
 @Composable
-private fun AudioChip(
+private fun GenreChip(
+    label: String,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    SuggestionChip(
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+        },
+        shape = RoundedCornerShape(50),
+        colors = SuggestionChipDefaults.suggestionChipColors(
+            containerColor = Color.Transparent,
+            labelColor = colors.onSurfaceVariant,
+        ),
+        border = BorderStroke(1.dp, colors.outline),
+    )
+}
+
+/** SUB / DUB segmented control: one 48 dp-tall pill, selected track filled with the accent tint. */
+@Composable
+private fun AudioSwitch(
+    canSub: Boolean,
+    canDub: Boolean,
+    selected: AudioTrack,
+    onSelect: (AudioTrack) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier
+            .height(48.dp)
+            .clip(shape)
+            .background(colors.surfaceContainer)
+            .border(1.dp, colors.outline, shape)
+            .selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (canSub) {
+            AudioSegment(
+                label = stringResource(R.string.label_sub),
+                selected = selected == AudioTrack.SUB,
+                onClick = { onSelect(AudioTrack.SUB) },
+            )
+        }
+        if (canDub) {
+            AudioSegment(
+                label = stringResource(R.string.label_dub),
+                selected = selected == AudioTrack.DUB,
+                onClick = { onSelect(AudioTrack.DUB) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AudioSegment(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        label = { Text(text = label, style = MaterialTheme.typography.labelMedium) },
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = Color.Transparent,
-            labelColor = colors.onSurfaceVariant,
-            selectedContainerColor = colors.primary.copy(alpha = 0.16f),
-            selectedLabelColor = colors.primary,
-        ),
-    )
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) colors.primary.copy(alpha = 0.18f) else Color.Transparent)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) colors.primary else colors.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
@@ -1133,7 +1437,11 @@ private fun SynopsisSection(
         Spacer(Modifier.height(6.dp))
         Text(
             text = description,
-            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.animateContentSize(
+                animationSpec = tween(durationMillis = 200),
+                alignment = Alignment.TopStart,
+            ),
+            style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = if (expanded) Int.MAX_VALUE else 4,
             overflow = TextOverflow.Ellipsis,
@@ -1141,7 +1449,8 @@ private fun SynopsisSection(
         if (canExpand) {
             TextButton(
                 onClick = onToggle,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                modifier = Modifier.padding(top = 2.dp),
             ) {
                 Text(
                     text = stringResource(
