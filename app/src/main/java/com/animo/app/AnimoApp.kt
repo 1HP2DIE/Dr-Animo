@@ -14,6 +14,9 @@ import com.animo.app.player.castle.CastleSource
 import com.animo.app.player.movielink.MovieLinkStreamResolver
 import com.animo.app.player.moviebox.MovieBoxSource
 import com.animo.app.player.netmirror.NetMirrorSource
+import com.animo.app.player.tmdb.TmdbResolver
+import com.animo.app.player.vidnest.VidnestSource
+import com.animo.app.player.vidzee.VidzeeSource
 import com.animo.app.provider.ProviderKey
 import com.animo.app.provider.ProviderVault
 
@@ -63,6 +66,15 @@ class AnimoApp : Application() {
             val movieBoxApi = ProviderVault.optionalUrl(ProviderKey.MOVIEBOX_API)?.trim()?.takeIf { it.isNotEmpty() }
             val movieBoxHost = ProviderVault.optionalUrl(ProviderKey.MOVIEBOX_HOST)?.trim()?.takeIf { it.isNotEmpty() }
             val movieBoxReferer = ProviderVault.optionalUrl(ProviderKey.MOVIEBOX_REFERER)?.trim()?.takeIf { it.isNotEmpty() }
+            val vidzeeCore = ProviderVault.optionalUrl(ProviderKey.VIDZEE_CORE)?.trim()?.takeIf { it.isNotEmpty() }
+            val vidnestApi = ProviderVault.optionalUrl(ProviderKey.VIDNEST_API)?.trim()?.takeIf { it.isNotEmpty() }
+            val vidnestKey = ProviderVault.optionalUrl(ProviderKey.VIDNEST_KEY)?.trim()?.takeIf { it.isNotEmpty() }
+            // Shared by VidZee and VidNest: the TMDB lookup is memoised, so resolving the same
+            // title twice (once per source) costs one upstream chain. Lazy so start-up never
+            // builds it unless at least one TMDB-keyed fallback is actually provisioned.
+            val tmdb: TmdbResolver by lazy {
+                TmdbResolver(client = ServiceLocator.httpClient, log = AppLog::d)
+            }
             val fallbacks = buildList {
                 if (castleHost != null) {
                     add(CastleSource(client = ServiceLocator.httpClient, api = { castleHost }, log = AppLog::d))
@@ -96,6 +108,29 @@ class AnimoApp : Application() {
                         "MovieBox fallback skipped: slots ${ProviderKey.MOVIEBOX_API.slot}/" +
                             "${ProviderKey.MOVIEBOX_HOST.slot}/${ProviderKey.MOVIEBOX_REFERER.slot} " +
                             "must all be provisioned",
+                    )
+                }
+                if (vidzeeCore != null) {
+                    add(
+                        VidzeeSource(
+                            client = ServiceLocator.httpClient,
+                            tmdbLookup = { request -> tmdb.resolve(request) },
+                            log = AppLog::d,
+                        ),
+                    )
+                }
+                if (vidnestApi != null && vidnestKey != null) {
+                    add(
+                        VidnestSource(
+                            client = ServiceLocator.httpClient,
+                            tmdbLookup = { request -> tmdb.resolve(request) },
+                            log = AppLog::d,
+                        ),
+                    )
+                } else if (vidnestApi != null || vidnestKey != null) {
+                    AppLog.w(
+                        "VidNest fallback skipped: slots ${ProviderKey.VIDNEST_API.slot}/" +
+                            "${ProviderKey.VIDNEST_KEY.slot} must both be provisioned",
                     )
                 }
             }

@@ -222,6 +222,23 @@ object ServiceLocator {
                     ) {
                         add(com.animo.app.player.vidsync.VidsyncSource(httpClient))
                     }
+                    // VidNest anime servers key on AniList id; a null lookup forces its `/hianime`
+                    // path instead of TMDB, whose season numbering is wrong for anime.
+                    if (!com.animo.app.provider.ProviderVault.optionalUrl(
+                            com.animo.app.provider.ProviderKey.VIDNEST_API,
+                        ).isNullOrBlank() &&
+                        !com.animo.app.provider.ProviderVault.optionalUrl(
+                            com.animo.app.provider.ProviderKey.VIDNEST_KEY,
+                        ).isNullOrBlank()
+                    ) {
+                        add(
+                            com.animo.app.player.vidnest.VidnestSource(
+                                client = httpClient,
+                                tmdbLookup = { null },
+                                log = AppLog::d,
+                            ),
+                        )
+                    }
                 },
             ),
             hindi = { hindiStreamRef.get() },
