@@ -149,10 +149,12 @@ object Media3Factory {
         preferredAudioLanguage: String? = null,
     ): ExoPlayer {
         // DefaultDataSource routes file:// (a downloaded episode) to the file system and everything
-        // else to the Referer-bearing OkHttp factory.
+        // else to the Referer-bearing OkHttp factory. PngUnwrapDataSource sits in front because some
+        // CDNs (VidZee's peak host) wrap MPEG-TS segments in a PNG `tsDa` chunk; it passes every
+        // other response through untouched.
         val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(
             context,
-            dataSourceFactory(referer, userAgent, client),
+            PngUnwrapDataSource.Factory(dataSourceFactory(referer, userAgent, client)),
         )
         val policy = errorPolicy()
         val player = newPlayer(
