@@ -12,7 +12,8 @@
 
     <!-- Tabs -->
     <string name="ui_player_menu_tab_quality">Quality</string>
-    <string name="ui_player_menu_tab_audio">Servers</string>
+    <string name="ui_player_menu_tab_servers">Servers</string>
+    <string name="ui_player_menu_tab_audio">Audio</string>
     <string name="ui_player_menu_tab_subtitle">Subtitles</string>
     <string name="ui_player_menu_tab_speed">Speed</string>
     <string name="ui_player_menu_tab_sleep">Sleep</string>
@@ -36,7 +37,8 @@
 
     <!-- Servers -->
     <string name="ui_player_menu_servers_checking">Looking for available servers…</string>
-    <string name="ui_player_menu_server_unavailable">Server %1$d has nothing for this episode.</string>
+    <!-- Shown only after the probe answered and every server came back empty or unreachable. -->
+    <string name="ui_player_menu_servers_none">No server has this episode right now.</string>
     <string name="ui_player_menu_server_playing">Playing</string>
     <string name="ui_player_server_fell_back">Server %1$d is not available right now · playing Server %2$d</string>
     <string name="ui_player_menu_section_audio_track">Audio track in this stream</string>

@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Speed
@@ -69,18 +72,20 @@ import com.animo.app.player.PlayerController
 import com.animo.app.ui.theme.AnimoTheme
 import kotlin.math.abs
 
-/** The four panes of the settings sheet; each bottom-bar glyph opens its own. */
+/** The panes of the settings sheet; each bottom-bar glyph opens its own. */
 enum class PlayerMenuTab(@StringRes val labelRes: Int, val icon: ImageVector) {
     QUALITY(R.string.ui_player_menu_tab_quality, Icons.Rounded.HighQuality),
+    /** Stream servers and the languages they carry — only servers with something to play. */
+    SERVERS(R.string.ui_player_menu_tab_servers, Icons.Rounded.Dns),
     AUDIO(R.string.ui_player_menu_tab_audio, Icons.Rounded.GraphicEq),
     SUBTITLE(R.string.ui_player_menu_tab_subtitle, Icons.Rounded.Subtitles),
     SPEED(R.string.ui_player_menu_tab_speed, Icons.Rounded.Speed),
     SLEEP(R.string.ui_player_menu_tab_sleep, Icons.Rounded.Bedtime),
 }
 
-private val PanelShapeBottom = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-private val SidePanelShape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
-internal val CardShape = RoundedCornerShape(16.dp)
+private val PanelShapeBottom = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+private val SidePanelShape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
+internal val CardShape = RoundedCornerShape(12.dp)
 
 /** Cards are 1.5dp of border apart — enough to read as a control, not enough to look boxed in. */
 internal val SelectedBorder = 1.5.dp
@@ -120,7 +125,8 @@ fun PlayerSettingsSheet(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xA6000000))
+            // The scrim token keeps this tied to the theme instead of being a fixed black.
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.65f))
             .clickable(
                 interactionSource = scrimInteraction,
                 indication = null,
@@ -182,7 +188,8 @@ fun PlayerSettingsSheet(
                 ) {
                     when (PlayerMenuTab.entries[index]) {
                         PlayerMenuTab.QUALITY -> QualityPane(tuning, onSelectQuality)
-                        PlayerMenuTab.AUDIO -> AudioPane(tuning, onSelectAudio, onSelectLanguage)
+                        PlayerMenuTab.SERVERS -> ServerPane(tuning, onSelectLanguage)
+                        PlayerMenuTab.AUDIO -> AudioPane(tuning, onSelectAudio)
                         PlayerMenuTab.SUBTITLE -> SubtitlePane(tuning, subtitle, subtitleActions)
                         PlayerMenuTab.SPEED -> SpeedPane(tuning, onSelectSpeed)
                         PlayerMenuTab.SLEEP -> SleepPane(sleepTimer, onSelectSleep)
@@ -238,11 +245,15 @@ private fun PanelHeader(onDismiss: () -> Unit, wide: Boolean) {
 
 @Composable
 private fun TabStrip(selected: Int, onSelect: (Int) -> Unit) {
+    // Six panes no longer fit as equal columns on a narrow bottom sheet, so each tab keeps a
+    // readable minimum width and the strip scrolls instead of clipping the labels. The top row of a
+    // 400dp side sheet fits nearly all of them at once.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         PlayerMenuTab.entries.forEachIndexed { index, tab ->
             val active = index == selected
@@ -266,15 +277,15 @@ private fun TabStrip(selected: Int, onSelect: (Int) -> Unit) {
             )
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
+                    .widthIn(min = 56.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(background)
                     .selectable(
                         selected = active,
                         role = Role.Tab,
                         onClick = { onSelect(index) },
                     )
-                    .padding(vertical = 8.dp),
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
@@ -289,6 +300,7 @@ private fun TabStrip(selected: Int, onSelect: (Int) -> Unit) {
                     style = MaterialTheme.typography.labelMedium,
                     color = content,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -343,36 +355,53 @@ private fun bitrateHint(bitrate: Int): String? =
         stringResource(R.string.ui_player_menu_quality_hint_bitrate_only, formatMbps(bitrate))
     }
 
+// ---------------------------------------------------------------- servers
+
+/**
+ * Server + language picker. Empty and unreachable servers are not shown at all: a dead row only
+ * adds noise to a list whose whole job is "pick something that plays".
+ */
+@Composable
+private fun ServerPane(
+    tuning: PlayerTuning,
+    onSelectLanguage: (Int, String) -> Unit,
+) {
+    val usable = tuning.usableServers
+    if (usable.isEmpty()) {
+        // Distinguish "the probe has not answered yet" from "everything answered with nothing".
+        EmptyNote(
+            stringResource(
+                if (tuning.servers.isEmpty()) {
+                    R.string.ui_player_menu_servers_checking
+                } else {
+                    R.string.ui_player_menu_servers_none
+                },
+            ),
+        )
+        return
+    }
+    usable.forEach { server ->
+        SectionLabel(server.label)
+        server.languages.forEach { language ->
+            val selected = tuning.activeServer == server.number &&
+                tuning.activeLanguageId == language.id
+            SettingCard(
+                title = language.label,
+                hint = if (selected) stringResource(R.string.ui_player_menu_server_playing) else null,
+                selected = selected,
+                onClick = { onSelectLanguage(server.number, language.id) },
+            )
+        }
+    }
+}
+
 // ---------------------------------------------------------------- audio + subtitles
 
 @Composable
 private fun AudioPane(
     tuning: PlayerTuning,
     onSelectAudio: (String) -> Unit,
-    onSelectLanguage: (Int, String) -> Unit,
 ) {
-    if (tuning.servers.isEmpty()) {
-        EmptyNote(stringResource(R.string.ui_player_menu_servers_checking))
-    } else {
-        tuning.servers.forEach { server ->
-            SectionLabel(server.label)
-            if (!server.reachable) {
-                EmptyNote(stringResource(R.string.ui_player_menu_server_unavailable, server.number))
-            } else {
-                server.languages.forEach { language ->
-                    val selected = tuning.activeServer == server.number &&
-                        tuning.activeLanguageId == language.id
-                    SettingCard(
-                        title = language.label,
-                        hint = if (selected) stringResource(R.string.ui_player_menu_server_playing) else null,
-                        selected = selected,
-                        onClick = { onSelectLanguage(server.number, language.id) },
-                    )
-                }
-            }
-        }
-    }
-
     SectionLabel(stringResource(R.string.ui_player_menu_section_audio_track))
     SettingCard(
         title = stringResource(R.string.ui_player_menu_audio_default),
@@ -640,6 +669,19 @@ private val PreviewTuning = PlayerTuning(
     speed = 1.25f,
     hasQualities = true,
     hasAudioTracks = true,
+    servers = listOf(
+        ServerRow(1, "Server 1", reachable = true, languages = listOf(LanguageRow("sub", "Sub"))),
+        ServerRow(
+            2,
+            "Server 2",
+            reachable = true,
+            languages = listOf(LanguageRow("hi", "Hindi"), LanguageRow("en", "English")),
+        ),
+        // Unreachable rows never reach the picker; keeping one in the preview proves it stays out.
+        ServerRow(3, "Server 3", reachable = false, languages = emptyList()),
+    ),
+    activeServer = 2,
+    activeLanguageId = "hi",
 )
 
 @Preview(name = "Player menu · quality", widthDp = 400, heightDp = 720, showBackground = true)
@@ -674,6 +716,25 @@ private fun PlayerMenuSleepPreview() {
                 onSelectSpeed = {},
                 onSelectSleep = {},
                 initialTab = PlayerMenuTab.SLEEP,
+            )
+        }
+    }
+}
+
+@Preview(name = "Player menu · servers", widthDp = 400, heightDp = 720, showBackground = true)
+@Composable
+private fun PlayerMenuServersPreview() {
+    AnimoTheme {
+        Box(Modifier.fillMaxSize().background(Color(0xFF07090A))) {
+            PlayerSettingsSheet(
+                tuning = PreviewTuning,
+                sleepTimer = SleepTimerState(),
+                onDismiss = {},
+                onSelectQuality = {},
+                onSelectAudio = {},
+                onSelectSpeed = {},
+                onSelectSleep = {},
+                initialTab = PlayerMenuTab.SERVERS,
             )
         }
     }

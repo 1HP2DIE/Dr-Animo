@@ -32,7 +32,15 @@ data class PlayerTuning(
     /** Number of the server the viewer picked; `null` = auto. */
     val activeServer: Int? = null,
     val activeLanguageId: String? = null,
-)
+) {
+    /**
+     * Servers worth putting in the picker: a server with no language for this episode has nothing
+     * to play, and an unreachable one would only be a dead row. Kept as a derived property so every
+     * pane and chip agrees on the same list.
+     */
+    val usableServers: List<ServerRow>
+        get() = servers.filter { it.isUsable }
+}
 
 /** One numbered server in the picker. */
 @Immutable
@@ -41,7 +49,9 @@ data class ServerRow(
     val label: String,
     val reachable: Boolean,
     val languages: List<LanguageRow>,
-)
+) {
+    val isUsable: Boolean get() = reachable && languages.isNotEmpty()
+}
 
 /** One selectable language on a server. */
 @Immutable

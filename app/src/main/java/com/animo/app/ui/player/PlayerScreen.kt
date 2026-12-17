@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Pause
@@ -72,10 +74,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.animo.app.R
@@ -642,6 +649,21 @@ private fun PlayerStage(
     val inPip = rememberInPictureInPicture()
     val enterPip = rememberPipAction()
 
+    // Inline quick chips read the same state the sheet shows, so a chip never disagrees with the
+    // pane it opens.
+    val qualityChipLabel = if (activeQualityId == PlayerController.AUTO_QUALITY_ID) {
+        stringResource(R.string.ui_player_menu_auto)
+    } else {
+        qualities.firstOrNull { it.id == activeQualityId }?.label ?: activeQualityId
+    }
+    val audioChipLabel = if (audios.size > 1) {
+        audios.firstOrNull { it.id == selectedAudioId }?.label
+            ?: stringResource(R.string.ui_player_menu_audio_default)
+    } else {
+        stringResource(R.string.ui_player_ctl_audio)
+    }
+    val subtitlesOn = streamTrackId != null || fileActive || selectedTextId != TrackRow.OFF_ID
+
     val autoplayNext by remember(context) {
         SettingsPreferences(context).autoplayNext
     }.collectAsState(initial = true)
@@ -970,6 +992,9 @@ private fun PlayerStage(
                     flashMessage(context.getString(R.string.ui_player_ctl_locked), Icons.Rounded.Lock)
                 },
                 speed = speed,
+                qualityLabel = qualityChipLabel,
+                audioLabel = audioChipLabel,
+                subtitlesOn = subtitlesOn,
                 preview = seekPreview,
                 onOpenSettings = { tab ->
                     settingsTab = tab
@@ -1075,62 +1100,99 @@ private fun PlayerStage(
         )
 
         if (settingsTab != null && !inPip) {
-            PlayerSettingsSheet(
-                tuning = PlayerTuning(
-                    qualities = qualities.map { QualityRow(it.id, it.label, it.height, it.bitrate) },
-                    activeQualityId = activeQualityId,
-                    audios = audios.map { TrackRow(it.id, it.label) },
-                    selectedAudioId = selectedAudioId,
-                    // Source side-cars first (that is where the languages are), then container tracks.
-                    texts = streamSubtitles.mapIndexed { index, sub ->
-                        TrackRow(TrackRow.STREAM_PREFIX + index, sub.label)
-                    } + texts.map { TrackRow(it.id, it.label) },
-                    selectedTextId = streamTrackId
-                        ?: if (fileActive) TrackRow.FILE_ID else selectedTextId,
-                    speed = speed,
-                    hasQualities = qualities.size > 1,
-                    autoIsHighest = surfaceState.stream?.container == StreamContainer.PROGRESSIVE,
-                    hasAudioTracks = audios.size > 1,
-                    servers = model.servers.map { option ->
-                        ServerRow(
-                            number = option.server.number,
-                            label = option.server.label,
-                            reachable = option.reachable,
-                            languages = option.languages.map { LanguageRow(it.id, it.label) },
-                        )
+            val sheetContent: @Composable () -> Unit = {
+                PlayerSettingsSheet(
+                    tuning = PlayerTuning(
+                        qualities = qualities.map { QualityRow(it.id, it.label, it.height, it.bitrate) },
+                        activeQualityId = activeQualityId,
+                        audios = audios.map { TrackRow(it.id, it.label) },
+                        selectedAudioId = selectedAudioId,
+                        // Source side-cars first (that is where the languages are), then container tracks.
+                        texts = streamSubtitles.mapIndexed { index, sub ->
+                            TrackRow(TrackRow.STREAM_PREFIX + index, sub.label)
+                        } + texts.map { TrackRow(it.id, it.label) },
+                        selectedTextId = streamTrackId
+                            ?: if (fileActive) TrackRow.FILE_ID else selectedTextId,
+                        speed = speed,
+                        hasQualities = qualities.size > 1,
+                        autoIsHighest = surfaceState.stream?.container == StreamContainer.PROGRESSIVE,
+                        hasAudioTracks = audios.size > 1,
+                        servers = model.servers.map { option ->
+                            ServerRow(
+                                number = option.server.number,
+                                label = option.server.label,
+                                reachable = option.reachable,
+                                languages = option.languages.map { LanguageRow(it.id, it.label) },
+                            )
+                        },
+                        activeServer = surfaceState.stream?.server?.number ?: model.server?.number,
+                        activeLanguageId = model.displayedLanguageIdFor(surfaceState.stream?.server),
+                    ),
+                    sleepTimer = sleep,
+                    initialTab = settingsTab ?: PlayerMenuTab.QUALITY,
+                    subtitle = SubtitlePanelState(
+                        style = subtitleStyle,
+                        presets = SubtitleStyles.builtInPresets + customPresets,
+                        fileLabel = fileLabel,
+                        busyLabel = subtitleBusy,
+                        error = subtitleError,
+                        online = onlinePhase,
+                        onlineQuery = onlineQueryLabel,
+                        downloadingId = onlineDownloadingId,
+                        onlineNote = onlineNote,
+                    ),
+                    subtitleActions = subtitleActions,
+                    onDismiss = { settingsTab = null },
+                    onSelectQuality = controller::selectQuality,
+                    onSelectAudio = controller::selectAudioTrack,
+                    onSelectLanguage = { number, languageId ->
+                        com.animo.app.domain.model.StreamServer.fromNumber(number)?.let { server ->
+                            viewModel.selectLanguage(server, languageId)
+                        }
                     },
-                    activeServer = surfaceState.stream?.server?.number ?: model.server?.number,
-                    activeLanguageId = model.displayedLanguageIdFor(surfaceState.stream?.server),
-                ),
-                sleepTimer = sleep,
-                initialTab = settingsTab ?: PlayerMenuTab.QUALITY,
-                subtitle = SubtitlePanelState(
-                    style = subtitleStyle,
-                    presets = SubtitleStyles.builtInPresets + customPresets,
-                    fileLabel = fileLabel,
-                    busyLabel = subtitleBusy,
-                    error = subtitleError,
-                    online = onlinePhase,
-                    onlineQuery = onlineQueryLabel,
-                    downloadingId = onlineDownloadingId,
-                    onlineNote = onlineNote,
-                ),
-                subtitleActions = subtitleActions,
-                onDismiss = { settingsTab = null },
-                onSelectQuality = controller::selectQuality,
-                onSelectAudio = controller::selectAudioTrack,
-                onSelectLanguage = { number, languageId ->
-                    com.animo.app.domain.model.StreamServer.fromNumber(number)?.let { server ->
-                        viewModel.selectLanguage(server, languageId)
-                    }
-                },
-                onSelectSpeed = { value ->
-                    speed = value
-                    surfaceState.setSpeed(value)
-                },
-                onSelectSleep = sleep::select,
-            )
+                    onSelectSpeed = { value ->
+                        speed = value
+                        surfaceState.setSpeed(value)
+                    },
+                    onSelectSleep = sleep::select,
+                )
+            }
+            if (inline) {
+                // The inline player is only a 16:9 strip: a dialog gives the sheet the full window
+                // instead of squeezing it into the height of the video.
+                InlineSettingsDialog(onDismiss = { settingsTab = null }, content = sheetContent)
+            } else {
+                sheetContent()
+            }
         }
+    }
+}
+
+/**
+ * Hosts the settings sheet in its own window while the player is the inline 16:9 strip.
+ *
+ * The stage itself is only as tall as the video there, so a sheet drawn in-stage would be cut to a
+ * few rows. A dialog also lets the scrim dim the whole title page, which is what a modal should do.
+ */
+@Composable
+private fun InlineSettingsDialog(
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        // The sheet paints its own scrim; clearing the window dim avoids stacking two dark layers.
+        val view = LocalView.current
+        DisposableEffect(view) {
+            (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
+            onDispose {}
+        }
+        content()
     }
 }
 
@@ -1149,6 +1211,9 @@ private fun PlayerControlsOverlay(
     onCycleFit: () -> Unit,
     onLock: () -> Unit,
     speed: Float,
+    qualityLabel: String,
+    audioLabel: String,
+    subtitlesOn: Boolean,
     preview: SeekPreviewState,
     onOpenSettings: (PlayerMenuTab) -> Unit,
     onOpenEpisodes: () -> Unit,
@@ -1172,6 +1237,17 @@ private fun PlayerControlsOverlay(
             onSeek = onSeek,
             chapters = chapters,
             preview = preview,
+            speed = speed,
+            // Empty servers stay hidden everywhere, including the chip.
+            serverLabel = if (model.servers.any { it.reachable && it.isUsable }) {
+                serverChipLabel(model, surfaceState.stream?.server)
+            } else {
+                null
+            },
+            qualityLabel = qualityLabel,
+            audioLabel = audioLabel,
+            subtitlesOn = subtitlesOn,
+            onOpenSettings = onOpenSettings,
             onToggleFullscreen = onToggleFullscreen,
             modifier = modifier,
         )
@@ -1374,10 +1450,10 @@ private fun PlayerControlsOverlay(
                     )
                     Spacer(Modifier.width(6.dp))
                 }
-                if (model.servers.isNotEmpty()) {
+                if (model.servers.any { it.reachable && it.isUsable }) {
                     PlayerChip(
                         label = serverChipLabel(model, surfaceState.stream?.server),
-                        onClick = { onOpenSettings(PlayerMenuTab.AUDIO) },
+                        onClick = { onOpenSettings(PlayerMenuTab.SERVERS) },
                     )
                     Spacer(Modifier.width(6.dp))
                 }
@@ -1423,22 +1499,62 @@ private fun PlayerControlsOverlay(
 
 /**
  * Controls for the inline player at the top of the title page: the same centred transport and seek
- * bar, plus the full-screen switch. Everything else (servers, subtitles, quality, speed, lock,
- * episodes) lives in full screen, where there is room for it — a 16:9 strip on a phone is not.
+ * bar, plus a compact settings row.
+ *
+ * A 16:9 strip cannot hold the full-screen tool bar, but it can hold three one-tap chips (server,
+ * quality, audio) and a gear that opens the same settings sheet the full-screen player uses. The
+ * subtitles and speed glyphs sit next to the clock so those two stay one tap away as well.
  */
 @Composable
-private fun InlineControlsOverlay(
+internal fun InlineControlsOverlay(
     surfaceState: PlayerSurfaceState,
     position: Long,
     duration: Long,
     onScrub: (Long) -> Unit,
     onSeek: (Long) -> Unit,
     chapters: List<SeekChapter>,
-    preview: SeekPreviewState,
+    preview: SeekPreviewState?,
+    speed: Float,
+    serverLabel: String?,
+    qualityLabel: String,
+    audioLabel: String,
+    subtitlesOn: Boolean,
+    onOpenSettings: (PlayerMenuTab) -> Unit,
     onToggleFullscreen: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier.background(PlayerChrome.inlineScrim)) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 2.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (serverLabel != null) {
+                InlineChip(
+                    label = serverLabel,
+                    onClick = { onOpenSettings(PlayerMenuTab.SERVERS) },
+                )
+            }
+            InlineChip(
+                label = qualityLabel,
+                onClick = { onOpenSettings(PlayerMenuTab.QUALITY) },
+            )
+            InlineChip(
+                label = audioLabel,
+                onClick = { onOpenSettings(PlayerMenuTab.AUDIO) },
+            )
+            Spacer(Modifier.weight(1f))
+            PlayerGlyph(
+                icon = Icons.Rounded.Settings,
+                description = stringResource(R.string.ui_player_settings),
+                onClick = { onOpenSettings(PlayerMenuTab.QUALITY) },
+                size = 20.dp,
+            )
+        }
+
         Row(
             modifier = Modifier.align(Alignment.Center),
             verticalAlignment = Alignment.CenterVertically,
@@ -1496,12 +1612,27 @@ private fun InlineControlsOverlay(
                     color = PlayerChrome.foregroundMuted,
                 )
                 Spacer(Modifier.weight(1f))
+                PlayerGlyph(
+                    icon = Icons.Rounded.Subtitles,
+                    description = stringResource(R.string.ui_player_cc),
+                    onClick = { onOpenSettings(PlayerMenuTab.SUBTITLE) },
+                    size = 20.dp,
+                    // Accent marks state, not decoration: it says subtitles are on right now.
+                    tint = if (subtitlesOn) PlayerChrome.accent else PlayerForeground,
+                )
+                PlayerGlyph(
+                    icon = Icons.Rounded.Speed,
+                    description = stringResource(R.string.ui_player_speed),
+                    onClick = { onOpenSettings(PlayerMenuTab.SPEED) },
+                    size = 20.dp,
+                    tint = if (speed != 1f) PlayerChrome.accent else PlayerForeground,
+                )
                 if (onToggleFullscreen != null) {
                     PlayerGlyph(
                         icon = Icons.Rounded.Fullscreen,
                         description = stringResource(R.string.ui_player_fullscreen),
                         onClick = onToggleFullscreen,
-                        size = 26.dp,
+                        size = 22.dp,
                     )
                 }
             }
@@ -1516,6 +1647,26 @@ private fun InlineControlsOverlay(
             )
         }
     }
+}
+
+private val InlineChipShape = RoundedCornerShape(8.dp)
+
+/** Small floating chip for the inline strip: panel fill + hairline border reads on any frame. */
+@Composable
+private fun InlineChip(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        modifier = Modifier
+            .clip(InlineChipShape)
+            .background(PlayerChrome.panel)
+            .border(1.dp, PlayerChrome.panelBorder, InlineChipShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = PlayerForeground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** Compact icon button used by the bottom bar; 44dp keeps a real touch target in landscape. */
@@ -1556,6 +1707,8 @@ private fun PlayerChip(
             .padding(horizontal = 8.dp, vertical = 5.dp),
         style = MaterialTheme.typography.labelMedium,
         color = if (accent) PlayerChrome.accentSoft else PlayerForeground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 

@@ -28,4 +28,7 @@
 
     <string name="ui_player_ctl_tap_seek">%1$d seconds</string>
     <string name="ui_player_ctl_time_remaining">Show remaining time</string>
+
+    <!-- Inline player quick chips -->
+    <string name="ui_player_ctl_audio">Audio</string>
 </resources>
