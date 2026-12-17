@@ -66,6 +66,13 @@ enum class ProviderKey(val slot: String) {
     VIDSYNC_R2("vidsync_r2"),
     VIDSYNC_SHARDS("vidsync_shards"),
 
+    /** Movie/TV fallback: VidZee stream API origin and the player origin its CDN allows. */
+    VIDZEE_CORE("vidzee_core"),
+    VIDZEE_ORIGIN("vidzee_origin"),
+    /** Movie/TV + anime fallback: VidNest encrypted stream API root and its response key. */
+    VIDNEST_API("vidnest_api"),
+    VIDNEST_KEY("vidnest_key"),
+
     /** Community opening/ending timestamps, for sources that publish no markers. */
     SKIP_TIMES_API("skip_api"),
 

@@ -31,7 +31,13 @@ enum class StreamServer(val number: Int) {
     MOVIEBOX(7),
 
     /** VidSync R2 manifests + shard workers: Anime catalogue, keyed by AniList id. */
-    VIDSYNC(8);
+    VIDSYNC(8),
+
+    /** VidZee streams API: TMDB-keyed movie/TV, unencrypted HLS. */
+    VIDZEE(9),
+
+    /** VidNest encrypted stream API: TMDB movie/TV and AniList anime servers. */
+    VIDNEST(10);
 
     /**
      * User-facing server name. Branded names for the MovieLink fallbacks (their chip says
@@ -43,6 +49,8 @@ enum class StreamServer(val number: Int) {
         NETMIRROR -> "NetMirror"
         MOVIEBOX -> "MovieBox"
         VIDSYNC -> "VidSync"
+        VIDZEE -> "VidZee"
+        VIDNEST -> "VidNest"
         else -> "Server $number"
     }
 
