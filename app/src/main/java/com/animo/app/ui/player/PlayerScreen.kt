@@ -1521,16 +1521,11 @@ internal fun InlineControlsOverlay(
     onToggleFullscreen: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    // The inline strip runs behind the status bar (the title page draws the video edge to edge), so
-    // the controls keep themselves off the system icons with the status-bar inset. The transport is
-    // laid out between the chip row and the bottom bar instead of the strip's centre: a centred box
-    // would collide with the chips once the inset is taken out of the 16:9 height.
+    // The strip itself sits below the status bar (the title page pads its top there), so the
+    // controls use the whole 16:9 height. The transport is laid out between the top row and the
+    // bottom bar so a long title never pushes it into either.
     Box(modifier.background(PlayerChrome.inlineScrim)) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding(),
-        ) {
+        Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

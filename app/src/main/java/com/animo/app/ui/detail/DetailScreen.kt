@@ -290,12 +290,12 @@ fun DetailScreen(
                     modifier = if (fullscreen) {
                         Modifier.fillMaxSize()
                     } else {
-                        // Inline, the video runs edge to edge behind the status bar: padding the box
-                        // down by the status-bar inset left a dead black band above the picture.
-                        // The inline controls pad themselves below the bar, and the player makes the
-                        // status icons light while any video is on screen.
+                        // The player starts below the status bar: the strip above it is the page's own
+                        // status bar area (theme background, theme-coloured icons), never a black band.
+                        // Inside the 16:9 box the top row carries back + title, so no space is wasted.
                         Modifier
-                            .background(AnimoPalette.videoBlack)
+                            .background(MaterialTheme.colorScheme.background)
+                            .statusBarsPadding()
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
                     },

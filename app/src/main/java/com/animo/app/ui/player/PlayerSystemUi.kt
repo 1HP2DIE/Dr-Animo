@@ -19,10 +19,9 @@ import com.animo.app.ui.theme.LocalIsDarkTheme
 
 /**
  * Player system chrome. Full screen ([immersive]) goes immersive landscape and hides both system
- * bars; inline playback leaves the bars alone but still keeps the screen awake and makes the
- * status-bar icons light — the video draws behind the status bar there, so dark icons would vanish
- * on the picture. Everything is restored on dispose, so leaving the player returns the app to its
- * previous orientation, chrome and icon colours.
+ * bars; inline playback leaves the bars alone (the video starts below the status bar) and still
+ * keeps the screen awake. Everything is restored on dispose, so leaving the player returns the app
+ * to its previous orientation, chrome and icon colours.
  *
  * The activity declares `configChanges=orientation|screenSize|…` in the manifest, so the locked
  * rotation never recreates the surface underneath a live ExoPlayer.
@@ -42,9 +41,8 @@ internal fun ImmersiveVideoEffect(enabled: Boolean, immersive: Boolean = true) {
         onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
-    // The bars float over the video while it is up, so their icons must stay light whatever the
-    // app theme is; they only follow the theme again once the player is gone. One effect for both
-    // modes: two effects would fight over the icon colours when leaving full screen back to inline.
+    // The bars float over the video while it is full screen, so their icons must stay light whatever
+    // the app theme is; they only follow the theme again once the player is gone.
     val lightBars = !LocalIsDarkTheme.current
     DisposableEffect(activity, enabled, immersive) {
         if (activity == null || !enabled) return@DisposableEffect onDispose { }
@@ -53,11 +51,11 @@ internal fun ImmersiveVideoEffect(enabled: Boolean, immersive: Boolean = true) {
         val previousBehaviour = insetsController.systemBarsBehavior
         val previousOrientation = activity.requestedOrientation
 
-        insetsController.isAppearanceLightStatusBars = false
         if (immersive) {
             insetsController.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             insetsController.hide(WindowInsetsCompat.Type.systemBars())
+            insetsController.isAppearanceLightStatusBars = false
             insetsController.isAppearanceLightNavigationBars = false
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
@@ -77,9 +75,9 @@ internal fun ImmersiveVideoEffect(enabled: Boolean, immersive: Boolean = true) {
                     }
                 insetsController.systemBarsBehavior = previousBehaviour
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
+                insetsController.isAppearanceLightStatusBars = lightBars
+                insetsController.isAppearanceLightNavigationBars = lightBars
             }
-            insetsController.isAppearanceLightStatusBars = lightBars
-            insetsController.isAppearanceLightNavigationBars = lightBars
         }
     }
 }
