@@ -24,7 +24,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -84,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -455,6 +459,15 @@ private fun DetailContent(
     }
 
     Box(Modifier.fillMaxSize()) {
+        // The inline player above owns the top status-bar inset, so the grid drops its own while a
+        // video is up. Applied as a padding *value* instead of swapping the modifier chain: swapping
+        // left the grid stuck with the old inset after playback started, costing a whole status bar
+        // of dead space under the player.
+        val gridTopInset = if (playerActive) {
+            0.dp
+        } else {
+            WindowInsets.statusBars.asPaddingValues(LocalDensity.current).calculateTopPadding()
+        }
         LazyVerticalGrid(
             // 160dp, not 104dp: the tile now carries a big number, a real title and up to three
             // audio badges, and three of those on a 393dp phone was the cramped grid this replaced.
@@ -463,7 +476,7 @@ private fun DetailContent(
             state = gridState,
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (playerActive) Modifier else Modifier.statusBarsPadding())
+                .padding(top = gridTopInset)
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
