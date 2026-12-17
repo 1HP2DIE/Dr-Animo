@@ -18,9 +18,11 @@ import com.animo.app.ui.common.findActivity
 import com.animo.app.ui.theme.LocalIsDarkTheme
 
 /**
- * Immersive video presentation: hide both system bars and hold the activity in landscape while the
- * player is full screen ([immersive]); keep the screen awake whenever video is on screen at all. Everything is restored on dispose, so leaving the player returns the app to
- * its previous orientation and chrome.
+ * Player system chrome. Full screen ([immersive]) goes immersive landscape and hides both system
+ * bars; inline playback leaves the bars alone but still keeps the screen awake and makes the
+ * status-bar icons light — the video draws behind the status bar there, so dark icons would vanish
+ * on the picture. Everything is restored on dispose, so leaving the player returns the app to its
+ * previous orientation, chrome and icon colours.
  *
  * The activity declares `configChanges=orientation|screenSize|…` in the manifest, so the locked
  * rotation never recreates the surface underneath a live ExoPlayer.
@@ -41,50 +43,46 @@ internal fun ImmersiveVideoEffect(enabled: Boolean, immersive: Boolean = true) {
     }
 
     // The bars float over the video while it is up, so their icons must stay light whatever the
-    // app theme is; they only follow the theme again once the player is gone.
+    // app theme is; they only follow the theme again once the player is gone. One effect for both
+    // modes: two effects would fight over the icon colours when leaving full screen back to inline.
     val lightBars = !LocalIsDarkTheme.current
-    DisposableEffect(activity, enabled && immersive) {
-        if (activity == null || !enabled || !immersive) {
-            return@DisposableEffect onDispose { }
-        }
+    DisposableEffect(activity, enabled, immersive) {
+        if (activity == null || !enabled) return@DisposableEffect onDispose { }
         val window = activity.window
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         val previousBehaviour = insetsController.systemBarsBehavior
         val previousOrientation = activity.requestedOrientation
-        insetsController.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        insetsController.hide(WindowInsetsCompat.Type.systemBars())
-        insetsController.isAppearanceLightStatusBars = false
-        insetsController.isAppearanceLightNavigationBars = false
 
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        insetsController.isAppearanceLightStatusBars = false
+        if (immersive) {
+            insetsController.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
+            insetsController.isAppearanceLightNavigationBars = false
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
 
         onDispose {
-            // Always back to portrait when the previous state was not a real choice: leaving PiP
-            // hands the activity back while it is still in landscape, and every other screen is
-            // portrait-first.
-            activity.requestedOrientation =
-                if (previousOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ||
-                    previousOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                ) {
-                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                } else {
-                    previousOrientation
-                }
-            insetsController.systemBarsBehavior = previousBehaviour
+            if (immersive) {
+                // Always back to portrait when the previous state was not a real choice: leaving PiP
+                // hands the activity back while it is still in landscape, and every other screen is
+                // portrait-first.
+                activity.requestedOrientation =
+                    if (previousOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ||
+                        previousOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    ) {
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    } else {
+                        previousOrientation
+                    }
+                insetsController.systemBarsBehavior = previousBehaviour
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+            }
             insetsController.isAppearanceLightStatusBars = lightBars
             insetsController.isAppearanceLightNavigationBars = lightBars
-            insetsController.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 }
-
-/**
- * Picture-in-picture, at the video's own aspect ratio.
- *
- * Only meaningful from API 26; on anything older the button does nothing rather than crashing, and
- * the manifest flag is simply ignored.
- */
 @Composable
 internal fun rememberPipAction(aspectWidth: Int = 16, aspectHeight: Int = 9): () -> Unit {
     val context = LocalContext.current
