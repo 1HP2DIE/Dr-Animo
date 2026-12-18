@@ -4,8 +4,6 @@
 
 <h1 align="center">Dr Animo</h1>
 
-<p align="center"><em>Only Dr Animo can be hidden under the black hole.</em></p>
-
 <p align="center">
   <a href="https://github.com/1HP2DIE/Dr-Animo/releases/latest"><b>Download APK</b></a> ·
   <a href="https://1hp2die.github.io/Dr-Animo/">Website</a> ·
@@ -277,8 +275,6 @@ Full position: [`docs/dmca.html`](docs/dmca.html) · https://1hp2die.github.io/D
 **Why is playback not a WebView?** Playback runs in Media3/ExoPlayer so seeking, tracks, gestures, subtitles and resume work natively. A System WebView is used only invisibly on the network side to clear a JavaScript challenge for a host that demands one, after which the request is replayed over OkHttp; no app UI is rendered in it and there is no JS bridge.
 
 **Why aren't the provider sites in the repository?** Endpoints are runtime configuration. They are kept in a local, git-ignored file and encrypted into the build's provider vault, so the public repo contains the client code and no bundled hosts or media.
-
-**Why the tagline?** *Only Dr Animo can be hidden under the black hole.*
 
 ## Publishing a release
 
