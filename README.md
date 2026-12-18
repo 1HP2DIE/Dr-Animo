@@ -17,10 +17,6 @@
   <a href="#download--install"><img alt="Android 7.0+" src="https://img.shields.io/badge/Android-7.0%2B-3ddc84.svg"></a>
 </p>
 
-<p align="center">
-  <img src="docs/img/hero.jpg" alt="Dr Animo hero artwork" width="720">
-</p>
-
 ## What is Dr Animo
 
 Dr Animo is a native Android anime client shipped as a single APK. It keeps the catalogue offline in a local Room database and plays streams through Media3/ExoPlayer instead of a WebView: the `Referer`, `Origin`, user-agent and `Accept-Language` headers are rebuilt for the playlist, every variant and every segment. That is what makes scrubbing, subtitles and resume behave like a real video player instead of a web page.
