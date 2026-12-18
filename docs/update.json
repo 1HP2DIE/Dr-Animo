@@ -1,23 +1,66 @@
 {
   "schema": 1,
-  "generated": "2026-12-16T07:53:05Z",
+  "generated": "2026-12-18T06:56:45Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
-  "totalReleases": 9,
+  "totalReleases": 10,
   "latest": {
-    "version": "1.13.0",
-    "versionCode": 24,
-    "date": "16 Dec 2026",
-    "headline": "More ways to watch: extra playback servers, category shortcuts on Home, and one refresh that updates every catalogue.",
-    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.13.0.apk",
-    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.13.0/Animo-1.13.0.apk",
-    "apkName": "Animo-1.13.0.apk",
-    "sizeBytes": 5787107,
-    "sha256": "20eeba59aaefaaa4b2b983ad431f2f2ffebd22e1ebb2b7828569adca7c567ffd",
-    "publishedAt": "2026-12-16T07:52:57Z",
-    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.13.0"
+    "version": "1.14.0",
+    "versionCode": 25,
+    "date": "18 Dec 2026",
+    "headline": "A rebuilt title page, playback settings right on the page, and two more stream sources.",
+    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.14.0.apk",
+    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.14.0/Animo-1.14.0.apk",
+    "apkName": "Animo-1.14.0.apk",
+    "sizeBytes": 5822675,
+    "sha256": "1b826749f4947feb775e542ab37609ccae61988b6d70ab215d3ff2cd3d6cbf9c",
+    "publishedAt": "2026-12-18T06:56:31Z",
+    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.14.0"
   },
   "releases": [
+    {
+      "version": "1.14.0",
+      "versionCode": 25,
+      "tag": "v1.14.0",
+      "date": "18 Dec 2026",
+      "publishedAt": "2026-12-18T06:56:31Z",
+      "headline": "A rebuilt title page, playback settings right on the page, and two more stream sources.",
+      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.14.0/Animo-1.14.0.apk",
+      "apkName": "Animo-1.14.0.apk",
+      "sizeBytes": 5822675,
+      "sha256": "1b826749f4947feb775e542ab37609ccae61988b6d70ab215d3ff2cd3d6cbf9c",
+      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.14.0",
+      "changes": [
+        {
+          "kind": "NEW",
+          "text": "Redesigned title page \u2014 full-width backdrop, rating, year and kind chips, a clear Play / Resume button and episode cards"
+        },
+        {
+          "kind": "NEW",
+          "text": "Playback settings right inside the player: quality, servers, audio, subtitles, speed and sleep"
+        },
+        {
+          "kind": "NEW",
+          "text": "A Servers tab in the player menu lists every source and the languages it carries, with empty servers hidden"
+        },
+        {
+          "kind": "NEW",
+          "text": "Two more stream sources \u2014 films and series from VidZee and anime from VidNest \u2014 so a title still plays when its main source has no match"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "The inline player fills the area right up to the status bar and carries a back, title, favourite and settings row"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "Check again and refresh on a title show progress, re-fetch for real and confirm when they finish"
+        },
+        {
+          "kind": "FIXED",
+          "text": "Some streams that wrapped their video segments in PNG now play instead of failing"
+        }
+      ]
+    },
     {
       "version": "1.13.0",
       "versionCode": 24,
@@ -175,53 +218,6 @@
         {
           "kind": "FIXED",
           "text": "The Hindi catalogue syncs again \u2014 1,700+ titles on the first run \u2014 and its episodes play, with resume and the SUB / HINDI tags"
-        }
-      ]
-    },
-    {
-      "version": "1.9.0",
-      "versionCode": 13,
-      "tag": "v1.9.0",
-      "date": "19 Nov 2026",
-      "publishedAt": "2026-11-20T05:26:52Z",
-      "headline": "Smoother everywhere, and SUB/DUB that finally switches what you are watching.",
-      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.9.0/Animo-1.9.0.apk",
-      "apkName": "Animo-1.9.0.apk",
-      "sizeBytes": 5334604,
-      "sha256": "4cb2acfd9beb02bcda8ac23c20c3b00125a3ce25183eec0599ddc98ac4d737e6",
-      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.9.0",
-      "changes": [
-        {
-          "kind": "IMPROVED",
-          "text": "Screen changes glide instead of sliding: a little spring, a little depth"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "The video opens on a title page with a smooth grow instead of the page jumping down"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "Episode rows move into place instead of snapping when progress and new episodes arrive"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "SUB/DUB is shown on every episode row, accented on the track that row will really play"
-        },
-        {
-          "kind": "FIXED",
-          "text": "With a video already playing on the title page, tapping SUB or DUB only moved the chip; it now switches the audio and keeps your place"
-        },
-        {
-          "kind": "FIXED",
-          "text": "DUB really plays the English track: the first server ignored the choice and always opened the original audio"
-        },
-        {
-          "kind": "FIXED",
-          "text": "The buttons only appear for audio the episode actually has, and they follow the player instead of drifting from it"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Changing episode no longer carries a language the new episode does not have, which could start it in the wrong audio or not at all"
         }
       ]
     }
