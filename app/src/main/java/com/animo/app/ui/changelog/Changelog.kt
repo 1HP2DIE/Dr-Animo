@@ -28,6 +28,20 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.14.0",
+            date = "18 Dec 2026",
+            headline = "A rebuilt title page, playback settings right on the page, and two more stream sources.",
+            changes = listOf(
+                Change(ChangeKind.NEW, "Redesigned title page — full-width backdrop, rating, year and kind chips, a clear Play / Resume button and episode cards"),
+                Change(ChangeKind.NEW, "Playback settings right inside the player: quality, servers, audio, subtitles, speed and sleep"),
+                Change(ChangeKind.NEW, "A Servers tab in the player menu lists every source and the languages it carries, with empty servers hidden"),
+                Change(ChangeKind.NEW, "Two more stream sources — films and series from VidZee and anime from VidNest — so a title still plays when its main source has no match"),
+                Change(ChangeKind.IMPROVED, "The inline player fills the area right up to the status bar and carries a back, title, favourite and settings row"),
+                Change(ChangeKind.IMPROVED, "Check again and refresh on a title show progress, re-fetch for real and confirm when they finish"),
+                Change(ChangeKind.FIXED, "Some streams that wrapped their video segments in PNG now play instead of failing"),
+            ),
+        ),
+        Release(
             version = "1.13.0",
             date = "16 Dec 2026",
             headline = "More ways to watch: extra playback servers, category shortcuts on Home, and one refresh that updates every catalogue.",

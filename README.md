@@ -8,7 +8,7 @@
   <a href="https://github.com/1HP2DIE/Dr-Animo/releases/latest"><b>Download APK</b></a> ·
   <a href="https://1hp2die.github.io/Dr-Animo/">Website</a> ·
   <a href="https://1hp2die.github.io/Dr-Animo/update.json">Update feed</a> ·
-  v1.13.0 · 5.5 MB · Android 7.0+ · MIT
+  v1.14.0 · 5.6 MB · Android 7.0+ · MIT
 </p>
 
 <p align="center">
@@ -117,15 +117,15 @@ The app is built with Kotlin 2.0.21, Jetpack Compose (Material 3) and AGP 8.7.3,
 
 | | |
 |---|---|
-| **Version** | 1.13.0 (versionCode 24) · 16 Dec 2026 |
-| **File** | `Animo-1.13.0.apk` — 5,787,107 bytes (5.5 MB download, 8.8 MB installed) |
-| **Mirror** | https://1hp2die.github.io/Dr-Animo/download/Animo-1.13.0.apk |
-| **GitHub release** | https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.13.0 |
+| **Version** | 1.14.0 (versionCode 25) · 18 Dec 2026 |
+| **File** | `Animo-1.14.0.apk` — 5,822,675 bytes (5.6 MB download, 9.0 MB installed) |
+| **Mirror** | https://1hp2die.github.io/Dr-Animo/download/Animo-1.14.0.apk |
+| **GitHub release** | https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.14.0 |
 | **Latest release** | https://github.com/1HP2DIE/Dr-Animo/releases/latest |
 | **Package** | `com.animo.app` |
 | **Requires** | Android 7.0 (API 24) or newer; compile/target SDK 35 |
 | **License** | MIT |
-| **SHA-256** | `20eeba59aaefaaa4b2b983ad431f2f2ffebd22e1ebb2b7828569adca7c567ffd` |
+| **SHA-256** | `1b826749f4947feb775e542ab37609ccae61988b6d70ab215d3ff2cd3d6cbf9c` |
 
 Dr Animo is distributed **APK-only** — there is no Play Store listing.
 
@@ -136,14 +136,14 @@ Dr Animo is distributed **APK-only** — there is no Play Store listing.
 Check the file before installing:
 
 ```bash
-sha256sum Animo-1.13.0.apk
-# 20eeba59aaefaaa4b2b983ad431f2f2ffebd22e1ebb2b7828569adca7c567ffd  Animo-1.13.0.apk
+sha256sum Animo-1.14.0.apk
+# 1b826749f4947feb775e542ab37609ccae61988b6d70ab215d3ff2cd3d6cbf9c  Animo-1.14.0.apk
 ```
 
 Install from a computer:
 
 ```bash
-adb install -r Animo-1.13.0.apk
+adb install -r Animo-1.14.0.apk
 ```
 
 **Mirror note:** the newest APK is also published on GitHub Pages under `docs/download/` because a GitHub Release asset goes through a signed redirect to `release-assets.githubusercontent.com`, which can be slow or throttled on some mobile networks. The Pages mirror is verified against the release sha256 before it is committed; the GitHub Release is the fallback. Both are the same file and the same SHA-256.
@@ -277,7 +277,7 @@ Full position: [`docs/dmca.html`](docs/dmca.html) · https://1hp2die.github.io/D
 
 **Which Android versions?** Android 7.0 (API 24) and newer; the app compiles and targets API 35, and needs no Google Play services.
 
-**How do I install it?** Download `Animo-1.13.0.apk` from [Releases](https://github.com/1HP2DIE/Dr-Animo/releases/latest) or the [Pages mirror](https://1hp2die.github.io/Dr-Animo/download/Animo-1.13.0.apk) and sideload it (`adb install -r Animo-1.13.0.apk`), or open the APK on the device with "install unknown apps" allowed.
+**How do I install it?** Download `Animo-1.14.0.apk` from [Releases](https://github.com/1HP2DIE/Dr-Animo/releases/latest) or the [Pages mirror](https://1hp2die.github.io/Dr-Animo/download/Animo-1.14.0.apk) and sideload it (`adb install -r Animo-1.14.0.apk`), or open the APK on the device with "install unknown apps" allowed.
 
 **How do I update?** Install the newer APK over the existing app — your library, history and settings stay. If Android reports a signature mismatch on a build older than 1.13, uninstall the old app first and install fresh. Inside the app, the Update Center checks the published feed and shows a notice with the changelog and download link.
 
@@ -298,9 +298,9 @@ The app polls `https://1hp2die.github.io/Dr-Animo/update.json`, and the landing 
 3. Publish the release with the APK asset and a body generated from the changelog, never retyped:
 
    ```bash
-   git tag v1.13.0 && git push origin v1.13.0
-   gh release create v1.13.0 release/Animo-1.13.0.apk \
-     --notes-file <(python3 tools/changelog_to_release_notes.py 1.13.0)
+   git tag v1.14.0 && git push origin v1.14.0
+   gh release create v1.14.0 release/Animo-1.14.0.apk \
+     --notes-file <(python3 tools/changelog_to_release_notes.py 1.14.0)
    ```
 
 4. `.github/workflows/update-feed.yml` runs on `release: published` (and edited/deleted/unpublished), regenerates `docs/update.json`, the `<!-- versions -->` block in `docs/index.html`, `docs/sitemap.xml` and the `docs/download/` mirror, then commits them.
