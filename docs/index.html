@@ -130,6 +130,11 @@
   details p{margin:10px 0 0;font-size:14.5px}
   footer{border-top:1px solid rgba(255,255,255,.07);padding:26px 0 60px;color:#7c81a0;font-size:13.5px;text-align:center}
   .hero-img{width:100%;height:auto;border-radius:18px;border:1px solid rgba(255,255,255,.08);display:block}
+  .shots{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));align-items:start}
+  .shots figure{margin:0;text-align:center}
+  .shots img{width:100%;max-width:320px;height:auto;border-radius:22px;border:1px solid rgba(255,255,255,.1);
+    box-shadow:0 24px 60px -28px rgba(0,0,0,.9);display:block;margin:0 auto}
+  .shots figcaption{font-size:13px;color:#7c81a0;margin-top:8px}
 </style>
 
 <!-- ld:app:start -->
@@ -265,6 +270,18 @@
         <div class="card"><h3>Resume and subtitles</h3><p>Position, speed and sleep timer persist per episode; subtitle matching is token-based and tolerant of release naming.</p></div>
         <div class="card"><h3>Two catalogue sources</h3><p>A primary API plus a scraped second source with its own PD2 stream resolution, both behind a shared transport router.</p></div>
         <div class="card"><h3>Open source</h3><p>MIT licensed, 400+ files of Kotlin, unit tests for the resolver and parsers. Read it, fork it, audit it.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Screenshots</h2>
+      <div class="shots">
+        <figure><img src="img/screenshots/home.jpg" width="390" height="875" loading="lazy" alt="Dr Animo home screen with category shortcuts and shelves"><figcaption>Home — categories and shelves</figcaption></figure>
+        <figure><img src="img/screenshots/detail.jpg" width="390" height="875" loading="lazy" alt="Dr Animo title page with hero backdrop and episode cards"><figcaption>Title page</figcaption></figure>
+        <figure><img src="img/screenshots/player.jpg" width="390" height="875" loading="lazy" alt="Dr Animo inline player with playback controls"><figcaption>Inline player</figcaption></figure>
+        <figure><img src="img/screenshots/servers.jpg" width="390" height="875" loading="lazy" alt="Dr Animo playback servers and languages menu"><figcaption>Servers and languages</figcaption></figure>
+        <figure><img src="img/screenshots/browse.jpg" width="390" height="875" loading="lazy" alt="Dr Animo browse grid with filters and A-Z index"><figcaption>Browse</figcaption></figure>
+        <figure><img src="img/screenshots/providers.jpg" width="390" height="875" loading="lazy" alt="Dr Animo providers page"><figcaption>Providers</figcaption></figure>
       </div>
     </section>
 

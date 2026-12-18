@@ -27,6 +27,19 @@ Dr Animo is a native Android anime client shipped as a single APK. It keeps the 
 
 The app is built with Kotlin 2.0.21, Jetpack Compose (Material 3) and AGP 8.7.3, compiles and targets API 35, runs from Android 7.0 (API 24), and is distributed only as a signed APK — no Play Store listing, no ads, no telemetry SDK and no account system.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/img/screenshots/home.jpg" alt="Home screen with category shortcuts and shelves" width="260">
+  <img src="docs/img/screenshots/detail.jpg" alt="Title page with hero backdrop, chips and episode cards" width="260">
+  <img src="docs/img/screenshots/player.jpg" alt="Inline player on the title page" width="260">
+</p>
+<p align="center">
+  <img src="docs/img/screenshots/servers.jpg" alt="Playback servers and languages" width="260">
+  <img src="docs/img/screenshots/browse.jpg" alt="Browse grid with filters and A-Z index" width="260">
+  <img src="docs/img/screenshots/providers.jpg" alt="Providers page with Auto, Manual and Off per source" width="260">
+</p>
+
 ## Features
 
 ### Playback
