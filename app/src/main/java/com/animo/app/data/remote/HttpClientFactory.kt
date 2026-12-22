@@ -78,6 +78,24 @@ object HttpClientFactory {
     /** The client the app uses: cookies, fingerprint and the network-change reset. */
     fun create(context: Context): OkHttpClient = build(context.applicationContext)
 
+    /**
+     * A plain client for JSON APIs that fingerprint on their own headers (YouTube InnerTube).
+     *
+     * The app client's navigation fingerprint (`sec-ch-ua*`, `sec-fetch-*`, a desktop Referer) and
+     * Chromium cookie jar describe a browser tab, not a JSON POST; sending them alongside an API
+     * client's User-Agent gets the request bot-challenged. Same timeouts as [create], no
+     * interceptors, no cookies.
+     */
+    fun createApi(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
     private fun build(context: Context?): OkHttpClient {
         // Binder registration only: no I/O, no DNS, no connection. The cookie jar is not touched
         // until a real change happens, so this stays free at start-up.

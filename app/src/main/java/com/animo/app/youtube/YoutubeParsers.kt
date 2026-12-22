@@ -1,0 +1,552 @@
+package com.animo.app.youtube
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+
+/**
+ * Pure InnerTube response parsers (WEB search/browse, WEB_REMIX music search, ANDROID_VR player).
+ *
+ * No Android types, no OkHttp: every function takes a parsed [JsonObject] so the exact response
+ * shapes are covered by JVM unit tests (see `YoutubeParsingTest`). Shapes shift over time, so the
+ * lookups walk the tree for the renderer names they know instead of indexing fixed paths.
+ */
+internal object YoutubeParsers {
+
+    private val DurationRegex = Regex("^\\d{1,3}(:\\d{2}){1,2}$")
+    private val NonArtistLabels = setOf(
+        "song", "video", "album", "single", "ep", "playlist", "music video", "live", "podcast",
+    )
+
+    // --------------------------------------------------------------- search
+
+    fun parseSearchVideos(root: JsonObject): List<YoutubeVideo> {
+        val seen = LinkedHashSet<String>()
+        val out = ArrayList<YoutubeVideo>()
+        for (renderer in renderers(root, "videoRenderer")) {
+            val id = renderer.textOf("videoId") ?: continue
+            if (!seen.add(id)) continue
+            val title = renderer.obj("title")?.text()?.takeIf { it.isNotBlank() } ?: continue
+            val owner = renderer.obj("ownerText")
+                ?: renderer.obj("longBylineText")
+                ?: renderer.obj("shortBylineText")
+            val ownerRun = owner?.arr("runs")?.firstOrNull() as? JsonObject
+            val channelName = ownerRun?.textOf("text") ?: owner?.text()
+            val channelId = ownerRun?.obj("navigationEndpoint")
+                ?.obj("browseEndpoint")
+                ?.textOf("browseId")
+            val durationText = renderer.obj("lengthText")?.text()
+            out += YoutubeVideo(
+                id = id,
+                title = title,
+                channelId = channelId,
+                channelName = channelName,
+                thumbnailUrl = thumbUrl(renderer.obj("thumbnail")),
+                durationSeconds = parseDurationSeconds(durationText),
+                durationText = durationText,
+                viewsText = renderer.obj("viewCountText")?.text(),
+                publishedText = renderer.obj("publishedTimeText")?.text(),
+            )
+        }
+        return out
+    }
+
+    /**
+     * YouTube Music search (`music.youtube.com`). Each row is a `musicResponsiveListItemRenderer`
+     * with one flex column for the title and one or more for artist / views / duration. Rows
+     * without a video id are albums, artists or playlists and are skipped.
+     */
+    fun parseMusicSearch(root: JsonObject): List<YoutubeVideo> {
+        val seen = LinkedHashSet<String>()
+        val out = ArrayList<YoutubeVideo>()
+        for (renderer in renderers(root, "musicResponsiveListItemRenderer")) {
+            val id = musicVideoId(renderer) ?: continue
+            if (!seen.add(id)) continue
+            val columns = renderer.arr("flexColumns")
+                ?.mapNotNull { col ->
+                    (col as? JsonObject)
+                        ?.obj("musicResponsiveListItemFlexColumnRenderer")
+                        ?.obj("text")
+                        ?.text()
+                }
+                .orEmpty()
+            val title = columns.firstOrNull()?.takeIf { it.isNotBlank() } ?: continue
+            val parts = columns.drop(1)
+                .flatMap { it.split("•") }
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            val durationText = parts.lastOrNull { parseDurationSeconds(it) != null }
+            val viewsText = parts.firstOrNull { part ->
+                Regex("\\b(views?|plays?)\\b", RegexOption.IGNORE_CASE).containsMatchIn(part)
+            }
+            val artist = parts.firstOrNull { part ->
+                part != durationText &&
+                    part != viewsText &&
+                    part.lowercase() !in NonArtistLabels &&
+                    !part.endsWith(" ago", ignoreCase = true)
+            }
+            val thumbnail = renderer.obj("thumbnail")
+                ?.obj("musicThumbnailRenderer")
+                ?.obj("thumbnail")
+                ?.let(::thumbUrl)
+                ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+            out += YoutubeVideo(
+                id = id,
+                title = title,
+                channelName = artist,
+                thumbnailUrl = thumbnail,
+                durationSeconds = parseDurationSeconds(durationText),
+                durationText = durationText,
+                viewsText = viewsText,
+            )
+        }
+        return out
+    }
+
+    private fun musicVideoId(renderer: JsonObject): String? {
+        renderer.obj("playlistItemData")?.textOf("videoId")?.let { return it }
+        // Flex columns / thumbnails carry the watch endpoint on song rows.
+        for (element in renderer.walk()) {
+            val obj = element as? JsonObject ?: continue
+            obj.obj("watchEndpoint")?.textOf("videoId")?.let { return it }
+        }
+        return null
+    }
+
+    fun parseSearchChannels(root: JsonObject): List<YoutubeChannel> {
+        val seen = LinkedHashSet<String>()
+        val out = ArrayList<YoutubeChannel>()
+        for (renderer in renderers(root, "channelRenderer")) {
+            val id = renderer.textOf("channelId") ?: continue
+            if (!seen.add(id)) continue
+            val title = renderer.obj("title")?.text()
+                ?: renderer.obj("longBylineText")?.text()
+                ?: continue
+            val canonical = renderer.obj("navigationEndpoint")
+                ?.obj("browseEndpoint")
+                ?.textOf("canonicalBaseUrl")
+            val handle = canonical
+                ?.takeIf { it.startsWith("/@") || it.startsWith("@") }
+                ?.removePrefix("/")
+            out += YoutubeChannel(
+                id = id,
+                title = title,
+                handle = handle,
+                thumbnailUrl = thumbUrl(renderer.obj("thumbnail")),
+                subscribersText = renderer.obj("subscriberCountText")?.text(),
+                videoCountText = renderer.obj("videoCountText")?.text(),
+                description = renderer.obj("descriptionSnippet")?.text(),
+            )
+        }
+        return out
+    }
+
+    // --------------------------------------------------------------- channel
+
+    /** `navigation/resolve_url` answer → the UC… channel id, when the URL pointed at a channel. */
+    fun parseResolvedChannelId(root: JsonObject): String? {
+        root.obj("endpoint")?.obj("browseEndpoint")?.textOf("browseId")?.let { return it }
+        for (element in root.walk()) {
+            val obj = element as? JsonObject ?: continue
+            val id = obj.obj("browseEndpoint")?.textOf("browseId") ?: continue
+            if (id.startsWith("UC")) return id
+        }
+        return null
+    }
+
+    fun parseChannel(root: JsonObject): YoutubeChannel? {
+        val meta = findValue(root, "channelMetadataRenderer") ?: return null
+        val id = meta.textOf("externalId")
+            ?: meta.textOf("channelUrl")?.substringAfter("/channel/", "")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val header = findValue(root, "pageHeaderViewModel")
+        val parts = header?.obj("metadata")
+            ?.obj("contentMetadataViewModel")
+            ?.arr("metadataRows")
+            ?.flatMap { row ->
+                (row as? JsonObject)?.arr("metadataParts")
+                    ?.mapNotNull { part -> (part as? JsonObject)?.obj("text")?.text() }
+                    .orEmpty()
+            }
+            .orEmpty()
+        val vanity = meta.textOf("vanityChannelUrl")
+        val handle = vanity?.substringAfter("@", "")?.takeIf { it.isNotBlank() }?.let { "@$it" }
+            ?: parts.firstOrNull { it.startsWith("@") }
+        val avatar = thumbUrl(meta.obj("avatar"))
+            ?: header?.obj("image")
+                ?.obj("decoratedAvatarViewModel")
+                ?.obj("avatar")
+                ?.obj("avatarViewModel")
+                ?.obj("image")
+                ?.arr("sources")
+                ?.let(::bestSourceUrl)
+        return YoutubeChannel(
+            id = id,
+            title = meta.textOf("title")?.takeIf { it.isNotBlank() } ?: return null,
+            handle = handle,
+            thumbnailUrl = avatar,
+            subscribersText = parts.firstOrNull { it.contains("subscriber", ignoreCase = true) },
+            videoCountText = parts.firstOrNull { it.contains("video", ignoreCase = true) },
+            description = meta.textOf("description")?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    /**
+     * Channel `browse` response (either the first page of the Videos tab or a continuation
+     * response). Newer responses ship uploads as `lockupViewModel` entries.
+     */
+    fun parseChannelVideos(root: JsonObject): YoutubePage {
+        val seen = LinkedHashSet<String>()
+        val out = ArrayList<YoutubeVideo>()
+        for (element in root.walk()) {
+            val obj = element as? JsonObject ?: continue
+            val lockup = obj.obj("lockupViewModel") ?: continue
+            if (lockup.textOf("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO") continue
+            val id = lockup.textOf("contentId") ?: continue
+            if (!seen.add(id)) continue
+            val meta = lockup.obj("metadata")?.obj("lockupMetadataViewModel")
+            val title = meta?.obj("title")?.text()?.takeIf { it.isNotBlank() } ?: continue
+            val parts = meta?.obj("metadata")
+                ?.obj("contentMetadataViewModel")
+                ?.arr("metadataRows")
+                ?.flatMap { row ->
+                    (row as? JsonObject)?.arr("metadataParts")
+                        ?.mapNotNull { part -> (part as? JsonObject)?.obj("text")?.text() }
+                        .orEmpty()
+                }
+                .orEmpty()
+            val viewsText = parts.firstOrNull {
+                it.contains("view", ignoreCase = true) || it.contains("watching", ignoreCase = true)
+            }
+            val publishedText = parts.lastOrNull { it != viewsText }
+            val thumbnail = lockup.obj("contentImage")
+                ?.obj("thumbnailViewModel")
+                ?.obj("image")
+                ?.arr("sources")
+                ?.let(::bestSourceUrl)
+            val badges = lockup.walk().filterIsInstance<JsonObject>()
+                .mapNotNull { it.obj("thumbnailBadgeViewModel")?.textOf("text") }
+            val durationText = badges.firstOrNull { parseDurationSeconds(it) != null }
+            out += YoutubeVideo(
+                id = id,
+                title = title,
+                thumbnailUrl = thumbnail,
+                durationSeconds = parseDurationSeconds(durationText),
+                durationText = durationText,
+                viewsText = viewsText,
+                publishedText = publishedText,
+            )
+        }
+        return YoutubePage(items = out, nextToken = continuationToken(root))
+    }
+
+    private fun continuationToken(root: JsonObject): String? {
+        for (element in root.walk()) {
+            val obj = element as? JsonObject ?: continue
+            obj.obj("continuationItemRenderer")
+                ?.obj("continuationEndpoint")
+                ?.obj("continuationCommand")
+                ?.textOf("token")
+                ?.let { return it }
+        }
+        for (element in root.walk()) {
+            val obj = element as? JsonObject ?: continue
+            obj.obj("continuationCommand")?.textOf("token")?.let { return it }
+        }
+        return null
+    }
+
+    // --------------------------------------------------------------- player
+
+    /**
+     * @param allowCiphered when true, ranges from `signatureCipher` are kept with the cipher's base
+     *   URL as a placeholder (they carry no signature and are not playable as-is). The web player
+     *   HTML answers that way; the signed URLs come from the invisible-WebView fallback, which
+     *   swaps them in via [mergeCapturedUrls].
+     */
+    fun parsePlayer(
+        root: JsonObject,
+        fallbackVideoId: String,
+        allowCiphered: Boolean = false,
+    ): YoutubeStreamInfo {
+        val status = root.obj("playabilityStatus")
+        val state = status?.textOf("status")
+        if (state != null && state != "OK") {
+            throw YoutubeException(status.textOf("reason") ?: "This video is unavailable")
+        }
+        val details = root.obj("videoDetails")
+        val id = details?.textOf("videoId") ?: fallbackVideoId
+        val streaming = root.obj("streamingData")
+        val formats = buildList {
+            streaming?.arr("formats")?.forEach { element ->
+                parseFormat(element as? JsonObject, fromAdaptive = false, allowCiphered = allowCiphered)
+                    ?.let(::add)
+            }
+            streaming?.arr("adaptiveFormats")?.forEach { element ->
+                parseFormat(element as? JsonObject, fromAdaptive = true, allowCiphered = allowCiphered)
+                    ?.let(::add)
+            }
+        }
+        val isLive = details?.boolOf("isLive") == true ||
+            status?.obj("liveStreamability") != null ||
+            (details?.boolOf("isLiveContent") == true && streaming?.textOf("hlsManifestUrl") != null)
+        val thumbnail = thumbUrl(details?.obj("thumbnail"))
+            ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+        return YoutubeStreamInfo(
+            videoId = id,
+            title = details?.textOf("title")?.takeIf { it.isNotBlank() } ?: "YouTube video",
+            author = details?.textOf("author").orEmpty(),
+            channelId = details?.textOf("channelId"),
+            lengthSeconds = details?.textOf("lengthSeconds")?.toIntOrNull() ?: 0,
+            thumbnailUrl = thumbnail,
+            isLive = isLive,
+            hlsUrl = streaming?.textOf("hlsManifestUrl"),
+            formats = formats,
+        )
+    }
+
+    private fun parseFormat(
+        raw: JsonObject?,
+        fromAdaptive: Boolean,
+        allowCiphered: Boolean = false,
+    ): YoutubeFormat? {
+        val o = raw ?: return null
+        val itag = o.intOf("itag") ?: return null
+        // Signature-ciphered formats have no direct `url`; ANDROID_VR answers with plain URLs. The
+        // web player HTML answers with `signatureCipher` ("url=…&sp=sig&s=…"), whose url is the
+        // unsigned base — usable as metadata only, replaced once the WebView fallback captures the
+        // signed request.
+        val url = o.textOf("url") ?: if (allowCiphered) {
+            cipherBaseUrl(o.textOf("signatureCipher"))
+        } else {
+            null
+        } ?: return null
+        val mime = o.textOf("mimeType") ?: return null
+        val isAudio = mime.startsWith("audio/")
+        val isVideo = mime.startsWith("video/")
+        if (!isAudio && !isVideo) return null
+        return YoutubeFormat(
+            itag = itag,
+            url = url,
+            mimeType = mime,
+            height = o.intOf("height"),
+            width = o.intOf("width"),
+            qualityLabel = o.textOf("qualityLabel"),
+            fps = o.intOf("fps"),
+            bitrate = o.intOf("averageBitrate") ?: o.intOf("bitrate") ?: 0,
+            audioOnly = isAudio && !isVideo,
+            videoOnly = fromAdaptive && isVideo,
+        )
+    }
+
+    /** `url=aHR0c…&sp=sig&s=…` → the percent-decoded base `url` value. */
+    private fun cipherBaseUrl(cipher: String?): String? {
+        val raw = cipher?.substringAfter("url=", "")?.substringBefore("&")
+        if (raw.isNullOrBlank()) return null
+        return runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull()?.takeIf { it.startsWith("http") }
+    }
+
+    /**
+     * Pulls `ytInitialPlayerResponse` out of a watch page HTML. The assignment is followed by a
+     * JSON object; string-aware brace matching finds its end without needing a DOM parser.
+     */
+    fun extractPlayerResponse(html: String): JsonObject? {
+        val marker = "ytInitialPlayerResponse"
+        var from = 0
+        while (true) {
+            val at = html.indexOf(marker, from)
+            if (at < 0) return null
+            from = at + marker.length
+            val open = html.indexOf('{', from)
+            if (open < 0) return null
+            // Skip matches like `ytInitialPlayerResponse` used as a bare identifier/property.
+            val between = html.substring(from, open).trim()
+            if (between.length > 3 || between.any { it != '=' && !it.isWhitespace() }) continue
+            val json = sliceObject(html, open) ?: continue
+            val parsed = runCatching { Json.parseToJsonElement(json) as? JsonObject }.getOrNull()
+                ?: continue
+            if (parsed.containsKey("playabilityStatus") || parsed.containsKey("streamingData")) return parsed
+        }
+    }
+
+    /** JSON object starting at [open] (which must be `{`), honouring strings and escapes. */
+    private fun sliceObject(html: String, open: Int): String? {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (index in open until html.length) {
+            val ch = html[index]
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    ch == '\\' -> escaped = true
+                    ch == '"' -> inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return html.substring(open, index + 1)
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Swaps the signed googlevideo URLs the WebView fallback captured into a web-player
+     * [YoutubeStreamInfo]: only formats whose itag was captured survive. When the page metadata
+     * could not be read, [synthesizeCaptured] builds the formats from the URLs alone.
+     */
+    fun mergeCapturedUrls(
+        info: YoutubeStreamInfo,
+        captured: Map<Int, CapturedUrl>,
+    ): YoutubeStreamInfo {
+        val merged = info.formats.mapNotNull { format ->
+            val hit = captured[format.itag] ?: return@mapNotNull null
+            format.copy(url = hit.url, mimeType = format.mimeType.ifBlank { hit.mimeType })
+        }
+        if (merged.isNotEmpty()) return info.copy(formats = merged)
+        return synthesizeCaptured(info.videoId, info.title, info.author, info.lengthSeconds, info.thumbnailUrl, captured)
+    }
+
+    /**
+     * Builds formats from captured URLs alone. Heights/muxed flags come from the handful of itags
+     * YouTube has shipped for years; the URL's `mime` parameter supplies the type.
+     */
+    fun synthesizeCaptured(
+        videoId: String,
+        title: String,
+        author: String,
+        lengthSeconds: Int,
+        thumbnailUrl: String?,
+        captured: Map<Int, CapturedUrl>,
+    ): YoutubeStreamInfo {
+        val formats = captured.map { (itag, hit) ->
+            val spec = ItagSpecs[itag]
+            val mime = hit.mimeType.ifBlank { spec?.mime.orEmpty() }
+            val isAudio = mime.startsWith("audio/")
+            val isMuxed = spec?.muxed == true
+            YoutubeFormat(
+                itag = itag,
+                url = hit.url,
+                mimeType = mime.ifBlank { "video/mp4" },
+                height = spec?.height,
+                qualityLabel = spec?.height?.let { "${it}p" },
+                audioOnly = isAudio,
+                videoOnly = !isAudio && !isMuxed,
+            )
+        }
+        return YoutubeStreamInfo(
+            videoId = videoId,
+            title = title.ifBlank { "YouTube video" },
+            author = author,
+            lengthSeconds = lengthSeconds,
+            thumbnailUrl = thumbnailUrl,
+            formats = formats,
+        )
+    }
+
+    private data class ItagSpec(val height: Int?, val muxed: Boolean, val mime: String)
+
+    /** Long-lived YouTube itag meanings (muxed 18/22, AVC video, AAC/Opus audio). */
+    private val ItagSpecs: Map<Int, ItagSpec> = mapOf(
+        18 to ItagSpec(360, true, "video/mp4"),
+        22 to ItagSpec(720, true, "video/mp4"),
+        17 to ItagSpec(144, true, "video/mp4"),
+        137 to ItagSpec(1080, false, "video/mp4"),
+        136 to ItagSpec(720, false, "video/mp4"),
+        135 to ItagSpec(480, false, "video/mp4"),
+        134 to ItagSpec(360, false, "video/mp4"),
+        133 to ItagSpec(240, false, "video/mp4"),
+        160 to ItagSpec(144, false, "video/mp4"),
+        140 to ItagSpec(null, false, "audio/mp4"),
+        139 to ItagSpec(null, false, "audio/mp4"),
+        251 to ItagSpec(null, false, "audio/webm"),
+        250 to ItagSpec(null, false, "audio/webm"),
+        249 to ItagSpec(null, false, "audio/webm"),
+    )
+
+    // --------------------------------------------------------------- helpers
+
+    /** `12:34` / `1:02:03` → seconds; anything else is not a duration. */
+    fun parseDurationSeconds(text: String?): Int? {
+        val value = text?.trim() ?: return null
+        if (!DurationRegex.matches(value)) return null
+        var total = 0
+        for (part in value.split(":")) {
+            total = total * 60 + (part.toIntOrNull() ?: return null)
+        }
+        return total
+    }
+
+    /** Depth-first walk yielding the object values stored under [key], at any depth. */
+    private fun renderers(root: JsonObject, key: String): Sequence<JsonObject> =
+        root.walk().filterIsInstance<JsonObject>().mapNotNull { it.obj(key) }
+
+    private fun findValue(root: JsonObject, key: String): JsonObject? =
+        root.walk().filterIsInstance<JsonObject>().firstNotNullOfOrNull { it.obj(key) }
+
+    private fun JsonObject.walk(): Sequence<JsonElement> = sequence {
+        yield(this@walk)
+        for (value in this@walk.values) yieldAll(value.walk())
+    }
+
+    private fun JsonElement.walk(): Sequence<JsonElement> = sequence {
+        yield(this@walk)
+        when (this@walk) {
+            is JsonObject -> for (value in values) yieldAll(value.walk())
+            is JsonArray -> for (value in this@walk) yieldAll(value.walk())
+            else -> Unit
+        }
+    }
+
+    /** `{"simpleText": …}` / `{"content": …}` / `{"runs": [{"text": …}]}` → one plain string. */
+    private fun JsonObject.text(): String? {
+        textOf("simpleText")?.let { return it }
+        textOf("content")?.let { return it }
+        arr("runs")?.let { runs ->
+            val joined = runs.joinToString("") { run ->
+                (run as? JsonObject)?.textOf("text").orEmpty()
+            }
+            if (joined.isNotBlank()) return joined
+        }
+        return null
+    }
+
+    private fun JsonObject.textOf(key: String): String? =
+        (this[key] as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull }
+            ?.content
+            ?.takeIf { it.isNotBlank() }
+
+    private fun JsonObject.intOf(key: String): Int? =
+        (this[key] as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull }
+            ?.content
+            ?.toIntOrNull()
+
+    private fun JsonObject.boolOf(key: String): Boolean? =
+        (this[key] as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull }
+            ?.booleanOrNull
+
+    private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+
+    private fun JsonObject.arr(key: String): JsonArray? = this[key] as? JsonArray
+
+    private fun thumbUrl(thumbnail: JsonObject?): String? =
+        bestSourceUrl(thumbnail?.arr("thumbnails"))
+
+    private fun bestSourceUrl(sources: JsonArray?): String? =
+        sources?.mapNotNull { it as? JsonObject }
+            ?.maxByOrNull { (it.intOf("width") ?: 0).toLong() * (it.intOf("height") ?: 1).toLong() }
+            ?.textOf("url")
+}
