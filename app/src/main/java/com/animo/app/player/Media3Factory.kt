@@ -16,7 +16,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import okhttp3.OkHttpClient
@@ -177,6 +179,51 @@ object Media3Factory {
                 .setPreferredAudioLanguage(preferredAudioLanguage)
                 .build()
         }
+        return player
+    }
+
+    /**
+     * Builds a player for a resolved YouTube stream.
+     *
+     * YouTube serves anything above 360p as separate video-only and audio-only renditions, so
+     * [audioUrl] is merged with a video-only [videoUrl] via [MergingMediaSource]. Passing only
+     * [videoUrl] plays a muxed progressive file (or a video-only track); passing only [audioUrl]
+     * is music mode. [hlsUrl] covers live streams that publish no progressive format.
+     *
+     * googlevideo URLs are self-authenticating (`expire` + `sig` in the query), so no Referer is
+     * attached — sending one to a CDN that does not ask for it only adds a fingerprint.
+     */
+    fun buildYoutubePlayer(
+        context: Context,
+        videoUrl: String?,
+        audioUrl: String? = null,
+        hlsUrl: String? = null,
+        client: OkHttpClient = playbackClient,
+        userAgent: String = DEFAULT_USER_AGENT,
+    ): ExoPlayer {
+        val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(
+            context,
+            OkHttpDataSource.Factory(client).setUserAgent(userAgent),
+        )
+        val policy = errorPolicy()
+        val progressive = ProgressiveMediaSource.Factory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(policy)
+        val videoSource: MediaSource? = videoUrl?.takeIf { it.isNotBlank() }
+            ?.let { progressive.createMediaSource(mediaItem(it)) }
+        val audioSource: MediaSource? = audioUrl?.takeIf { it.isNotBlank() }
+            ?.let { progressive.createMediaSource(mediaItem(it)) }
+        val source: MediaSource = when {
+            videoSource != null && audioSource != null -> MergingMediaSource(videoSource, audioSource)
+            videoSource != null -> videoSource
+            audioSource != null -> audioSource
+            !hlsUrl.isNullOrBlank() -> hlsSource(dataSourceFactory, mediaItem(hlsUrl), policy)
+            else -> throw IllegalArgumentException("no YouTube stream to play")
+        }
+        val player = newPlayer(
+            context,
+            DefaultMediaSourceFactory(dataSourceFactory).setLoadErrorHandlingPolicy(policy),
+        )
+        player.setMediaSource(source)
         return player
     }
 }
