@@ -124,6 +124,25 @@ object ServiceLocator {
 
     val json: Json by lazy { AnimoJson }
 
+    /** Plain JSON client for YouTube (no browser-navigation fingerprint, no cookie jar). */
+    private val youtubeHttp: OkHttpClient by lazy { HttpClientFactory.createApi() }
+
+    /** YouTube InnerTube client (search, channels, stream resolution). */
+    val youtubeClient: com.animo.app.youtube.YoutubeClient by lazy {
+        com.animo.app.youtube.YoutubeClient(client = youtubeHttp, log = AppLog::d)
+    }
+
+    /**
+     * Playback fallback when InnerTube refuses a video (bot check): an invisible WebView plays the
+     * web page just long enough to capture signed googlevideo URLs for the native Media3 player.
+     */
+    val youtubeWebResolver: com.animo.app.youtube.YoutubeWebResolver by lazy {
+        val cookieClient = youtubeHttp.newBuilder()
+            .cookieJar(HttpClientFactory.cookieJar)
+            .build()
+        com.animo.app.youtube.YoutubeWebResolver(requireContext(), cookieClient)
+    }
+
     val api: AnikotoApi by lazy { AnikotoApi(client = httpClient, json = json) }
 
     val database: AnimoDatabase by lazy { AnimoDatabase.build(requireContext()) }
