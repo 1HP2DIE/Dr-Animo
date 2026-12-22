@@ -1,6 +1,9 @@
 package com.animo.app.ui.shell
 
 import androidx.annotation.StringRes
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.animo.app.R
 import com.animo.app.ui.Routes
@@ -69,11 +72,23 @@ object Destinations {
         selectedIcon = TabIconsFilled.favorites,
     )
 
-    /** Bottom bar order: Home, Browse, Schedule, Favourites, Library. Settings lives in the drawer. */
+    /** YouTube hub: search videos/music and follow channels. Drawer entry, no bottom-bar tab. */
+    val youtube = TopLevelDestination(
+        route = Routes.YOUTUBE,
+        matchRoute = Routes.YOUTUBE,
+        labelRes = R.string.ui_youtube_title,
+        icon = Icons.Rounded.MusicNote,
+        selectedIcon = Icons.Filled.MusicNote,
+    )
+
+    /** Bottom bar order: Home, Browse, Schedule, Favourites, Library. */
     val tabs: List<TopLevelDestination> = listOf(home, browse, schedule, favorites, library)
 
-    /** Everything the drawer lists at the top, and every page that keeps the shell chrome. */
-    val shell: List<TopLevelDestination> = tabs + settings
+    /**
+     * Everything the drawer lists at the top, and every page that keeps the shell chrome. YouTube
+     * and Settings sit here without a bottom-bar tab.
+     */
+    val shell: List<TopLevelDestination> = tabs + listOf(youtube, settings)
 
     fun tabForRoute(route: String?): TopLevelDestination? =
         shell.firstOrNull { it.matchRoute == route }

@@ -1,0 +1,40 @@
+<resources>
+    <string name="ui_youtube_title">YouTube</string>
+    <string name="ui_youtube_tab_videos">Videos</string>
+    <string name="ui_youtube_tab_music">Music</string>
+    <string name="ui_youtube_tab_channels">Channels</string>
+    <string name="ui_youtube_search_videos">Search videos</string>
+    <string name="ui_youtube_search_music">Search music</string>
+    <string name="ui_youtube_search_channels">Search channels</string>
+    <string name="ui_youtube_search_action">Search</string>
+
+    <string name="ui_youtube_add_channel_hint">Paste a channel link, @handle or name</string>
+    <string name="ui_youtube_add">Add</string>
+    <string name="ui_youtube_added">Added</string>
+    <string name="ui_youtube_remove">Remove</string>
+    <string name="ui_youtube_found_channels">Matching channels</string>
+    <string name="ui_youtube_your_channels">Your channels</string>
+    <string name="ui_youtube_no_channels_title">No channels yet</string>
+    <string name="ui_youtube_no_channels_body">Paste a channel link, @handle or name above to follow its videos here.</string>
+    <string name="ui_youtube_no_results_title">Nothing found</string>
+    <string name="ui_youtube_no_results_body">Try a different search.</string>
+    <string name="ui_youtube_empty_title">Search YouTube</string>
+    <string name="ui_youtube_empty_music_body">Find songs, albums and mixes from YouTube Music.</string>
+    <string name="ui_youtube_empty_videos_body">Search videos to play them in the native player.</string>
+    <string name="ui_youtube_empty_channels_body">Search for a channel by name above, or paste a link.</string>
+    <string name="ui_youtube_videos_section">Videos</string>
+    <string name="ui_youtube_channel_videos">Uploads</string>
+    <string name="ui_youtube_loading">Loading…</string>
+    <string name="ui_youtube_subscribe">Subscribe</string>
+    <string name="ui_youtube_unsubscribe">Subscribed</string>
+
+    <string name="ui_youtube_player_title">YouTube</string>
+    <string name="ui_youtube_player_music_mode">Music mode</string>
+    <string name="ui_youtube_player_quality">Quality</string>
+    <string name="ui_youtube_player_auto_quality">Auto (%1$s)</string>
+    <string name="ui_youtube_player_speed">Speed</string>
+    <string name="ui_youtube_player_pip">Picture in picture</string>
+    <string name="ui_youtube_player_retry">Retry</string>
+    <string name="ui_youtube_player_music_hint">Playing audio only</string>
+    <string name="ui_youtube_views_unknown">YouTube</string>
+</resources>

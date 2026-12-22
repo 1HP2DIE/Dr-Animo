@@ -25,6 +25,9 @@ import com.animo.app.ui.settings.SettingsScreen
 import com.animo.app.ui.shell.MainScaffold
 import com.animo.app.ui.shell.openGenre
 import com.animo.app.ui.shell.openTopLevel
+import com.animo.app.ui.youtube.YouTubePlayerScreen
+import com.animo.app.ui.youtube.YouTubeScreen
+import com.animo.app.ui.youtube.YoutubeChannelScreen
 import com.animo.app.ui.theme.AnimoAppTheme
 import com.animo.app.ui.theme.LocalThemePreference
 import com.animo.app.ui.theme.rememberThemePreference
@@ -36,6 +39,11 @@ const val ARG_GENRE = "genre"
 const val ARG_LETTER = "letter"
 const val ARG_HINDI = "hindi"
 const val ARG_CATEGORY = "category"
+const val ARG_CHANNEL_ID = "channelId"
+const val ARG_VIDEO_ID = "videoId"
+const val ARG_TITLE = "title"
+const val ARG_CHANNEL_NAME = "channel"
+const val ARG_AUDIO_ONLY = "audioOnly"
 
 /**
  * String routes (navigation-compose 2.8.5). Kept as a single object so call sites never hand-build
@@ -62,6 +70,26 @@ object Routes {
     const val SUPPORT = "support"
     const val DETAIL = "detail/{$ARG_ANIME_ID}?$ARG_EPISODE_ID={$ARG_EPISODE_ID}&$ARG_AUDIO={$ARG_AUDIO}"
     const val PLAYER = "player/{$ARG_ANIME_ID}/{$ARG_EPISODE_ID}/{$ARG_AUDIO}"
+
+    /** YouTube hub (videos / music search / channels), reached from the drawer. */
+    const val YOUTUBE = "youtube"
+    const val YOUTUBE_CHANNEL = "youtube/channel/{$ARG_CHANNEL_ID}"
+    const val YOUTUBE_PLAYER =
+        "youtube/play/{$ARG_VIDEO_ID}?$ARG_TITLE={$ARG_TITLE}" +
+            "&$ARG_CHANNEL_NAME={$ARG_CHANNEL_NAME}&$ARG_AUDIO_ONLY={$ARG_AUDIO_ONLY}"
+
+    fun youtubeChannel(channelId: String): String =
+        "youtube/channel/${Uri.encode(channelId)}"
+
+    fun youtubePlay(
+        videoId: String,
+        title: String,
+        channel: String?,
+        audioOnly: Boolean,
+    ): String = "youtube/play/${Uri.encode(videoId)}" +
+        "?$ARG_TITLE=${Uri.encode(title)}" +
+        "&$ARG_CHANNEL_NAME=${Uri.encode(channel.orEmpty())}" +
+        "&$ARG_AUDIO_ONLY=$audioOnly"
 
     /**
      * Browse with an optional preset. Empty args collapse to the plain `browse` route.
@@ -265,6 +293,83 @@ fun AnimoNavHost(
                             onOpenGenre = { genre -> navController.openGenre(genre) },
                             autoplayEpisodeId = arguments.getLong(ARG_EPISODE_ID).takeIf { it > 0L },
                             autoplayAudio = AudioTrack.entries.firstOrNull { it.name == arguments.getString(ARG_AUDIO) },
+                        )
+                    }
+
+                    composable(Routes.YOUTUBE) {
+                        YouTubeScreen(
+                            onOpenChannel = { channel ->
+                                navController.navigate(Routes.youtubeChannel(channel.id))
+                            },
+                            onPlay = { video, audioOnly ->
+                                navController.navigate(
+                                    Routes.youtubePlay(
+                                        videoId = video.id,
+                                        title = video.title,
+                                        channel = video.channelName,
+                                        audioOnly = audioOnly,
+                                    ),
+                                )
+                            },
+                            onOpenDrawer = openDrawer,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    composable(
+                        route = Routes.YOUTUBE_CHANNEL,
+                        arguments = listOf(
+                            navArgument(ARG_CHANNEL_ID) { type = NavType.StringType },
+                        ),
+                    ) { entry ->
+                        val channelId = entry.arguments?.getString(ARG_CHANNEL_ID)
+                            ?: return@composable
+                        YoutubeChannelScreen(
+                            channelId = channelId,
+                            onBack = { navController.backIfResumed() },
+                            onPlay = { video ->
+                                navController.navigate(
+                                    Routes.youtubePlay(
+                                        videoId = video.id,
+                                        title = video.title,
+                                        channel = video.channelName,
+                                        audioOnly = false,
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    composable(
+                        route = Routes.YOUTUBE_PLAYER,
+                        arguments = listOf(
+                            navArgument(ARG_VIDEO_ID) { type = NavType.StringType },
+                            navArgument(ARG_TITLE) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                            navArgument(ARG_CHANNEL_NAME) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                            navArgument(ARG_AUDIO_ONLY) {
+                                type = NavType.BoolType
+                                defaultValue = false
+                            },
+                        ),
+                    ) { entry ->
+                        val arguments = entry.arguments ?: return@composable
+                        val videoId = arguments.getString(ARG_VIDEO_ID) ?: return@composable
+                        YouTubePlayerScreen(
+                            videoId = videoId,
+                            audioOnly = arguments.getBoolean(ARG_AUDIO_ONLY),
+                            title = arguments.getString(ARG_TITLE).orEmpty(),
+                            channel = arguments.getString(ARG_CHANNEL_NAME).orEmpty(),
+                            onBack = { navController.backIfResumed() },
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
 

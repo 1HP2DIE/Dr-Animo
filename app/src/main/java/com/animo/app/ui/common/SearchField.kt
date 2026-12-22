@@ -44,6 +44,8 @@ fun SearchField(
     modifier: Modifier = Modifier,
     placeholder: String = stringResource(R.string.ui_search_hint),
     autoFocus: Boolean = false,
+    /** Optional IME "search" action; without it the keyboard only dismisses. */
+    onSearch: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
@@ -94,7 +96,12 @@ fun SearchField(
                 singleLine = true,
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        onSearch?.invoke()
+                        focusManager.clearFocus()
+                    },
+                ),
             )
         }
         if (value.isNotEmpty()) {
