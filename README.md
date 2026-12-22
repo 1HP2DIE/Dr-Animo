@@ -76,6 +76,13 @@ The app is built with Kotlin 2.0.21, Jetpack Compose (Material 3) and AGP 8.7.3,
 - Schedule tab: the coming week of releases in your time zone, with an "Out" state once an episode has aired.
 - Favourites tab and heart on any title; Library tab with a continue-watching rail and full per-episode history (progress bar and time ago).
 
+### YouTube
+
+- YouTube hub in the drawer: search videos, search music (YouTube Music songs, mixes and videos), or manage subscribed channels — no account, no API key.
+- Channels: paste a channel link, `@handle`, `UC…` id or a name; channels are saved locally, each has a page with avatar, handle, subscribers and its uploads with next-page loading, plus a Subscribe toggle.
+- Native playback through Media3: quality picker (H.264/AAC merged streams up to the heights the video offers, Auto ≤ 720p), speeds 0.5x–2x, Music mode (audio-only), portrait page with landscape full-screen, tap/seek gestures, progress bar, PiP and screen-on.
+- Stream resolution: InnerTube (ANDROID_VR) gives plain googlevideo URLs. When YouTube bot-gates a video ("Sign in to confirm you're not a bot"), an invisible System WebView loads the mobile watch page and hands its signed stream URL to the native player — the WebView never renders the video and has no JS bridge.
+
 ### Downloads and offline
 
 - Download episodes for offline viewing; pick one or more languages at once (e.g. SUB and DUB, or Hindi), a quality from every server that has it, and a subtitle track to save alongside.
@@ -206,7 +213,7 @@ cp secrets/providers.example.properties secrets/providers.properties
 
 The template lists every runtime slot the app requests. Without the file the build still succeeds and produces an empty vault — the app starts, shows an empty catalogue, and provider calls fail cleanly with "not provisioned". Release signing comes from `secrets/signing.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) pointing at a keystore; without it the release build is left unsigned instead of failing. `secrets/providers.properties`, `secrets/vault.key`, `secrets/signing.properties` and the keystore are git-ignored.
 
-**Tests.** There are 377 `@Test` methods across 43 test files under `app/src/test`, mostly pure JVM tests for SQL/filter building, facets, parsing, stream routing, resolvers, download/HLS joining, subtitle parsing/matching/styling, sync policy, the update feed, the provider vault and the transport router. A handful are live-network checks and stay out of the normal run (ignored or gated behind `ANIMO_LIVE=1`, and skipped when `secrets/providers.properties` is absent).
+**Tests.** There are ~625 `@Test` methods across 84 test files under `app/src/test`, mostly pure JVM tests for SQL/filter building, facets, parsing, stream routing, resolvers, download/HLS joining, subtitle parsing/matching/styling, sync policy, the update feed, the provider vault, the transport router and the YouTube InnerTube parsers. A handful are live-network checks and stay out of the normal run (ignored or gated behind `ANIMO_LIVE=1`, and skipped when `secrets/providers.properties` is absent).
 
 ## Project layout
 
