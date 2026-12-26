@@ -54,9 +54,11 @@ data class MovieBoxDetail(
     val releaseDate: String?,
     val dubs: List<MovieBoxDub>,
     val seasons: List<MovieBoxSeason>,
+    /** Real runtime of the subject in seconds (e.g. 8340 for a 139-minute film), when published. */
+    val duration: Long? = null,
 )
 
-/** One playable MP4 rendition from `GET /subject/play` `data.streams[]`. */
+/** One playable rendition from `GET /subject/play` `data.streams[]`. */
 data class MovieBoxStream(
     val id: String,
     val format: String,
@@ -66,6 +68,9 @@ data class MovieBoxStream(
     val duration: Long?,
     val codec: String?,
     val vipLocked: Boolean,
+    /** CloudFront/signed-URL cookie; may carry a base64 `urlprefix=` for the real manifest. */
+    val signCookie: String = "",
+    val signHeaderKey: String = "",
 )
 
 /** One subtitle entry from `GET /subject/caption`. */
@@ -80,6 +85,9 @@ data class MovieBoxCaption(
 data class MovieBoxPlay(
     val streams: List<MovieBoxStream>,
     val hasResource: Boolean?,
+    val freeNum: Int? = null,
+    val limited: Boolean? = null,
+    val limitedCode: String = "",
 )
 
 /**
@@ -185,6 +193,7 @@ object MovieBoxProtocol {
             releaseDate = subject.str("releaseDate"),
             dubs = dubs,
             seasons = seasons,
+            duration = subject.long("duration")?.takeIf { it > 0 },
         )
     }
 
@@ -196,20 +205,30 @@ object MovieBoxProtocol {
         val data = parse(body)?.obj("data")
             ?: return MovieBoxPlay(streams = emptyList(), hasResource = null)
         val streams = buildList {
-            addAll(parseStreams(data, "streams"))
-            addAll(parseStreams(data, "hls"))
-            addAll(parseStreams(data, "dash"))
+            addAll(parseStreams(data, "streams", defaultFormat = "MP4"))
+            addAll(parseStreams(data, "hls", defaultFormat = "HLS"))
+            addAll(parseStreams(data, "dash", defaultFormat = "DASH"))
         }.distinctBy { it.id.ifEmpty { it.url } }
-        return MovieBoxPlay(streams = streams, hasResource = data.bool("hasResource"))
+        return MovieBoxPlay(
+            streams = streams,
+            hasResource = data.bool("hasResource"),
+            freeNum = data.int("freeNum"),
+            limited = data.bool("limited"),
+            limitedCode = data.str("limitedCode")?.trim().orEmpty(),
+        )
     }
 
-    private fun parseStreams(data: JsonObject, key: String): List<MovieBoxStream> =
+    private fun parseStreams(
+        data: JsonObject,
+        key: String,
+        defaultFormat: String = "MP4",
+    ): List<MovieBoxStream> =
         data.items(key).mapNotNull { stream ->
             val url = stream.str("url")?.trim().orEmpty()
             if (url.isEmpty()) return@mapNotNull null
             MovieBoxStream(
                 id = stream.str("id")?.trim().orEmpty(),
-                format = stream.str("format")?.trim().orEmpty().ifEmpty { "MP4" },
+                format = stream.str("format")?.trim().orEmpty().ifEmpty { defaultFormat },
                 url = url,
                 resolution = parseResolution(stream.str("resolutions")
                     ?: stream.str("resolution")
@@ -218,8 +237,97 @@ object MovieBoxProtocol {
                 duration = stream.long("duration"),
                 codec = stream.str("codecName") ?: stream.str("codec"),
                 vipLocked = stream.bool("vipLocked") ?: false,
+                signCookie = stream.str("signCookie")?.trim().orEmpty(),
+                signHeaderKey = stream.str("signHeaderKey")?.trim().orEmpty(),
             )
         }
+
+    /** Host and path prefix of the 23-second promotional placeholder the H5 play endpoint serves. */
+    private const val PROMO_HOST = "macdn.aoneroom.com"
+    private const val PROMO_MAX_DURATION_SECONDS = 60L
+    private const val PROMO_MAX_SIZE_BYTES = 5L * 1024 * 1024
+
+    /**
+     * True when [stream] looks like MovieBox's own promotional placeholder instead of the title:
+     * stream id `"1"`, a `macdn.aoneroom.com/other/…` URL, an unresolutioned clip of ≤60 s while the
+     * subject runs longer, or a sub-5 MB file. Verified live on 2026-12-26: `/subject/play`
+     * answered every title with a single 23 s / 824,720 B `id:"1"` stream on that host.
+     */
+    fun isPromoStream(stream: MovieBoxStream, subjectDuration: Long? = null): Boolean {
+        if (stream.id.trim() == "1") return true
+        if (isPromoUrl(stream.url)) return true
+        val duration = stream.duration
+        if (stream.resolution <= 0 && duration != null && duration in 1..PROMO_MAX_DURATION_SECONDS &&
+            (subjectDuration == null || subjectDuration > duration)
+        ) {
+            return true
+        }
+        val size = stream.size
+        if (size != null && size in 1 until PROMO_MAX_SIZE_BYTES) return true
+        return false
+    }
+
+    private fun isPromoUrl(raw: String): Boolean {
+        val url = raw.trim()
+        if (url.isEmpty()) return false
+        val parsed = runCatching {
+            val uri = java.net.URI(url)
+            val host = uri.host?.lowercase().orEmpty()
+            val path = uri.path.orEmpty().lowercase()
+            host == PROMO_HOST && path.contains("/other/")
+        }.getOrNull()
+        return parsed ?: url.lowercase().contains("$PROMO_HOST/other/")
+    }
+
+    /**
+     * Returns [stream] with the real media URL, or null when it is a promotional placeholder and no
+     * real path is recoverable. When `signCookie` carries a base64 `urlprefix=` (CloudFront/signed
+     * delivery), the constructed `index.mpd` / `index.m3u8` manifest replaces a dummy or absent URL.
+     */
+    fun resolveStream(stream: MovieBoxStream, subjectDuration: Long? = null): MovieBoxStream? {
+        val prefix = decodeUrlPrefix(stream.signCookie)
+        if (prefix != null && (stream.url.isBlank() || isPromoStream(stream, subjectDuration))) {
+            return stream.copy(url = manifestUrl(prefix, stream.format))
+        }
+        if (stream.url.isBlank() || isPromoStream(stream, subjectDuration)) return null
+        return stream
+    }
+
+    /**
+     * Extracts the base64 `urlprefix=` hidden in a `signCookie` string and decodes it to the real
+     * CDN base path. Defensive: accepts percent-encoded, padded/unpadded, standard or URL-safe
+     * base64, and returns null unless the decoded value is an http(s) URL.
+     */
+    fun decodeUrlPrefix(signCookie: String?): String? {
+        val raw = signCookie?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val marker = "urlprefix="
+        val start = raw.indexOf(marker, ignoreCase = true)
+        if (start < 0) return null
+        val rest = raw.substring(start + marker.length)
+        val stop = rest.indexOfFirst { it == ';' || it == '&' || it == ' ' || it == '"' || it == '\'' || it == ',' || it == '\n' || it == '\r' }
+        var value = if (stop >= 0) rest.substring(0, stop) else rest
+        value = value.trim().trim('"', '\'')
+        if (value.isEmpty()) return null
+        if (value.contains('%')) {
+            value = runCatching { java.net.URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+        }
+        if (value.startsWith("http://") || value.startsWith("https://")) return value.trimEnd('/')
+        val base64 = value.replace(' ', '+')
+        val padded = base64 + "=".repeat((4 - base64.length % 4) % 4)
+        val bytes = runCatching { java.util.Base64.getDecoder().decode(padded) }.getOrNull()
+            ?: runCatching { java.util.Base64.getUrlDecoder().decode(padded) }.getOrNull()
+            ?: return null
+        val text = runCatching { String(bytes, Charsets.UTF_8) }.getOrNull()?.trim()?.trimEnd('/') ?: return null
+        return text.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+    }
+
+    private fun manifestUrl(prefix: String, format: String): String {
+        val base = prefix.trimEnd('/') + "/"
+        val upper = format.uppercase()
+        val manifest = if (upper.contains("HLS") || upper.contains("M3U8")) "index.m3u8" else "index.mpd"
+        return base + manifest
+    }
 
     private fun parseResolution(raw: String?): Int {
         val text = raw?.trim()?.lowercase().orEmpty()
