@@ -193,6 +193,62 @@ object Media3Factory {
      * googlevideo URLs are self-authenticating (`expire` + `sig` in the query), so no Referer is
      * attached — sending one to a CDN that does not ask for it only adds a fingerprint.
      */
+    /**
+     * YouTube source for one playback: video-only + audio-only progressive formats are merged
+     * into one timeline, a muxed progressive URL stands alone, and live streams use their HLS
+     * manifest. Exposed separately so the player screen can replace only the source on a quality
+     * change and keep playing from the same position (one player, no rebuild/reset).
+     */
+    fun youtubeSource(
+        context: Context,
+        videoUrl: String?,
+        audioUrl: String? = null,
+        hlsUrl: String? = null,
+        client: OkHttpClient = playbackClient,
+        userAgent: String = DEFAULT_USER_AGENT,
+    ): MediaSource {
+        val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(
+            context,
+            OkHttpDataSource.Factory(client).setUserAgent(userAgent),
+        )
+        val policy = errorPolicy()
+        val progressive = ProgressiveMediaSource.Factory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(policy)
+        val videoSource: MediaSource? = videoUrl?.takeIf { it.isNotBlank() }
+            ?.let { progressive.createMediaSource(mediaItem(it)) }
+        val audioSource: MediaSource? = audioUrl?.takeIf { it.isNotBlank() }
+            ?.let { progressive.createMediaSource(mediaItem(it)) }
+        return when {
+            videoSource != null && audioSource != null -> MergingMediaSource(videoSource, audioSource)
+            videoSource != null -> videoSource
+            audioSource != null -> audioSource
+            !hlsUrl.isNullOrBlank() -> hlsSource(dataSourceFactory, mediaItem(hlsUrl), policy)
+            else -> throw IllegalArgumentException("no YouTube stream to play")
+        }
+    }
+
+    /**
+     * Switches an existing YouTube player to a new quality/stream in place, starting at
+     * [startPositionMs]. Used by the quality picker so playback never jumps back to 0: the same
+     * ExoPlayer/PlayerView stay attached and only the media source is replaced.
+     */
+    fun switchYoutubeSource(
+        player: ExoPlayer,
+        context: Context,
+        videoUrl: String?,
+        audioUrl: String? = null,
+        hlsUrl: String? = null,
+        startPositionMs: Long = 0L,
+        client: OkHttpClient = playbackClient,
+        userAgent: String = DEFAULT_USER_AGENT,
+    ) {
+        player.setMediaSource(
+            youtubeSource(context, videoUrl, audioUrl, hlsUrl, client, userAgent),
+            startPositionMs.coerceAtLeast(0L),
+        )
+        player.prepare()
+    }
+
     fun buildYoutubePlayer(
         context: Context,
         videoUrl: String?,
@@ -206,24 +262,13 @@ object Media3Factory {
             OkHttpDataSource.Factory(client).setUserAgent(userAgent),
         )
         val policy = errorPolicy()
-        val progressive = ProgressiveMediaSource.Factory(dataSourceFactory)
-            .setLoadErrorHandlingPolicy(policy)
-        val videoSource: MediaSource? = videoUrl?.takeIf { it.isNotBlank() }
-            ?.let { progressive.createMediaSource(mediaItem(it)) }
-        val audioSource: MediaSource? = audioUrl?.takeIf { it.isNotBlank() }
-            ?.let { progressive.createMediaSource(mediaItem(it)) }
-        val source: MediaSource = when {
-            videoSource != null && audioSource != null -> MergingMediaSource(videoSource, audioSource)
-            videoSource != null -> videoSource
-            audioSource != null -> audioSource
-            !hlsUrl.isNullOrBlank() -> hlsSource(dataSourceFactory, mediaItem(hlsUrl), policy)
-            else -> throw IllegalArgumentException("no YouTube stream to play")
-        }
         val player = newPlayer(
             context,
             DefaultMediaSourceFactory(dataSourceFactory).setLoadErrorHandlingPolicy(policy),
         )
-        player.setMediaSource(source)
+        player.setMediaSource(
+            youtubeSource(context, videoUrl, audioUrl, hlsUrl, client, userAgent),
+        )
         return player
     }
 }

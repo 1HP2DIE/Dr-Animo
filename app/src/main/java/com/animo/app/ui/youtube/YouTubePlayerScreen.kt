@@ -277,7 +277,7 @@ private fun YouTubeStage(
         playback.audioUrl,
         playback.hlsUrl,
         state.reloadToken,
-    ) { "${playback.videoUrl}|${playback.audioUrl}|${playback.hlsUrl}" }
+    ) { "${playback.videoUrl}|${playback.audioUrl}|${playback.hlsUrl}|${state.reloadToken}" }
 
     var speed by rememberSaveable { mutableStateOf(1f) }
     var controlsVisible by remember(sourceKey) { mutableStateOf(true) }
@@ -285,7 +285,9 @@ private fun YouTubeStage(
     var playbackError by remember(sourceKey) { mutableStateOf<String?>(null) }
     val hudState = rememberPlayerHudState()
 
-    val player = remember(sourceKey) {
+    // One player for the whole video: a quality/audio-mode change swaps only the media source
+    // so the player view, gesture state and position survive (no reset to 0).
+    val player = remember(state.videoId) {
         Media3Factory.buildYoutubePlayer(
             context = context.applicationContext,
             videoUrl = playback.videoUrl,
@@ -293,8 +295,9 @@ private fun YouTubeStage(
             hlsUrl = playback.hlsUrl,
         )
     }
-    val surfaceState = remember(sourceKey) { PlayerSurfaceState(initialSpeed = speed) }
+    val surfaceState = remember(state.videoId) { PlayerSurfaceState(initialSpeed = speed) }
     var initialSeekApplied by remember(state.videoId) { mutableStateOf(false) }
+    var appliedSourceKey by remember(state.videoId) { mutableStateOf(sourceKey) }
     val latestSpeed = rememberUpdatedState(speed)
     val latestOnProgress = rememberUpdatedState(onProgress)
 
@@ -337,6 +340,30 @@ private fun YouTubeStage(
             player.removeListener(listener)
             player.release()
         }
+    }
+
+    // Quality / Music-mode changes: swap the source in place at the current timestamp, keeping
+    // play/pause and speed. The PlayerView keeps the last frame until the new source is ready.
+    LaunchedEffect(player, sourceKey) {
+        if (sourceKey == appliedSourceKey) return@LaunchedEffect
+        val resumePosition = player.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = player.playWhenReady
+        val keepSpeed = latestSpeed.value
+        val duration = player.duration
+        if (duration > 0L) {
+            latestOnProgress.value(resumePosition, duration, true)
+        }
+        Media3Factory.switchYoutubeSource(
+            player = player,
+            context = context.applicationContext,
+            videoUrl = playback.videoUrl,
+            audioUrl = playback.audioUrl,
+            hlsUrl = playback.hlsUrl,
+            startPositionMs = resumePosition,
+        )
+        player.setPlaybackSpeed(keepSpeed)
+        player.playWhenReady = wasPlaying
+        appliedSourceKey = sourceKey
     }
 
     // host -> overlay: 4 Hz position/duration/buffered/playing/buffering.
