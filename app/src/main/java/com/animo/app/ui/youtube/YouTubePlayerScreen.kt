@@ -3,7 +3,10 @@
 package com.animo.app.ui.youtube
 
 import android.content.res.Configuration
+import android.os.SystemClock
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,9 +35,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -55,14 +60,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -94,12 +102,15 @@ import coil3.compose.AsyncImage
 import com.animo.app.R
 import com.animo.app.di.ServiceLocator
 import com.animo.app.player.Media3Factory
+import com.animo.app.player.YoutubeBackgroundService
 import com.animo.app.ui.common.BadgeTone
 import com.animo.app.ui.common.ErrorState
 import com.animo.app.ui.common.LoadingState
 import com.animo.app.ui.common.SectionHeader
+import com.animo.app.ui.common.findActivity
 import com.animo.app.ui.common.formatClock
 import com.animo.app.ui.player.ImmersiveVideoEffect
+import com.animo.app.ui.player.SleepTimerState
 import com.animo.app.ui.player.PlayerChrome
 import com.animo.app.ui.player.PlayerGestureHud
 import com.animo.app.ui.player.PlayerSeekBar
@@ -115,6 +126,7 @@ import com.animo.app.youtube.YoutubePlayback
 import com.animo.app.youtube.YoutubePreferences
 import com.animo.app.youtube.YoutubeVideo
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val CONTROLS_AUTO_HIDE_MS = 3_000L
 
@@ -123,6 +135,9 @@ private val PlaybackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 /** Every overlay chip (Music mode, quality, speed) uses the same box so the row reads evenly. */
 private val OverlayChipWidth = 60.dp
 private val OverlayChipHeight = 38.dp
+
+/** Sleep presets offered in the YouTube settings dialog; 0 = stop when this video ends. */
+private val YoutubeSleepMinutes = listOf(1, 5, 15, 30, 45, 60, 0)
 
 /**
  * Native YouTube player: resolves formats through ANDROID_VR InnerTube and plays them in Media3.
@@ -167,6 +182,8 @@ fun YouTubePlayerScreen(
         factory = factory,
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val backgroundPlay by prefs.backgroundPlay.collectAsStateWithLifecycle(initialValue = true)
+    val scope = rememberCoroutineScope()
 
     // Returning from the verify page: the browser store now holds the user's cookies, so resolve
     // again with a fresh visitor id instead of reusing the session that was refused.
@@ -196,6 +213,10 @@ fun YouTubePlayerScreen(
         onProgress = viewModel::recordProgress,
         onPlayRelated = onPlayRelated,
         onRetryRelated = viewModel::loadRelated,
+        backgroundPlay = backgroundPlay,
+        onToggleBackgroundPlay = {
+            scope.launch { prefs.setBackgroundPlay(!backgroundPlay) }
+        },
         modifier = modifier,
     )
 }
@@ -211,6 +232,8 @@ internal fun YouTubePlayerContent(
     onProgress: (Long, Long, Boolean) -> Unit = { _, _, _ -> },
     onPlayRelated: (YoutubeVideo) -> Unit = {},
     onRetryRelated: () -> Unit = {},
+    backgroundPlay: Boolean = true,
+    onToggleBackgroundPlay: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val playback = state.playback
@@ -232,6 +255,8 @@ internal fun YouTubePlayerContent(
                 onProgress = onProgress,
                 onPlayRelated = onPlayRelated,
                 onRetryRelated = onRetryRelated,
+                backgroundPlay = backgroundPlay,
+                onToggleBackgroundPlay = onToggleBackgroundPlay,
                 modifier = Modifier.fillMaxSize(),
             )
             state.error != null -> Column(
@@ -282,6 +307,8 @@ private fun YouTubeStage(
     onProgress: (Long, Long, Boolean) -> Unit,
     onPlayRelated: (YoutubeVideo) -> Unit,
     onRetryRelated: () -> Unit,
+    backgroundPlay: Boolean,
+    onToggleBackgroundPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -303,6 +330,9 @@ private fun YouTubeStage(
     var scrubPositionMs by remember { mutableStateOf<Long?>(null) }
     var playbackError by remember(sourceKey) { mutableStateOf<String?>(null) }
     val hudState = rememberPlayerHudState()
+    val sleep = rememberSaveable(saver = SleepTimerState.Saver) { SleepTimerState() }
+    var sleepFired by rememberSaveable { mutableIntStateOf(0) }
+    val latestBackgroundPlay = rememberUpdatedState(backgroundPlay)
 
     // One player for the whole video: a quality/audio-mode change swaps only the media source
     // so the player view, gesture state and position survive (no reset to 0).
@@ -324,6 +354,17 @@ private fun YouTubeStage(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) playbackError = null
+                if (playbackState == Player.STATE_ENDED) {
+                    YoutubeBackgroundService.stop(context)
+                    val duration = player.duration
+                    if (duration > 0L) {
+                        latestOnProgress.value(
+                            player.currentPosition.coerceAtLeast(0L),
+                            duration,
+                            true,
+                        )
+                    }
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -355,6 +396,7 @@ private fun YouTubeStage(
                     true,
                 )
             }
+            YoutubeBackgroundService.stop(context)
             surfaceState.unbind()
             player.removeListener(listener)
             player.release()
@@ -425,9 +467,16 @@ private fun YouTubeStage(
                             true,
                         )
                     }
-                    if (wasPlaying) player.pause()
+                    if (wasPlaying) {
+                        if (latestBackgroundPlay.value) {
+                            YoutubeBackgroundService.start(context, state.title)
+                        } else {
+                            player.pause()
+                        }
+                    }
                 }
                 Lifecycle.Event.ON_START -> {
+                    YoutubeBackgroundService.stop(context)
                     if (wasPlaying) {
                         wasPlaying = false
                         player.play()
@@ -438,6 +487,56 @@ private fun YouTubeStage(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Sleep timer: wall-clock countdown, or "end of video" polling. Re-picking the same preset
+    // restarts it because the effect keys on the selection token too.
+    LaunchedEffect(sleep.minutes, sleep.token) {
+        when (sleep.minutes) {
+            null -> Unit
+            0 -> {
+                while (true) {
+                    delay(500L)
+                    val duration = surfaceState.durationMs
+                    if (duration > 0L && surfaceState.positionMs >= duration - 1_000L) {
+                        sleep.disarm()
+                        sleepFired++
+                        break
+                    }
+                }
+            }
+            else -> {
+                var last = SystemClock.elapsedRealtime()
+                while (true) {
+                    delay(1_000L)
+                    val now = SystemClock.elapsedRealtime()
+                    val elapsed = now - last
+                    last = now
+                    if (sleep.tick(elapsed)) {
+                        sleepFired++
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(sleepFired) {
+        if (sleepFired == 0) return@LaunchedEffect
+        val duration = surfaceState.durationMs
+        if (duration > 0L) {
+            latestOnProgress.value(surfaceState.positionMs, duration, true)
+        }
+        surfaceState.stop()
+        YoutubeBackgroundService.stop(context)
+        context.findActivity()?.window?.clearFlags(
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+        )
+        Toast.makeText(
+            context.applicationContext,
+            context.getString(R.string.ui_youtube_sleep_ended),
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 
     val scrubbing = scrubPositionMs != null
@@ -720,6 +819,10 @@ private fun YouTubeStage(
             onSpeedChange = { speed = it },
             onSelectQuality = onSelectQuality,
             onToggleAudioOnly = onToggleAudioOnly,
+            backgroundPlay = backgroundPlay,
+            onToggleBackgroundPlay = onToggleBackgroundPlay,
+            sleepTimer = sleep,
+            onSelectSleep = sleep::select,
             onEnterPip = {
                 settingsOpen = false
                 enterPip()
@@ -749,6 +852,7 @@ private fun YouTubeStage(
             PlayerInfoPanel(
                 state = state,
                 surfaceState = surfaceState,
+                sleepMinutes = sleep.minutes,
                 onToggleAudioOnly = onToggleAudioOnly,
                 onPlayRelated = onPlayRelated,
                 onRetryRelated = onRetryRelated,
@@ -763,6 +867,7 @@ private fun YouTubeStage(
 private fun PlayerInfoPanel(
     state: YoutubePlayerUiState,
     surfaceState: PlayerSurfaceState,
+    sleepMinutes: Int?,
     onToggleAudioOnly: () -> Unit,
     onPlayRelated: (YoutubeVideo) -> Unit,
     onRetryRelated: () -> Unit,
@@ -790,6 +895,15 @@ private fun PlayerInfoPanel(
             add(
                 stringResource(R.string.ui_youtube_up_next_count, state.related.size) to
                     BadgeTone.Accent,
+            )
+        }
+        if (sleepMinutes != null) {
+            add(
+                if (sleepMinutes == 0) {
+                    stringResource(R.string.ui_youtube_sleep_chip_end)
+                } else {
+                    stringResource(R.string.ui_youtube_sleep_chip_min, sleepMinutes)
+                } to BadgeTone.Amber,
             )
         }
     }
@@ -1239,7 +1353,7 @@ private fun YoutubeMetaBadge(
     )
 }
 
-/** Playback settings dialog: the same controls as the anime/movie player's gear sheet. */
+/** Playback settings dialog: grouped choices + full-width toggles matching the app's settings style. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun YouTubeSettingsDialog(
@@ -1248,30 +1362,45 @@ private fun YouTubeSettingsDialog(
     onSpeedChange: (Float) -> Unit,
     onSelectQuality: (Int?) -> Unit,
     onToggleAudioOnly: () -> Unit,
+    backgroundPlay: Boolean,
+    onToggleBackgroundPlay: () -> Unit,
+    sleepTimer: SleepTimerState,
+    onSelectSleep: (Int?) -> Unit,
     onEnterPip: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(22.dp),
             color = colors.surfaceContainer,
-            tonalElevation = 3.dp,
+            tonalElevation = 4.dp,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.ui_youtube_player_settings),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.ui_youtube_player_settings),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface,
+                        )
+                        if (state.title.isNotBlank()) {
+                            Text(
+                                text = state.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                    }
                     IconButton(onClick = onDismiss) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -1280,84 +1409,289 @@ private fun YouTubeSettingsDialog(
                         )
                     }
                 }
-                Text(
-                    text = stringResource(R.string.ui_youtube_player_quality),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.onSurfaceVariant,
-                )
+
+                SettingsSectionLabel(stringResource(R.string.ui_youtube_player_quality))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val default = state.info?.defaultQuality()
-                    FilterChip(
+                    SettingsChoiceChip(
+                        label = if (default != null) {
+                            stringResource(R.string.ui_youtube_player_auto_quality, default.label)
+                        } else {
+                            stringResource(R.string.ui_youtube_player_quality)
+                        },
                         selected = state.selectedHeight == null,
                         onClick = { onSelectQuality(null) },
-                        label = {
-                            Text(
-                                if (default != null) {
-                                    stringResource(R.string.ui_youtube_player_auto_quality, default.label)
-                                } else {
-                                    stringResource(R.string.ui_youtube_player_quality)
-                                },
-                            )
-                        },
                     )
                     state.qualities.forEach { quality ->
-                        FilterChip(
+                        SettingsChoiceChip(
+                            label = quality.label,
                             selected = state.selectedHeight == quality.height,
                             onClick = { onSelectQuality(quality.height) },
-                            label = { Text(quality.label) },
                         )
                     }
                 }
-                Text(
-                    text = stringResource(R.string.ui_youtube_player_speed),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.onSurfaceVariant,
-                )
+
+                SettingsSectionLabel(stringResource(R.string.ui_youtube_player_speed))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     PlaybackSpeeds.forEach { option ->
-                        FilterChip(
+                        SettingsChoiceChip(
+                            label = formatSpeed(option),
                             selected = speed == option,
                             onClick = { onSpeedChange(option) },
-                            label = { Text(formatSpeed(option)) },
                         )
                     }
                 }
+
+                SettingsSectionLabel("Playback")
+                SettingsToggleRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = stringResource(R.string.ui_youtube_background_play),
+                    subtitle = stringResource(R.string.ui_youtube_background_play_hint),
+                    checked = backgroundPlay,
+                    onClick = onToggleBackgroundPlay,
+                )
+                SettingsToggleRow(
+                    icon = Icons.Rounded.MusicNote,
+                    title = stringResource(R.string.ui_youtube_player_music_mode),
+                    subtitle = stringResource(R.string.ui_youtube_music_mode_hint),
+                    checked = state.audioOnly,
+                    onClick = onToggleAudioOnly,
+                )
+                SettingsActionRow(
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    title = stringResource(R.string.ui_youtube_player_pip),
+                    subtitle = stringResource(R.string.ui_youtube_pip_hint),
+                    onClick = onEnterPip,
+                )
+
+                SettingsSectionLabel(
+                    text = stringResource(R.string.ui_youtube_sleep_timer),
+                    icon = Icons.Rounded.Bedtime,
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
-                        selected = state.audioOnly,
-                        onClick = onToggleAudioOnly,
-                        label = { Text(stringResource(R.string.ui_youtube_player_music_mode)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
+                    SettingsChoiceChip(
+                        label = stringResource(R.string.ui_youtube_sleep_off),
+                        selected = sleepTimer.minutes == null,
+                        onClick = { onSelectSleep(null) },
                     )
-                    AssistChip(
-                        onClick = onEnterPip,
-                        label = { Text(stringResource(R.string.ui_youtube_player_pip)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.PictureInPictureAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
+                    YoutubeSleepMinutes.forEach { minutes ->
+                        val label = if (minutes == 0) {
+                            stringResource(R.string.ui_youtube_sleep_end)
+                        } else {
+                            stringResource(R.string.ui_youtube_sleep_minutes, minutes)
+                        }
+                        SettingsChoiceChip(
+                            label = label,
+                            selected = sleepTimer.minutes == minutes,
+                            onClick = { onSelectSleep(minutes) },
+                        )
+                    }
+                }
+                sleepTimer.minutes?.let { mode ->
+                    val hint = if (mode == 0) {
+                        stringResource(R.string.ui_youtube_sleep_left_end)
+                    } else {
+                        stringResource(
+                            R.string.ui_youtube_sleep_left,
+                            sleepTimer.minutesLeft.coerceAtLeast(1),
+                        )
+                    }
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.primary,
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    Row(
+        modifier = modifier.padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SettingsChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .height(38.dp)
+            .clip(shape)
+            .background(if (selected) colors.primary.copy(alpha = 0.18f) else colors.surfaceContainerHigh)
+            .border(
+                1.dp,
+                if (selected) colors.primary.copy(alpha = 0.65f) else colors.outline.copy(alpha = 0.45f),
+                shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) colors.primary else colors.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (checked) colors.primary.copy(alpha = 0.08f) else colors.surfaceContainerHigh)
+            .border(
+                1.dp,
+                if (checked) colors.primary.copy(alpha = 0.35f) else colors.outline.copy(alpha = 0.35f),
+                shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (checked) colors.primary.copy(alpha = 0.16f) else colors.onSurface.copy(alpha = 0.06f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (checked) colors.primary else colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceContainerHigh)
+            .border(1.dp, colors.outline.copy(alpha = 0.35f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.onSurface.copy(alpha = 0.06f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

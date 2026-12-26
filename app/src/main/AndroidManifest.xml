@@ -63,6 +63,12 @@
             </intent-filter>
         </service>
 
+        <!-- Keeps the YouTube player's audio alive while the app is backgrounded. -->
+        <service
+            android:name=".player.YoutubeBackgroundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <!-- Downloads: WorkManager's foreground service needs its type from API 34. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

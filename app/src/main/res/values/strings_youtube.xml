@@ -44,6 +44,21 @@
     <string name="ui_youtube_player_settings">Playback settings</string>
     <string name="ui_youtube_watching_meta">%1$s watched · %2$s</string>
     <string name="ui_youtube_live">LIVE</string>
+    <string name="ui_youtube_background_play">Background play</string>
+    <string name="ui_youtube_background_play_hint">Keep audio playing when you leave the app</string>
+    <string name="ui_youtube_background_playing">Playing in background</string>
+    <string name="ui_youtube_background_channel">YouTube playback</string>
+    <string name="ui_youtube_music_mode_hint">Audio only</string>
+    <string name="ui_youtube_pip_hint">Watch in a floating window</string>
+    <string name="ui_youtube_sleep_timer">Sleep timer</string>
+    <string name="ui_youtube_sleep_off">Off</string>
+    <string name="ui_youtube_sleep_end">End of video</string>
+    <string name="ui_youtube_sleep_minutes">%1$d min</string>
+    <string name="ui_youtube_sleep_left">%1$d min left</string>
+    <string name="ui_youtube_sleep_left_end">Stops after this video</string>
+    <string name="ui_youtube_sleep_ended">Sleep timer ended</string>
+    <string name="ui_youtube_sleep_chip_min">Sleep · %1$d min</string>
+    <string name="ui_youtube_sleep_chip_end">Sleep · end</string>
 
     <string name="ui_youtube_player_title">YouTube</string>
     <string name="ui_youtube_player_music_mode">Music mode</string>

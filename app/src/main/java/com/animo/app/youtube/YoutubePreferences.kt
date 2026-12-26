@@ -1,6 +1,7 @@
 package com.animo.app.youtube
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.animo.app.ui.theme.animoUiPreferences
@@ -131,6 +132,15 @@ class YoutubePreferences(context: Context) {
         store.edit { it.remove(HistoryKey) }
     }
 
+    /** Keep YouTube audio playing when the app is backgrounded / the screen turns off. */
+    val backgroundPlay: Flow<Boolean> = store.data
+        .map { prefs -> prefs[BackgroundPlayKey] ?: true }
+        .distinctUntilChanged()
+
+    suspend fun setBackgroundPlay(enabled: Boolean) {
+        store.edit { it[BackgroundPlayKey] = enabled }
+    }
+
     private fun decodeHistory(raw: String?): List<YoutubeWatchProgress> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { json.decodeFromString<List<YoutubeWatchProgress>>(raw) }
@@ -141,6 +151,7 @@ class YoutubePreferences(context: Context) {
         val ChannelsKey = stringPreferencesKey("youtube_channels")
         val VisitorKey = stringPreferencesKey("youtube_visitor_data")
         val HistoryKey = stringPreferencesKey("youtube_watch_history")
+        val BackgroundPlayKey = booleanPreferencesKey("youtube_background_play")
         const val HistoryLimit = 100
     }
 }
