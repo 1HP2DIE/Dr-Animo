@@ -114,6 +114,18 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
 }
 
 /**
+ * v7 adds the external ids a keyless metadata catalogue already knows: `tmdbId` (the numeric TMDB
+ * id the stream providers key on) and `imdbId` (`tt…`). Both are nullable and additive, so every
+ * existing row stays valid and simply reports "not known".
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `anime` ADD COLUMN `tmdbId` INTEGER")
+        db.execSQL("ALTER TABLE `anime` ADD COLUMN `imdbId` TEXT")
+    }
+}
+
+/**
  * Reads `id, title` first and writes afterwards: executing the `UPDATE` while the cursor is still
  * open on `anime` would reset it. Each write also fires Room's external-content FTS trigger, which
  * re-inserts the indexed columns for that rowid — harmless, and bounded by the catalogue size

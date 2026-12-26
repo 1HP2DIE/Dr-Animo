@@ -275,6 +275,8 @@ private fun HomeContent(
     val recentCount = stringResource(R.string.ui_home_recent_count, model.recent.size)
     val topRatedLabel = stringResource(R.string.ui_home_top_rated)
     val topRatedSubtitle = stringResource(R.string.ui_home_top_rated_subtitle)
+    val moviesLabel = stringResource(R.string.ui_home_movies)
+    val moviesSubtitle = stringResource(R.string.ui_home_movies_subtitle)
     val emptyTitle = stringResource(R.string.ui_home_empty_title)
     val emptyBody = stringResource(R.string.ui_home_empty_body)
     val emptyAction = stringResource(R.string.ui_home_empty_action)
@@ -397,6 +399,29 @@ private fun HomeContent(
                     items = model.hindi,
                     contentType = "poster",
                     itemKey = { "hindi-${it.id}" },
+                ) { anime ->
+                    AnimeCard(
+                        anime = anime,
+                        onClick = rememberAnimeClick(anime.id, onOpenAnime),
+                        modifier = Modifier.width(PosterRailWidth),
+                        titleLines = 3,
+                    )
+                }
+            }
+
+            if (model.movies.isNotEmpty()) {
+                shelfHeader(
+                    key = "movies-header",
+                    title = moviesLabel,
+                    subtitle = moviesSubtitle,
+                    actionLabel = seeAll,
+                    onAction = { onOpenCategory(BrowseCategory.MOVIES) },
+                )
+                shelfRail(
+                    key = "movies-rail",
+                    items = model.movies,
+                    contentType = "poster",
+                    itemKey = { "movie-${it.id}" },
                 ) { anime ->
                     AnimeCard(
                         anime = anime,

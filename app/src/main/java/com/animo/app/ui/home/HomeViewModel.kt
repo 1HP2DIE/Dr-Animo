@@ -37,6 +37,8 @@ data class HomeUiModel(
     val recent: List<Anime> = emptyList(),
     val hindi: List<Anime> = emptyList(),
     val topRated: List<Anime> = emptyList(),
+    /** Cinemeta movie/TV rows, best-rated first. */
+    val movies: List<Anime> = emptyList(),
     /** Series rows plus their resume point, so the rail can draw progress without a lookup per card. */
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
     val sync: SyncProgress = SyncProgress(done = 0, total = 0, state = SyncState.IDLE),
@@ -47,7 +49,8 @@ data class HomeUiModel(
         get() = sync.state == SyncState.RUNNING || sync.state == SyncState.THROTTLED
 
     val isEmpty: Boolean
-        get() = recent.isEmpty() && hindi.isEmpty() && topRated.isEmpty() && continueWatching.isEmpty()
+        get() = recent.isEmpty() && hindi.isEmpty() && topRated.isEmpty() &&
+            movies.isEmpty() && continueWatching.isEmpty()
 }
 
 fun homeViewModelFactory(
@@ -63,6 +66,7 @@ private data class Shelves(
     val recent: List<Anime>,
     val hindi: List<Anime>,
     val topRated: List<Anime>,
+    val movies: List<Anime>,
     val continueWatching: List<ContinueWatchingItem>,
 )
 
@@ -93,9 +97,10 @@ class HomeViewModel(
         repository.observeRecentOriginal(24),
         repository.observeRecentHindi(20),
         repository.observeTopRated(20),
+        repository.observeRecentCinemeta(20),
         repository.observeContinueWatchingItems(20),
-    ) { recent, hindi, topRated, continueWatching ->
-        Shelves(recent, hindi, topRated, continueWatching)
+    ) { recent, hindi, topRated, movies, continueWatching ->
+        Shelves(recent, hindi, topRated, movies, continueWatching)
     }
 
     private val stream: Flow<UiState<HomeUiModel>> = combine(
@@ -107,6 +112,7 @@ class HomeViewModel(
             recent = current.recent,
             hindi = current.hindi,
             topRated = current.topRated,
+            movies = current.movies,
             continueWatching = current.continueWatching,
             sync = sync,
             isRefreshing = isRefreshing,

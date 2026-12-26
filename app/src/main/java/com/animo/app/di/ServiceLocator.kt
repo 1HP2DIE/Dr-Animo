@@ -196,6 +196,7 @@ object ServiceLocator {
             episodeBackfill = episodeBackfill,
             hindiCatalog = { hindiCatalogRef.get() },
             movieLinkStream = { movieLinkRef.get()?.stream },
+            cinemetaStream = { cinemetaRef.get()?.stream },
             recordSynced = { epochMs ->
                 com.animo.app.ui.settings.SettingsPreferences(requireContext()).recordSync(epochMs)
             },
@@ -287,6 +288,7 @@ object ServiceLocator {
             ),
             hindi = { hindiStreamRef.get() },
             movieLink = { movieLinkRef.get()?.stream },
+            cinemeta = { cinemetaRef.get()?.stream },
         )
     }
 
@@ -351,6 +353,67 @@ object ServiceLocator {
         )
         movieLinkRef.set(MovieLinkBundle(syncer, stream))
         AppLog.i("second catalogue registered")
+    }
+
+    // ---------------------------------------------------------------- third catalogue (Cinemeta)
+
+    /** What the container keeps once the Cinemeta catalogue is registered. */
+    private class CinemetaBundle(
+        val syncer: com.animo.app.data.sync.CinemetaSyncer,
+        val stream: com.animo.app.data.repo.CinemetaStreamRepository,
+    )
+
+    private val cinemetaRef = java.util.concurrent.atomic.AtomicReference<CinemetaBundle?>(null)
+
+    /** Settings' sync button; `null` when the build has no Cinemeta catalogue provisioned. */
+    val cinemetaSyncer: com.animo.app.data.sync.CinemetaSyncer? get() = cinemetaRef.get()?.syncer
+
+    /** Read by the episode/stream routing for ids in the Cinemeta band. */
+    val cinemetaStream: com.animo.app.data.repo.CinemetaStreamRepository? get() = cinemetaRef.get()?.stream
+
+    /** Rows the Cinemeta catalogue has written. Cheap: one indexed count on the id band. */
+    suspend fun cinemetaCount(): Int =
+        animeDao.countInBand(CatalogIds.CINEMETA_MIN, CatalogIds.CINEMETA_MAX)
+
+    /**
+     * Registers the Cinemeta catalogue: catalogue walker, stream backend and the pieces the routing
+     * layers read lazily. Called from [AnimoApp] unconditionally — Cinemeta needs no vault slot.
+     */
+    fun registerCinemeta(
+        client: com.animo.app.data.remote.provider.cinemeta.CinemetaClient,
+        /** Multi-audio fallback servers for the catalogue; empty when none is provisioned. */
+        fallbacks: List<FallbackStreamSource> = emptyList(),
+    ) {
+        val syncer = com.animo.app.data.sync.CinemetaSyncer(
+            client = client,
+            store = com.animo.app.data.sync.RoomCinemetaStore(animeDao),
+            cursorStore = com.animo.app.data.sync.RoomCinemetaCursorStore(database.syncCursorDao()),
+            log = AppLog::d,
+        )
+        val stream = com.animo.app.data.repo.CinemetaStreamRepository(
+            fallbacks = fallbacks,
+            rowOf = { id ->
+                animeDao.findById(id)?.let { row ->
+                    com.animo.app.data.repo.CinemetaStreamRepository.CinemetaRow(
+                        title = row.title,
+                        year = row.year,
+                        isSeries = row.contentKind.equals(
+                            com.animo.app.domain.model.ContentKind.SERIES.name,
+                            ignoreCase = true,
+                        ),
+                        tmdbId = row.tmdbId,
+                        imdbId = row.imdbId,
+                        originUrl = row.originUrl,
+                    )
+                }
+            },
+            metaOf = { kind, imdbId ->
+                client.meta(kind, imdbId).getOrNull()
+            },
+            log = AppLog::d,
+        )
+        cinemetaRef.set(CinemetaBundle(syncer, stream))
+        AppLog.i("cinemeta catalogue registered")
     }
 
     /** Read by the UI to show Hindi counts and to trigger a Hindi sync; `null` until registered. */

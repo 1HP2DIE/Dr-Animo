@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
         SyncCursorEntity::class,
         ProviderPrefEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AnimoDatabase : RoomDatabase() {
@@ -72,7 +72,14 @@ abstract class AnimoDatabase : RoomDatabase() {
         fun build(context: Context): AnimoDatabase =
             Room.databaseBuilder(context.applicationContext, AnimoDatabase::class.java, DB_NAME)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                )
                 .build()
     }
 }

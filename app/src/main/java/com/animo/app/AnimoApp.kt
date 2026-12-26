@@ -6,6 +6,7 @@ import com.animo.app.data.hindi.HindiStreamRepositoryImpl
 import com.animo.app.data.hindi.RareAnimesProvider
 import com.animo.app.data.hindi.ToonoProvider
 import com.animo.app.data.remote.HttpClientFactory
+import com.animo.app.data.remote.provider.cinemeta.CinemetaClient
 import com.animo.app.data.remote.provider.movielink.MovieLinkProvider
 import com.animo.app.data.sync.SyncScheduler
 import com.animo.app.di.ServiceLocator
@@ -76,6 +77,13 @@ class AnimoApp : Application() {
                     "${ProviderKey.MOVIELINK_WATCH_REFERER.slot} not provisioned",
             )
         }
+
+        // Third catalogue: Cinemeta (keyless TMDB-keyed movie/TV metadata). Needs no vault slot, so
+        // it is always registered; its stream backends are the shared fallback servers above.
+        ServiceLocator.registerCinemeta(
+            client = CinemetaClient(client = ServiceLocator.httpClient, log = AppLog::d),
+            fallbacks = fallbacks,
+        )
 
         // Hindi sources: two providers, one catalogue, one resolver. Registered rather than built by
         // the container so every Hindi path degrades to a readable failure if it is missing.

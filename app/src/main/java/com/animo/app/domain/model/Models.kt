@@ -46,6 +46,10 @@ data class Anime(
      * languages and does not say which one a title is. A language filter never matches `null`.
      */
     val language: String? = null,
+    /** TMDB numeric id when the catalogue knows it (Cinemeta rows); `null` otherwise. */
+    val tmdbId: Int? = null,
+    /** IMDb id (`tt…`) when the catalogue knows it; `null` otherwise. */
+    val imdbId: String? = null,
 ) {
     val hasSub: Boolean get() = subCount != null || episodeCount > 0
     val hasDub: Boolean get() = (dubCount ?: 0) > 0

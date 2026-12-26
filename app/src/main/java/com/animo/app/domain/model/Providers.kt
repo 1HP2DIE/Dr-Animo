@@ -85,6 +85,9 @@ object Providers {
     /** The film/series catalogue (ids `-2_000_000_001 … -2_100_000_000`). */
     const val MOVIE_LINK: String = "movielink"
 
+    /** The keyless TMDB-keyed movie/TV catalogue (ids `-2_100_000_001 … -2_200_000_000`). */
+    const val CINEMETA: String = "cinemeta"
+
     val ORIGINAL_SPEC: ProviderSpec = ProviderSpec(
         id = ORIGINAL,
         displayName = "Anime",
@@ -137,8 +140,35 @@ object Providers {
         defaultLanguage = "hi",
     )
 
+    val CINEMETA_SPEC: ProviderSpec = ProviderSpec(
+        id = CINEMETA,
+        displayName = "Cinemeta",
+        languages = emptySet(),
+        kinds = setOf(ContentKind.MOVIE, ContentKind.SERIES),
+        servers = mapOf(
+            ContentKind.MOVIE to listOf(
+                ProviderServer("vidly", "Vidly"),
+                ProviderServer("vidzee", "VidZee"),
+                ProviderServer("vidnest", "VidNest"),
+                ProviderServer("castle", "Castle"),
+                ProviderServer("netmirror", "NetMirror"),
+                ProviderServer("moviebox", "MovieBox"),
+            ),
+            ContentKind.SERIES to listOf(
+                ProviderServer("vidly", "Vidly"),
+                ProviderServer("vidzee", "VidZee"),
+                ProviderServer("vidnest", "VidNest"),
+                ProviderServer("castle", "Castle"),
+                ProviderServer("netmirror", "NetMirror"),
+                ProviderServer("moviebox", "MovieBox"),
+            ),
+        ),
+        defaultSyncMode = SyncMode.AUTO,
+        summary = "Keyless movie and TV catalogue with TMDB ids.",
+    )
+
     /** Order is the order the provider page lists them. */
-    val ALL: List<ProviderSpec> = listOf(ORIGINAL_SPEC, HINDI_SPEC, MOVIE_LINK_SPEC)
+    val ALL: List<ProviderSpec> = listOf(ORIGINAL_SPEC, HINDI_SPEC, MOVIE_LINK_SPEC, CINEMETA_SPEC)
 
     fun spec(id: String?): ProviderSpec? = ALL.firstOrNull { it.id == id }
 
@@ -166,6 +196,7 @@ object Providers {
 
     /** Provider that owns a row, derived from its id band when the column is blank. */
     fun idFor(animeId: Int): String = when {
+        CatalogIds.isCinemeta(animeId) -> CINEMETA
         CatalogIds.isMovieLink(animeId) -> MOVIE_LINK
         CatalogIds.isHindi(animeId) -> HINDI
         else -> ORIGINAL

@@ -16,6 +16,7 @@ import com.animo.app.data.local.toDomain
 import com.animo.app.data.sync.CatalogSyncer
 import com.animo.app.data.sync.EpisodeBackfill
 import com.animo.app.domain.model.Anime
+import com.animo.app.domain.model.CatalogIds
 import com.animo.app.domain.model.CatalogueCounts
 import com.animo.app.domain.model.ContentKind
 import com.animo.app.domain.model.Episode
@@ -65,6 +66,11 @@ class AnimeRepositoryImpl(
      */
     private val movieLinkStream: () -> MovieLinkStreamRepository? = { null },
     /**
+     * The Cinemeta catalogue: its own id space below MovieLink, and the only thing that knows how
+     * to turn a `series/tt…` page key into episode rows. Lazy for the same reason as the others.
+     */
+    private val cinemetaStream: () -> CinemetaStreamRepository? = { null },
+    /**
      * Stamps "Last sync" after a catalogue walk that actually finished.
      *
      * Kept as a lambda instead of a settings dependency: the repository has no Context, and the UI
@@ -92,6 +98,9 @@ class AnimeRepositoryImpl(
 
     override fun observeTopRated(limit: Int): Flow<List<Anime>> =
         animeDao.observeTopRated(limit).map { rows -> rows.map { it.toDomain() } }
+
+    override fun observeRecentCinemeta(limit: Int): Flow<List<Anime>> =
+        animeDao.observeRecentCinemeta(limit).map { rows -> rows.map { it.toDomain() } }
 
     override suspend fun counts(): CatalogueCounts = withContext(Dispatchers.IO) {
         CatalogueCounts(
@@ -222,6 +231,8 @@ class AnimeRepositoryImpl(
     }
 
     override suspend fun ensureEpisodes(animeId: Int): Result<Unit> = when {
+        // Cinemeta titles sit below the MovieLink band and read their list from the meta endpoint.
+        CatalogIds.isCinemeta(animeId) -> ensureCinemetaEpisodes(animeId)
         // movielink titles are below the Hindi range and read their list from the provider page too.
         MovieLinkIds.isMovieLink(animeId) -> ensureMovieLinkEpisodes(animeId)
         // Hindi rows resolve their episode list from the provider page, not from the API.
@@ -231,6 +242,7 @@ class AnimeRepositoryImpl(
 
     /** Manual refresh: the detail screen's button must really ask again, not replay the cache policy. */
     override suspend fun refreshEpisodes(animeId: Int): Result<Unit> = when {
+        CatalogIds.isCinemeta(animeId) -> ensureCinemetaEpisodes(animeId, force = true)
         MovieLinkIds.isMovieLink(animeId) -> ensureMovieLinkEpisodes(animeId, force = true)
         animeId < 0 -> ensureHindiEpisodes(animeId, force = true)
         else -> episodeBackfill.refetch(animeId).map { }
@@ -273,6 +285,49 @@ class AnimeRepositoryImpl(
                     },
                 )
                 val owner = row.providerId.ifBlank { Providers.MOVIE_LINK }
+                animeDao.updateDetailMeta(
+                    id = animeId,
+                    count = episodes.size,
+                    fetchedAt = fetchedAt,
+                    contentKind = ContentKind.infer(owner, row.type, episodes.size).name,
+                )
+            }
+        }
+    }
+
+    /**
+     * Cinemeta has no episode API either: the list is the title's meta (`videos[]`). A film is one
+     * playable entry; a series' episodes are numbered positionally with `S{season} · Ep {episode}`
+     * in the title. A re-open is free once rows exist.
+     */
+    private suspend fun ensureCinemetaEpisodes(animeId: Int, force: Boolean = false): Result<Unit> {
+        val repository = cinemetaStream()
+            ?: return Result.failure(IllegalStateException("Cinemeta catalogue is not available"))
+        if (!force && episodeDao.countForAnime(animeId) > 0) return Result.success(Unit)
+
+        val row = animeDao.findById(animeId)
+            ?: return Result.failure(IllegalStateException("no Cinemeta title with id $animeId"))
+
+        return repository.episodes(animeId, row.originUrl).map { episodes ->
+            val fetchedAt = System.currentTimeMillis()
+            db.withTransaction {
+                episodeDao.upsertAll(
+                    episodes.map { episode ->
+                        EpisodeEntity(
+                            episodeId = episode.id,
+                            animeId = animeId,
+                            number = episode.number,
+                            title = episode.title,
+                            jpTitle = "",
+                            embedId = episode.embedId,
+                            subUrl = episode.subUrl,
+                            dubUrl = episode.dubUrl,
+                            updatedAt = "",
+                            updatedAtEpoch = episode.updatedAtEpoch,
+                        )
+                    },
+                )
+                val owner = row.providerId.ifBlank { Providers.CINEMETA }
                 animeDao.updateDetailMeta(
                     id = animeId,
                     count = episodes.size,

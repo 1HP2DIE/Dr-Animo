@@ -42,7 +42,9 @@ fun AudioTrack.labelRes(): Int = when (this) {
 }
 
 /** Episode has a usable source for at least one audio track. */
-fun Episode.isPlayable(): Boolean = !subUrl.isNullOrBlank() || !dubUrl.isNullOrBlank()
+fun Episode.isPlayable(): Boolean =
+    !subUrl.isNullOrBlank() || !dubUrl.isNullOrBlank() ||
+        com.animo.app.domain.model.CatalogIds.isCinemeta(animeId)
 
 /**
  * The audio the player should start with: the user's preference when it exists for this episode,

@@ -102,4 +102,14 @@ data class AnimeEntity(
      * languages and does not say which one a title is.
      */
     val language: String? = null,
+
+    /**
+     * TMDB numeric id when the catalogue already knows it (Cinemeta rows carry `moviedb_id`), so
+     * the TMDB-keyed stream providers can resolve directly instead of title-matching. `null` for
+     * rows that never had one.
+     */
+    val tmdbId: Int? = null,
+
+    /** IMDb id (`tt…`) when the catalogue knows it; carried alongside [tmdbId]. */
+    val imdbId: String? = null,
 )

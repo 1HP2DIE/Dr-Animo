@@ -113,6 +113,8 @@
     <string name="ui_home_see_all">See all</string>
     <string name="ui_home_hindi">New Hindi dubs</string>
     <string name="ui_home_hindi_subtitle">Synced from the Hindi catalogue</string>
+    <string name="ui_home_movies">Movies &amp; TV</string>
+    <string name="ui_home_movies_subtitle">Popular and new titles with TMDB ids</string>
     <string name="ui_home_top_rated">Top rated</string>
     <string name="ui_home_top_rated_subtitle">Highest scores across the catalogue</string>
     <string name="ui_home_hero_eyebrow">HINDI + ORIGINAL</string>

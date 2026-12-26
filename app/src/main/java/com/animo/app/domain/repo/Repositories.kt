@@ -3,6 +3,7 @@ package com.animo.app.domain.repo
 import com.animo.app.domain.model.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 
 interface AnimeRepository {
     fun observeRecent(limit: Int = 60): Flow<List<Anime>>
@@ -15,6 +16,9 @@ interface AnimeRepository {
     fun observeRecentOriginal(limit: Int = 24): Flow<List<Anime>>
     fun observeRecentHindi(limit: Int = 20): Flow<List<Anime>>
     fun observeTopRated(limit: Int = 20): Flow<List<Anime>>
+
+    /** The Cinemeta movie/TV rail. Default empty so existing fakes keep working. */
+    fun observeRecentCinemeta(limit: Int = 20): Flow<List<Anime>> = flowOf(emptyList())
     suspend fun counts(): CatalogueCounts
 
     fun search(query: String, filters: Filters = Filters(), limit: Int = 60, offset: Int = 0): Flow<List<Anime>>

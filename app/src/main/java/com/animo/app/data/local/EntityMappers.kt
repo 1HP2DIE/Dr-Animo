@@ -56,6 +56,8 @@ fun AnimeEntity.toDomain(): Anime {
             ContentKind.fromStored(contentKind)
         },
         language = language,
+        tmdbId = tmdbId,
+        imdbId = imdbId,
     )
 }
 

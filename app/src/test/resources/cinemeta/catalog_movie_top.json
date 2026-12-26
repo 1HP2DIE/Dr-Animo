@@ -1,0 +1,109 @@
+{
+ "metas": [
+  {
+   "id": "tt18270542",
+   "imdb_id": "tt18270542",
+   "type": "movie",
+   "name": "Ray Gunn",
+   "year": "2026",
+   "releaseInfo": "2026",
+   "description": "In Metropia, a gigantic city in an alternate future, private eye Raymond Gunn is drawn into a case involving aliens, murder and a multimedia star named Venus Nova.",
+   "poster": "https://images.metahub.space/poster/small/tt18270542/img",
+   "background": "https://images.metahub.space/background/medium/tt18270542/img",
+   "genre": [
+    "Animation",
+    "Action",
+    "Adventure"
+   ],
+   "genres": [
+    "Animation",
+    "Action",
+    "Adventure"
+   ],
+   "cast": [
+    "Sam Rockwell",
+    "Scarlett Johansson",
+    "Tom Waits"
+   ],
+   "director": [
+    "Brad Bird"
+   ],
+   "writer": [
+    "Brad Bird",
+    "Matthew Robbins",
+    "Jeffrey Lynch"
+   ],
+   "imdbRating": "7.5",
+   "runtime": "120 min",
+   "moviedb_id": 940009,
+   "slug": "movie/ray-gunn-18270542"
+  },
+  {
+   "id": "tt1160419",
+   "imdb_id": "tt1160419",
+   "type": "movie",
+   "name": "Dune",
+   "year": "2021",
+   "releaseInfo": "2021",
+   "description": "Paul Atreides arrives on Arrakis after his father accepts the stewardship of the dangerous planet. However, chaos ensues after a betrayal as forces clash to control melange, a precious resource.",
+   "poster": "https://images.metahub.space/poster/small/tt1160419/img",
+   "background": "https://images.metahub.space/background/medium/tt1160419/img",
+   "genre": [
+    "Action",
+    "Adventure",
+    "Drama"
+   ],
+   "genres": [
+    "Action",
+    "Adventure",
+    "Drama"
+   ],
+   "cast": [
+    "Timothée Chalamet",
+    "Rebecca Ferguson",
+    "Zendaya"
+   ],
+   "director": [
+    "Denis Villeneuve"
+   ],
+   "writer": [
+    "Jon Spaihts",
+    "Denis Villeneuve",
+    "Eric Roth"
+   ],
+   "imdbRating": "8.0",
+   "runtime": "155 min",
+   "moviedb_id": 438631,
+   "slug": "movie/dune-1160419"
+  },
+  {
+   "id": "tt38973703",
+   "imdb_id": "tt38973703",
+   "type": "movie",
+   "name": "En nombre de otro",
+   "year": "2026",
+   "releaseInfo": "2026",
+   "poster": "https://images.metahub.space/poster/small/tt38973703/img",
+   "background": "https://images.metahub.space/background/medium/tt38973703/img",
+   "genre": [
+    "Thriller"
+   ],
+   "genres": [
+    "Thriller"
+   ],
+   "cast": [
+    "Josep Maria Alejandre",
+    "Mario Casas",
+    "Eduard Fernández"
+   ],
+   "director": [
+    "Oriol Paulo"
+   ],
+   "writer": [],
+   "imdbRating": "",
+   "runtime": "126 min",
+   "moviedb_id": 1623160,
+   "slug": "movie/en-nombre-de-otro-38973703"
+  }
+ ]
+}

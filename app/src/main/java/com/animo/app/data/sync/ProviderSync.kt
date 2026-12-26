@@ -139,6 +139,7 @@ class ProviderSync(
                 Providers.ORIGINAL -> syncOriginal(force, onProgress)
                 Providers.HINDI -> syncHindi(force, onProgress)
                 Providers.MOVIE_LINK -> syncMovieLink(force, onProgress)
+                Providers.CINEMETA -> syncCinemeta(force, onProgress)
                 else -> Result.failure(IllegalArgumentException("unknown provider: $providerId"))
             }
         } catch (cancellation: CancellationException) {
@@ -243,6 +244,15 @@ class ProviderSync(
         return syncer.sync(force, onProgress)
     }
 
+    private suspend fun syncCinemeta(
+        force: Boolean,
+        onProgress: suspend (done: Int, total: Int) -> Unit,
+    ): Result<Int> {
+        val syncer = ServiceLocator.cinemetaSyncer
+            ?: return Result.failure(notAvailable(Providers.CINEMETA))
+        return syncer.sync(force, onProgress)
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /**
@@ -253,6 +263,7 @@ class ProviderSync(
         Providers.ORIGINAL -> true
         Providers.HINDI -> ServiceLocator.hindiCatalog != null
         Providers.MOVIE_LINK -> ServiceLocator.movieLinkSyncer != null
+        Providers.CINEMETA -> ServiceLocator.cinemetaSyncer != null
         else -> false
     }
 

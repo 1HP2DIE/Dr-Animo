@@ -28,6 +28,8 @@ class RoutingStreamRepository(
      * [hindi]: the container registers it after this object is built.
      */
     private val movieLink: () -> StreamRepository? = { null },
+    /** The Cinemeta catalogue's backend (its own band, below MovieLink). Lazy like the others. */
+    private val cinemeta: () -> StreamRepository? = { null },
 ) : StreamRepository {
 
     override suspend fun resolve(
@@ -62,11 +64,16 @@ class RoutingStreamRepository(
      * its ids to the Hindi resolver would fail with "not available in this build" for every title.
      */
     private fun delegateFor(animeId: Int): StreamRepository {
+        val isCinemeta = CatalogIds.isCinemeta(animeId)
         val isMovieLink = CatalogIds.isMovieLink(animeId)
-        val delegate = if (isMovieLink) movieLink() else hindi()
+        val delegate = when {
+            isCinemeta -> cinemeta()
+            isMovieLink -> movieLink()
+            else -> hindi()
+        }
         if (delegate == null) {
             throw IllegalStateException(
-                (if (isMovieLink) "MovieLink" else "Hindi") +
+                (if (isCinemeta) "Cinemeta" else if (isMovieLink) "MovieLink" else "Hindi") +
                     " playback is not available in this build (id $animeId)",
             )
         }
@@ -77,6 +84,7 @@ class RoutingStreamRepository(
     override suspend fun serverOptions(animeId: Int, episode: Episode): List<ServerOption> =
         when {
             animeId >= 0 -> original.serverOptions(animeId, episode)
+            CatalogIds.isCinemeta(animeId) -> cinemeta()?.serverOptions(animeId, episode).orEmpty()
             CatalogIds.isMovieLink(animeId) -> movieLink()?.serverOptions(animeId, episode).orEmpty()
             else -> hindi()?.serverOptions(animeId, episode).orEmpty()
         }
@@ -89,5 +97,6 @@ class RoutingStreamRepository(
         original.invalidate(episodeId)
         hindi()?.invalidate(episodeId)
         movieLink()?.invalidate(episodeId)
+        cinemeta()?.invalidate(episodeId)
     }
 }

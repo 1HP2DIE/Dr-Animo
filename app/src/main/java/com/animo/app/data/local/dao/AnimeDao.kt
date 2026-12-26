@@ -72,6 +72,13 @@ interface AnimeDao {
     )
     fun observeRecentHindi(limit: Int): Flow<List<AnimeEntity>>
 
+    /** The Cinemeta movie/TV rail: the band below MovieLink, best-rated first. */
+    @Query(
+        "SELECT * FROM anime WHERE id BETWEEN -2147483648 AND -2100000001 " +
+            "ORDER BY score DESC, updatedAtEpoch DESC, id DESC LIMIT :limit",
+    )
+    fun observeRecentCinemeta(limit: Int): Flow<List<AnimeEntity>>
+
     /** Highest rated originals; Hindi rows carry anitoko-incompatible scores, so they stay out. */
     @Query(
         "SELECT * FROM anime WHERE id > 0 AND score IS NOT NULL " +

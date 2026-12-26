@@ -14,6 +14,7 @@ package com.animo.app.domain.model
  *   -1,000,000,000 … -1,999,999,999  Hindi source B
  *   -2,000,000,000               RESERVED — belongs to no catalogue (see [isHindi])
  *   -2,000,000,001 … -2,100,000,000  MovieLink
+ *   -2,100,000,001 … -2,147,483,648  Cinemeta (TMDB-keyed movie/TV catalogue)
  * ```
  *
  * `Anime.isHindi` used to be `id < 0`, which would silently misclassify every row below
@@ -35,6 +36,17 @@ object CatalogIds {
      * reimplement [forSlug] from the doc without guessing whether both ends are inclusive.
      */
     const val MOVIE_LINK_WIDTH: Int = 100_000_000
+
+    // ------------------------------------------------------------------ Cinemeta band
+
+    /** Lowest Cinemeta id (Int.MIN_VALUE); the band is `CINEMETA_MIN … CINEMETA_MAX`. */
+    const val CINEMETA_MIN: Int = Int.MIN_VALUE
+
+    /** Highest (closest to zero) Cinemeta id. */
+    const val CINEMETA_MAX: Int = -2_100_000_001
+
+    /** Number of ids in the band; the hash is defined as "mod this". */
+    const val CINEMETA_WIDTH: Int = 47_483_648
 
     // ------------------------------------------------------------------ Hindi bands
 
@@ -60,6 +72,28 @@ object CatalogIds {
     // ------------------------------------------------------------------ classification
 
     fun isMovieLink(id: Int): Boolean = id in MOVIE_LINK_MIN..MOVIE_LINK_MAX
+
+    fun isCinemeta(id: Int): Boolean = id in CINEMETA_MIN..CINEMETA_MAX
+
+    /**
+     * Stable catalogue id for a Cinemeta title key (`"movie/tt0137523"` / `"series/tt4574334"`).
+     *
+     * Same FNV-1a derivation as [forSlug], in the Cinemeta band: the key includes the kind because
+     * TMDB/IMDb ids are unique per kind and a movie and a series must never share a row.
+     */
+    fun forCinemetaKey(key: String): Int {
+        val clean = key.trim().trim('/')
+        require(clean.isNotEmpty()) { "CatalogIds.forCinemetaKey: blank key" }
+
+        var hash = FNV_OFFSET_BASIS
+        for (byte in clean.toByteArray(Charsets.UTF_8)) {
+            hash = hash xor (byte.toLong() and 0xFFL)
+            hash = (hash * FNV_PRIME) and UINT32_MASK
+        }
+
+        val bucket = (hash % CINEMETA_WIDTH).toInt()
+        return CINEMETA_MAX - bucket
+    }
 
     /**
      * Stable catalogue id for a MovieLink page slug.

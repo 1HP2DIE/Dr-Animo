@@ -1,0 +1,39 @@
+{
+ "meta": {
+  "id": "tt0137523",
+  "imdb_id": "tt0137523",
+  "type": "movie",
+  "name": "Fight Club",
+  "year": "1999",
+  "releaseInfo": "1999",
+  "description": "An insomniac office worker and a devil-may-care soap maker form an underground fight club that evolves into much more.",
+  "poster": "https://images.metahub.space/poster/small/tt0137523/img",
+  "background": "https://images.metahub.space/background/medium/tt0137523/img",
+  "genre": [
+   "Crime",
+   "Drama",
+   "Thriller"
+  ],
+  "genres": [
+   "Crime",
+   "Drama",
+   "Thriller"
+  ],
+  "cast": [
+   "Brad Pitt",
+   "Edward Norton",
+   "Meat Loaf"
+  ],
+  "director": [
+   "David Fincher"
+  ],
+  "writer": [
+   "Chuck Palahniuk",
+   "Jim Uhls"
+  ],
+  "imdbRating": "8.8",
+  "runtime": "139 min",
+  "moviedb_id": 550,
+  "slug": "movie/fight-club-0137523"
+ }
+}
