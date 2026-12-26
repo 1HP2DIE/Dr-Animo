@@ -38,6 +38,12 @@
     <string name="ui_youtube_feed_failed">Could not refresh suggestions</string>
     <string name="ui_youtube_up_next">Up next</string>
     <string name="ui_youtube_related_failed">No related videos yet</string>
+    <string name="ui_youtube_play_next">Play next</string>
+    <string name="ui_youtube_replay">Replay</string>
+    <string name="ui_youtube_up_next_count">%1$d videos</string>
+    <string name="ui_youtube_player_settings">Playback settings</string>
+    <string name="ui_youtube_watching_meta">%1$s watched · %2$s</string>
+    <string name="ui_youtube_live">LIVE</string>
 
     <string name="ui_youtube_player_title">YouTube</string>
     <string name="ui_youtube_player_music_mode">Music mode</string>
