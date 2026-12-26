@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated": "2026-12-26T13:15:21Z",
+  "generated": "2026-12-26T17:02:32Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
   "totalReleases": 11,
@@ -8,7 +8,7 @@
     "version": "1.15.0",
     "versionCode": 26,
     "date": "26 Dec 2026",
-    "headline": "YouTube inside Animo \u2014 search, watch and listen with no account, no ads \u2014 and a new Movies & TV catalogue with one more stream server.",
+    "headline": "YouTube inside Animo \u2014 search, watch and listen with no account \u2014 and a new Movies & TV catalogue with one more stream server.",
     "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.15.0.apk",
     "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.15.0/Animo-1.15.0.apk",
     "apkName": "Animo-1.15.0.apk",
@@ -24,7 +24,7 @@
       "tag": "v1.15.0",
       "date": "26 Dec 2026",
       "publishedAt": "2026-12-26T13:15:08Z",
-      "headline": "YouTube inside Animo \u2014 search, watch and listen with no account, no ads \u2014 and a new Movies & TV catalogue with one more stream server.",
+      "headline": "YouTube inside Animo \u2014 search, watch and listen with no account \u2014 and a new Movies & TV catalogue with one more stream server.",
       "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.15.0/Animo-1.15.0.apk",
       "apkName": "Animo-1.15.0.apk",
       "sizeBytes": 6003191,
@@ -41,7 +41,7 @@
         },
         {
           "kind": "NEW",
-          "text": "YouTube videos play in the native player with ads bypassed, quality up to 1080p, speeds 0.5x\u20132x and Music mode for audio-only listening"
+          "text": "YouTube videos play in the native player in quality up to 1080p, at speeds 0.5x\u20132x, with Music mode for audio-only listening"
         },
         {
           "kind": "NEW",
