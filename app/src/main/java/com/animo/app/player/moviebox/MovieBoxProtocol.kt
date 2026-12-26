@@ -54,6 +54,8 @@ data class MovieBoxDetail(
     val releaseDate: String?,
     val dubs: List<MovieBoxDub>,
     val seasons: List<MovieBoxSeason>,
+    /** `subject.duration` in seconds; `null` when the API reports 0/unknown (common for series). */
+    val runtimeSeconds: Long? = null,
 )
 
 /** One playable MP4 rendition from `GET /subject/play` `data.streams[]`. */
@@ -66,6 +68,8 @@ data class MovieBoxStream(
     val duration: Long?,
     val codec: String?,
     val vipLocked: Boolean,
+    /** Signed CDN cookie; empty on the placeholder clip. */
+    val signCookie: String = "",
 )
 
 /** One subtitle entry from `GET /subject/caption`. */
@@ -185,6 +189,7 @@ object MovieBoxProtocol {
             releaseDate = subject.str("releaseDate"),
             dubs = dubs,
             seasons = seasons,
+            runtimeSeconds = MovieBoxNativeProtocol.parseRuntimeSeconds(subject.str("duration")),
         )
     }
 
@@ -218,6 +223,7 @@ object MovieBoxProtocol {
                 duration = stream.long("duration"),
                 codec = stream.str("codecName") ?: stream.str("codec"),
                 vipLocked = stream.bool("vipLocked") ?: false,
+                signCookie = stream.str("signCookie")?.trim().orEmpty(),
             )
         }
 
