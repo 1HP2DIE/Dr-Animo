@@ -262,6 +262,16 @@ internal object YoutubeParsers {
 
     // --------------------------------------------------------------- player
 
+    private val VisitorDataRegex = Regex("\"VISITOR_DATA\":\"([^\"]+)\"")
+
+    /**
+     * The watch page's visitor identity (`"VISITOR_DATA":"…"`). The VISIONOS player client refuses
+     * requests without it (`X-Goog-Visitor-Id`); the page carries the value more than once, and the
+     * longest match is the session visitor id.
+     */
+    fun extractVisitorData(html: String): String? =
+        VisitorDataRegex.findAll(html).map { it.groupValues[1] }.maxByOrNull { it.length }
+
     /**
      * @param allowCiphered when true, ranges from `signatureCipher` are kept with the cipher's base
      *   URL as a placeholder (they carry no signature and are not playable as-is). The web player

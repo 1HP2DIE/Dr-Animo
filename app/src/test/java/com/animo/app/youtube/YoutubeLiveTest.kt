@@ -79,6 +79,19 @@ class YoutubeLiveTest {
     }
 
     @Test
+    fun `bot-gated video resolves through the visionos fallback`() = runBlocking {
+        // ANDROID_VR is bot-gated for this video from some IPs; VISIONOS with the watch page's
+        // visitor id still answers with plain adaptive formats.
+        val info = youtube.playerInfo("lTRiuFIWV54")
+        assertEquals("lTRiuFIWV54", info.videoId)
+        val playback = info.playback(height = 720, audioOnly = false)
+        assertNotNull("expected a merged playback", playback)
+        fetchHead(playback!!.videoUrl!!)
+        playback.audioUrl?.let(::fetchHead)
+        Unit
+    }
+
+    @Test
     fun `player info resolves playable video and audio urls`() = runBlocking {
         val info = youtube.playerInfo("dQw4w9WgXcQ")
         assertEquals("dQw4w9WgXcQ", info.videoId)

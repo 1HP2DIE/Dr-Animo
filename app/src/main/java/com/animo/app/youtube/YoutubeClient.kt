@@ -21,7 +21,9 @@ class YoutubeException(message: String, cause: Throwable? = null) : Exception(me
  * No API key is configured: this posts to YouTube's public web InnerTube endpoint with the same
  * client context the web app uses. The `player` call uses the ANDROID_VR client because it answers
  * with plain `googlevideo` URLs (the WEB client now returns "reload page", and ciphered formats
- * would need a JS deobfuscator). Everything is suspend + [Dispatchers.IO]; callers own the OkHttp
+ * would need a JS deobfuscator); when ANDROID_VR is bot-gated it retries as VISIONOS, which
+ * answers with plain URLs too (no `n` deciphering, no API key) once the watch page's visitor id
+ * is sent as `X-Goog-Visitor-Id`. Everything is suspend + [Dispatchers.IO]; callers own the OkHttp
  * client so the app shares one connection pool and TLS session cache.
  */
 class YoutubeClient(
@@ -29,6 +31,10 @@ class YoutubeClient(
     private val json: Json = Json { ignoreUnknownKeys = true; isLenient = true },
     private val log: (String) -> Unit = {},
 ) {
+
+    /** Watch-page visitor id for the VISIONOS player client; fetched once, reused for the session. */
+    @Volatile
+    private var visitorData: String? = null
 
     // ---------------------------------------------------------------- search
 
@@ -113,6 +119,22 @@ class YoutubeClient(
 
     /** Stream info + formats for [videoId]. Throws [YoutubeException] when unplayable. */
     suspend fun playerInfo(videoId: String): YoutubeStreamInfo = withContext(Dispatchers.IO) {
+        val primary = runCatching { androidVrPlayerInfo(videoId) }
+        primary.getOrNull()?.takeIf { it.isPlayable() }?.let { return@withContext it }
+        log("youtube player vr failed: ${primary.exceptionOrNull()?.message ?: "no playable formats"}")
+        val fallback = runCatching { visionosPlayerInfo(videoId) }
+        fallback.getOrNull()?.takeIf { it.isPlayable() }?.let { return@withContext it }
+        log("youtube player visionos failed: ${fallback.exceptionOrNull()?.message ?: "no playable formats"}")
+        // Both failed: prefer the primary (ANDROID_VR) error, which carries YouTube's own reason.
+        primary.exceptionOrNull()?.let { throw it }
+        fallback.exceptionOrNull()?.let { throw it }
+        throw YoutubeException("No playable stream for this video")
+    }
+
+    private fun YoutubeStreamInfo.isPlayable(): Boolean =
+        formats.isNotEmpty() && playback(null, audioOnly = false) != null
+
+    private fun androidVrPlayerInfo(videoId: String): YoutubeStreamInfo {
         val body = withClientContext(
             vrContext(),
             buildJsonObject {
@@ -122,8 +144,73 @@ class YoutubeClient(
             },
         )
         val root = post(WEB_HOST, "player", body, VR_UA)
-        YoutubeParsers.parsePlayer(root, videoId)
+        return YoutubeParsers.parsePlayer(root, videoId)
     }
+
+    /**
+     * VISIONOS player client: no JS decryptor, no API key. It only answers when the watch page's
+     * visitor id is sent as `X-Goog-Visitor-Id`; otherwise it is bot-gated like ANDROID_VR. The
+     * visitor id is per session, so it is fetched once and reused; a bot-gated answer is retried
+     * once with a freshly fetched visitor id (the gate is per-request/IP and can be transient).
+     */
+    private fun visionosPlayerInfo(videoId: String): YoutubeStreamInfo {
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            val visitor = if (attempt == 0) {
+                visitorData ?: fetchVisitorData(videoId)?.also { visitorData = it }
+            } else {
+                fetchVisitorData(videoId)?.also { visitorData = it }
+            } ?: throw YoutubeException("YouTube did not provide a visitor id")
+            val result = runCatching { visionosPlayer(videoId, visitor) }
+            result.getOrNull()?.let { return it }
+            lastError = result.exceptionOrNull()
+        }
+        throw lastError ?: YoutubeException("YouTube player request failed")
+    }
+
+    private fun visionosPlayer(videoId: String, visitor: String): YoutubeStreamInfo {
+        val body = buildJsonObject {
+            put("context", visionosContext())
+            put("videoId", videoId)
+            put(
+                "playbackContext",
+                buildJsonObject {
+                    put(
+                        "contentPlaybackContext",
+                        buildJsonObject { put("html5Preference", "HTML5_PREF_WANTS") },
+                    )
+                },
+            )
+            put("contentCheckOk", true)
+            put("racyCheckOk", true)
+        }
+        val root = post(
+            host = WEB_HOST,
+            endpoint = "player",
+            body = body,
+            userAgent = VISIONOS_UA,
+            origin = "https://$WEB_HOST",
+            apiKey = null,
+            extraHeaders = mapOf(
+                "X-YouTube-Client-Name" to "101",
+                "X-YouTube-Client-Version" to VISIONOS_VERSION,
+                "X-Goog-Visitor-Id" to visitor,
+            ),
+        )
+        return YoutubeParsers.parsePlayer(root, videoId)
+    }
+
+    private fun fetchVisitorData(videoId: String): String? = runCatching {
+        val request = Request.Builder()
+            .url("https://$WEB_HOST/watch?v=$videoId&hl=en")
+            .header("User-Agent", VISIONOS_UA)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            YoutubeParsers.extractVisitorData(response.body?.string().orEmpty())
+        }
+    }.onFailure { log("youtube visitor id failed: ${it.message}") }.getOrNull()
 
     // ---------------------------------------------------------------- transport
 
@@ -133,8 +220,11 @@ class YoutubeClient(
         body: JsonObject,
         userAgent: String,
         origin: String? = null,
+        apiKey: String? = INNERTUBE_KEY,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): JsonObject {
-        val url = "https://$host/youtubei/v1/$endpoint?key=$INNERTUBE_KEY&prettyPrint=false"
+        val keyQuery = if (apiKey != null) "key=$apiKey&" else ""
+        val url = "https://$host/youtubei/v1/$endpoint?${keyQuery}prettyPrint=false"
         val request = Request.Builder()
             .url(url)
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
@@ -143,6 +233,7 @@ class YoutubeClient(
             .header("Content-Type", "application/json")
             .header("User-Agent", userAgent)
             .apply { if (origin != null) header("Origin", origin) }
+            .apply { extraHeaders.forEach { (name, value) -> header(name, value) } }
             .build()
         try {
             client.newCall(request).execute().use { response ->
@@ -208,6 +299,24 @@ class YoutubeClient(
         )
     }
 
+    private fun visionosContext(): JsonObject = buildJsonObject {
+        put(
+            "client",
+            buildJsonObject {
+                put("clientName", "VISIONOS")
+                put("clientVersion", VISIONOS_VERSION)
+                put("deviceMake", "Apple")
+                put("deviceModel", "RealityDevice17,1")
+                put("userAgent", VISIONOS_UA)
+                put("osName", "visionOS")
+                put("osVersion", "26.5.23O471")
+                put("hl", "en")
+                put("timeZone", "UTC")
+                put("utcOffsetMinutes", 0)
+            },
+        )
+    }
+
     internal companion object {
         const val WEB_HOST = "www.youtube.com"
         const val MUSIC_HOST = "music.youtube.com"
@@ -218,6 +327,10 @@ class YoutubeClient(
         const val VR_UA =
             "com.google.android.apps.youtube.vr.oculus/1.60.19 " +
                 "(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        const val VISIONOS_VERSION = "1.02"
+        const val VISIONOS_UA =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 " +
+                "(KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
         /** Search-filter params: videos only / channels only. */
         const val VIDEO_FILTER = "EgIQAQ%3D%3D"

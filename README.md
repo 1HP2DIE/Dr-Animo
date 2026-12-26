@@ -81,7 +81,7 @@ The app is built with Kotlin 2.0.21, Jetpack Compose (Material 3) and AGP 8.7.3,
 - YouTube hub in the drawer: search videos, search music (YouTube Music songs, mixes and videos), or manage subscribed channels — no account, no API key.
 - Channels: paste a channel link, `@handle`, `UC…` id or a name; channels are saved locally, each has a page with avatar, handle, subscribers and its uploads with next-page loading, plus a Subscribe toggle.
 - Native playback through Media3: quality picker (H.264/AAC merged streams up to the heights the video offers, Auto ≤ 720p), speeds 0.5x–2x, Music mode (audio-only), portrait page with landscape full-screen, tap/seek gestures, progress bar, PiP and screen-on.
-- Stream resolution: InnerTube (ANDROID_VR) gives plain googlevideo URLs. When YouTube bot-gates a video ("Sign in to confirm you're not a bot"), an invisible System WebView loads the mobile watch page and hands its signed stream URL to the native player — the WebView never renders the video and has no JS bridge.
+- Stream resolution: InnerTube (ANDROID_VR) gives plain googlevideo URLs. When YouTube bot-gates a video ("Sign in to confirm you're not a bot"), the player retries as the VISIONOS client (no JS deciphering, visitor id sent as `X-Goog-Visitor-Id`), which answers with plain adaptive formats up to 1080p. If that also fails, an invisible System WebView loads the mobile watch page and hands its signed stream URL to the native player — the WebView never renders the video and has no JS bridge.
 
 ### Downloads and offline
 

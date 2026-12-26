@@ -462,6 +462,49 @@ class YoutubeParsingTest {
         assertEquals(YoutubePlayback(hlsUrl = "https://manifest/live.m3u8"), info.playback(null, true))
     }
 
+    @Test
+    fun `visionos player response with adaptive-only formats merges video and audio`() {
+        val root = obj(
+            """
+            {
+              "playabilityStatus":{"status":"OK"},
+              "videoDetails":{"videoId":"lTRiuFIWV54","title":"1 A.M Study Session","author":"Lofi Girl","lengthSeconds":"3674"},
+              "streamingData":{"adaptiveFormats":[
+                {"itag":137,"mimeType":"video/mp4; codecs=\"avc1.640028\"","width":1920,"height":1080,
+                 "qualityLabel":"1080p","bitrate":2500000,"url":"https://rr1.googlevideo.com/videoplayback?itag=137&sig=v"},
+                {"itag":136,"mimeType":"video/mp4; codecs=\"avc1.4D401F\"","width":1280,"height":720,
+                 "qualityLabel":"720p","bitrate":1200000,"url":"https://rr1.googlevideo.com/videoplayback?itag=136&sig=v"},
+                {"itag":140,"mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","bitrate":129000,
+                 "url":"https://rr1.googlevideo.com/videoplayback?itag=140&sig=a"}
+              ]}
+            }
+            """.trimIndent(),
+        )
+        val info = YoutubeParsers.parsePlayer(root, "lTRiuFIWV54")
+        assertEquals("1 A.M Study Session", info.title)
+        assertEquals(3674, info.lengthSeconds)
+        assertEquals(listOf(1080, 720), info.qualities.map { it.height })
+        assertTrue(info.qualities.all { it.usesMerge })
+
+        val video = info.playback(height = null, audioOnly = false)
+        assertEquals("https://rr1.googlevideo.com/videoplayback?itag=136&sig=v", video?.videoUrl)
+        assertEquals("https://rr1.googlevideo.com/videoplayback?itag=140&sig=a", video?.audioUrl)
+
+        val audio = info.playback(height = null, audioOnly = true)
+        assertTrue(audio!!.isAudioOnly)
+        assertEquals("https://rr1.googlevideo.com/videoplayback?itag=140&sig=a", audio.audioUrl)
+    }
+
+    @Test
+    fun `visitor id picks the longest value from the watch page`() {
+        val html = """<script>var a={"VISITOR_DATA":"short"};var b={"VISITOR_DATA":"CgtFRTVmMlBDdkQ4VSjVwb3ZBjIKCgJCRBIEGgAgKEgB"};</script>"""
+        assertEquals(
+            "CgtFRTVmMlBDdkQ4VSjVwb3ZBjIKCgJCRBIEGgAgKEgB",
+            YoutubeParsers.extractVisitorData(html),
+        )
+        assertNull(YoutubeParsers.extractVisitorData("<html></html>"))
+    }
+
     // ------------------------------------------------------------- helpers
 
     @Test
