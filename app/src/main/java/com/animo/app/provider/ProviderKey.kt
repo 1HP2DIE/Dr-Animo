@@ -76,6 +76,10 @@ enum class ProviderKey(val slot: String) {
     VIDLY_HOST("vidly_host"),
     VIDLY_ORIGIN("vidly_origin"),
 
+    /** AnivoFlix Firestore catalogue: project id and its public web API key. */
+    ANIVOFLIX_PROJECT("anivoflix_project"),
+    ANIVOFLIX_API_KEY("anivoflix_api_key"),
+
     /** Community opening/ending timestamps, for sources that publish no markers. */
     SKIP_TIMES_API("skip_api"),
 

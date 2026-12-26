@@ -202,5 +202,7 @@ object FilterSql {
      * sign test would fold a third catalogue into the Hindi rail. Bounds are the two Hindi ranges,
      * adjacent by design; `-2_000_000_000` is deliberately outside both.
      */
-    private const val AND_HINDI = "\n  AND a.id BETWEEN -1999999999 AND -1"
+    private const val AND_HINDI =
+        "\n  AND a.id BETWEEN -1999999999 AND -1" +
+            "\n  AND a.id NOT BETWEEN -1999999998 AND -1989999999"
 }

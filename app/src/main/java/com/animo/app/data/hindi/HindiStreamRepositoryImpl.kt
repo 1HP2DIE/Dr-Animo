@@ -11,6 +11,7 @@ import com.animo.app.domain.model.ServerOption
 import com.animo.app.domain.model.StreamServer
 import com.animo.app.domain.repo.StreamRepository
 import com.animo.app.di.ServiceLocator
+import com.animo.app.domain.model.CatalogIds
 import com.animo.app.net.TransportRouter
 import com.animo.app.player.ResolveException
 import java.io.IOException
@@ -436,9 +437,10 @@ class HindiStreamRepositoryImpl(
 
     // ------------------------------------------------------------------ helpers
 
-    private fun originOf(animeId: Int): Origin? = when (animeId) {
-        in TOONO_MAX_ID until 0 -> Origin.SOURCE_A
-        in RARE_MIN_ID..RARE_MAX_ID -> Origin.SOURCE_B
+    private fun originOf(animeId: Int): Origin? = when {
+        CatalogIds.isAnivoFlix(animeId) -> null
+        animeId in TOONO_MAX_ID until 0 -> Origin.SOURCE_A
+        animeId in RARE_MIN_ID..RARE_MAX_ID -> Origin.SOURCE_B
         else -> null
     }
 

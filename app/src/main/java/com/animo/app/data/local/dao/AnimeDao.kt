@@ -68,6 +68,7 @@ interface AnimeDao {
      */
     @Query(
         "SELECT * FROM anime WHERE id BETWEEN -1999999999 AND -1 " +
+            "AND id NOT BETWEEN -1999999998 AND -1989999999 " +
             "ORDER BY updatedAtEpoch DESC, id DESC LIMIT :limit",
     )
     fun observeRecentHindi(limit: Int): Flow<List<AnimeEntity>>
@@ -97,7 +98,7 @@ interface AnimeDao {
     @Query("SELECT COUNT(*) FROM anime WHERE id BETWEEN :min AND :max")
     suspend fun countInBand(min: Int, max: Int): Int
 
-    @Query("SELECT COUNT(*) FROM anime WHERE id BETWEEN -1999999999 AND -1")
+    @Query("SELECT COUNT(*) FROM anime WHERE id BETWEEN -1999999999 AND -1 AND id NOT BETWEEN -1999999998 AND -1989999999")
     suspend fun countHindi(): Int
 
     @Query("SELECT * FROM anime WHERE id = :id")
