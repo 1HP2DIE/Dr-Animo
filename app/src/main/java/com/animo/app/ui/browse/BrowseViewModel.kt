@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** Rows fetched per "page". [BrowseViewModel] asks for `pages * PAGE_SIZE + 1` and trims the probe. */
 internal const val BROWSE_PAGE_SIZE = 60
@@ -59,8 +61,11 @@ val Filters.activeFilterCount: Int
 val Filters.hasActiveFilters: Boolean
     get() = activeFilterCount > 0
 
-fun browseViewModelFactory(repository: AnimeRepository): ViewModelProvider.Factory = viewModelFactory {
-    initializer { BrowseViewModel(repository) }
+fun browseViewModelFactory(
+    repository: AnimeRepository,
+    remoteSearch: (suspend (String) -> Int)? = null,
+): ViewModelProvider.Factory = viewModelFactory {
+    initializer { BrowseViewModel(repository, remoteSearch) }
 }
 
 /**
@@ -73,7 +78,15 @@ fun browseViewModelFactory(repository: AnimeRepository): ViewModelProvider.Facto
  * can never leave a stale page stranded in the list.
  */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-class BrowseViewModel(private val repository: AnimeRepository) : ViewModel() {
+class BrowseViewModel(
+    private val repository: AnimeRepository,
+    /**
+     * Optional on-demand lookup against the catalogues' own search endpoints. When present, every
+     * typed query also asks the remote catalogues and upserts the hits into Room; the Room flow
+     * above then re-emits with them, so titles the bounded sync has not reached yet still appear.
+     */
+    private val remoteSearch: (suspend (String) -> Int)? = null,
+) : ViewModel() {
 
     private data class BrowseRequest(
         val query: String,
@@ -106,6 +119,21 @@ class BrowseViewModel(private val repository: AnimeRepository) : ViewModel() {
         .debounce { text -> if (text.isBlank()) 0L else SEARCH_DEBOUNCE_MS }
         .map { it.trim() }
         .distinctUntilChanged()
+
+    /**
+     * Runs the remote lookup once per settled query. Default constructors (tests) pass no lookup, so
+     * the search stays a pure Room query there.
+     */
+    init {
+        val lookup = remoteSearch
+        if (lookup != null) {
+            viewModelScope.launch {
+                debouncedQuery.collectLatest { query ->
+                    if (query.length >= 2) runCatching { lookup(query) }
+                }
+            }
+        }
+    }
 
     private val requestStream: Flow<BrowseRequest> = combine(
         debouncedQuery,

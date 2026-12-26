@@ -17,6 +17,13 @@ interface MovieLinkCatalogue {
     suspend fun cataloguePage(page: Int): Result<MovieLinkPage>
 
     /**
+     * Server-side search for one query, as the raw cards (kind and tags included) so an on-demand
+     * lookup can upsert rows for titles the bounded sync has not reached yet. Default empty keeps
+     * test fakes that only page the catalogue compiling.
+     */
+    suspend fun searchCards(q: String): Result<List<MovieLinkCard>> = Result.success(emptyList())
+
+    /**
      * Root-relative card `src` → the absolute URL Coil can load.
      *
      * Resolving belongs to the provider because it is the only component that knows the current

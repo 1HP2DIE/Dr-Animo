@@ -53,6 +53,13 @@ interface AppContainer {
      * flows without the sync layer, which fall back to the original catalogue only.
      */
     val providerSync: ProviderSync? get() = null
+
+    /**
+     * On-demand search against the configured catalogues' own search endpoints. Hits are upserted
+     * into Room, so the local Browse query re-emits with them. Default no-op keeps previews and
+     * fakes offline.
+     */
+    suspend fun searchRemote(query: String): Int = 0
 }
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> {

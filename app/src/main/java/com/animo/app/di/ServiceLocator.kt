@@ -298,6 +298,7 @@ object ServiceLocator {
     private class MovieLinkBundle(
         val syncer: MovieLinkSyncer,
         val stream: MovieLinkStreamRepository,
+        val catalogue: com.animo.app.data.remote.provider.movielink.MovieLinkCatalogue,
     )
 
     private val movieLinkRef = java.util.concurrent.atomic.AtomicReference<MovieLinkBundle?>(null)
@@ -351,7 +352,7 @@ object ServiceLocator {
                     ?.equals(com.animo.app.domain.model.ContentKind.SERIES.name, ignoreCase = true)
             },
         )
-        movieLinkRef.set(MovieLinkBundle(syncer, stream))
+        movieLinkRef.set(MovieLinkBundle(syncer, stream, provider))
         AppLog.i("second catalogue registered")
     }
 
@@ -361,6 +362,7 @@ object ServiceLocator {
     private class CinemetaBundle(
         val syncer: com.animo.app.data.sync.CinemetaSyncer,
         val stream: com.animo.app.data.repo.CinemetaStreamRepository,
+        val client: com.animo.app.data.remote.provider.cinemeta.CinemetaClient,
     )
 
     private val cinemetaRef = java.util.concurrent.atomic.AtomicReference<CinemetaBundle?>(null)
@@ -412,9 +414,23 @@ object ServiceLocator {
             },
             log = AppLog::d,
         )
-        cinemetaRef.set(CinemetaBundle(syncer, stream))
+        cinemetaRef.set(CinemetaBundle(syncer, stream, client))
         AppLog.i("cinemeta catalogue registered")
     }
+
+    /**
+     * On-demand catalogue lookup for the Browse search box. Asks the catalogues that publish a
+     * search endpoint and upserts the hits into Room, so a title the bounded background sync has
+     * not reached yet still shows up for a query. Reads the refs at call time so it works whichever
+     * catalogues this build registered.
+     */
+    suspend fun searchRemote(query: String): Int =
+        com.animo.app.data.sync.RemoteSearch(
+            cinemeta = cinemetaRef.get()?.client,
+            movieLink = movieLinkRef.get()?.catalogue,
+            store = com.animo.app.data.sync.RoomCinemetaStore(animeDao),
+            log = AppLog::d,
+        ).search(query)
 
     /** Read by the UI to show Hindi counts and to trigger a Hindi sync; `null` until registered. */
     val hindiCatalog: HindiCatalog? get() = hindiCatalogRef.get()

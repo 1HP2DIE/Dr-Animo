@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
         override val streamRepository: StreamRepository get() = ServiceLocator.streamRepository
         override val hindiCatalog: HindiCatalog? get() = ServiceLocator.hindiCatalog
         override val providerSync: ProviderSync? get() = ServiceLocator.providerSync
+        override suspend fun searchRemote(query: String): Int = ServiceLocator.searchRemote(query)
     }
 
     /**

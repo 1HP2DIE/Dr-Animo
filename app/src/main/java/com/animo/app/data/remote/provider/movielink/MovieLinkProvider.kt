@@ -127,14 +127,21 @@ class MovieLinkProvider(
         val query = Normalize.cleanText(q)
         if (query.isEmpty()) return Result.success(emptyList())
         if (page > 1) return Result.success(emptyList())
+        return searchCards(query).map { cards -> hitsOf(cards) }
+    }
+
+    /** Raw search cards — kind and tags included — for the on-demand remote search upsert. */
+    override suspend fun searchCards(q: String): Result<List<MovieLinkCard>> {
+        val query = Normalize.cleanText(q)
+        if (query.isEmpty()) return Result.success(emptyList())
 
         val host = origin ?: return Result.failure(MovieLinkException("index host is not configured"))
         val url = host.newBuilder().addPathSegment(SEARCH_PATH).addQueryParameter("q", query).build()
 
         val html = fetch(url).getOrElse { return Result.failure(it) }
-        val hits = hitsOf(MovieLinkParser.cards(html))
-        log("search '$query': ${hits.size} hits")
-        return Result.success(hits)
+        val cards = MovieLinkParser.cards(html)
+        log("search '$query': ${cards.size} cards")
+        return Result.success(cards)
     }
 
     /**

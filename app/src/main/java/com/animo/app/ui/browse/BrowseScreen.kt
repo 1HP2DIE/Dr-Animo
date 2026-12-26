@@ -94,7 +94,9 @@ fun BrowseScreen(
     onOpenAnime: (Int) -> Unit = {},
 ) {
     val container = LocalAppContainer.current
-    val factory = remember(container) { browseViewModelFactory(container.animeRepository) }
+    val factory = remember(container) {
+        browseViewModelFactory(container.animeRepository) { query -> container.searchRemote(query) }
+    }
     val viewModel: BrowseViewModel = viewModel(factory = factory)
 
     val query by viewModel.query.collectAsStateWithLifecycle()
