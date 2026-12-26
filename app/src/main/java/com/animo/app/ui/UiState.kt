@@ -2,6 +2,7 @@ package com.animo.app.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.animo.app.data.sync.ProviderSync
+import com.animo.app.domain.model.Anime
 import com.animo.app.domain.repo.AnimeRepository
 import com.animo.app.domain.repo.HindiCatalog
 import com.animo.app.domain.repo.StreamRepository
@@ -60,8 +61,21 @@ interface AppContainer {
      * fakes offline.
      */
     suspend fun searchRemote(query: String): Int = 0
+
+    /**
+     * Resolves a working poster for a row whose catalogue image failed to load (e.g. an IMDb
+     * suggestion image) and writes it back to Room. Default no-op keeps previews offline.
+     */
+    suspend fun resolvePoster(anime: Anime): String? = null
 }
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> {
     error("LocalAppContainer was not provided. Wrap the UI in CompositionLocalProvider(LocalAppContainer provides …).")
 }
+
+/**
+ * Nullable view of [LocalAppContainer] for leaf composables (cards, previews) that can work without
+ * a container: returns `null` instead of throwing when nothing was provided.
+ */
+val LocalAppContainerOrNull: androidx.compose.runtime.ProvidableCompositionLocal<AppContainer?> =
+    androidx.compose.runtime.compositionLocalOf { null }

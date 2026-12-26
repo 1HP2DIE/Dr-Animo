@@ -432,6 +432,24 @@ object ServiceLocator {
             log = AppLog::d,
         ).search(query)
 
+    private val posterFallback: com.animo.app.data.sync.PosterFallback by lazy {
+        com.animo.app.data.sync.PosterFallback(client = httpClient, log = AppLog::d)
+    }
+
+    /**
+     * Recovers a working poster for a row whose catalogue image 404s: looks the title up on IMDb's
+     * keyless suggestion endpoint and writes the image URL back onto the row, so the card reloads.
+     * Returns the new URL, or `null` when the title has no poster there either.
+     */
+    suspend fun resolvePoster(animeId: Int, imdbId: String?, title: String, year: Int? = null): String? {
+        val id = imdbId?.trim().orEmpty()
+        if (!id.startsWith("tt")) return null
+        val row = animeDao.findById(animeId) ?: return null
+        val poster = posterFallback.resolve(id, row.title.ifBlank { title }, row.year ?: year) ?: return null
+        if (poster != row.poster) animeDao.updatePoster(animeId, poster)
+        return poster
+    }
+
     /** Read by the UI to show Hindi counts and to trigger a Hindi sync; `null` until registered. */
     val hindiCatalog: HindiCatalog? get() = hindiCatalogRef.get()
 

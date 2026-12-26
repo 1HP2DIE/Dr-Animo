@@ -90,6 +90,10 @@ interface AnimeDao {
     suspend fun countOriginal(): Int
 
     /** Hindi titles only: the two Hindi bands, so MovieLink rows are not counted as dub. */
+    /** Writes a corrected poster URL onto one row. Used by the poster fallback. */
+    @Query("UPDATE anime SET poster = :poster WHERE id = :id")
+    suspend fun updatePoster(id: Int, poster: String)
+
     @Query("SELECT COUNT(*) FROM anime WHERE id BETWEEN :min AND :max")
     suspend fun countInBand(min: Int, max: Int): Int
 

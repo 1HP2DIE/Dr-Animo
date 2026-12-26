@@ -8,12 +8,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import com.animo.app.data.sync.ProviderSync
 import com.animo.app.di.ServiceLocator
+import com.animo.app.domain.model.Anime
 import com.animo.app.domain.repo.AnimeRepository
 import com.animo.app.domain.repo.HindiCatalog
 import com.animo.app.domain.repo.StreamRepository
 import com.animo.app.ui.AnimoNavHost
 import com.animo.app.ui.AppContainer
 import com.animo.app.ui.LocalAppContainer
+import com.animo.app.ui.LocalAppContainerOrNull
 import com.animo.app.ui.common.AppWindowRef
 import com.animo.app.ui.player.PipState
 import com.animo.app.ui.theme.AnimoTheme
@@ -39,6 +41,8 @@ class MainActivity : ComponentActivity() {
         override val hindiCatalog: HindiCatalog? get() = ServiceLocator.hindiCatalog
         override val providerSync: ProviderSync? get() = ServiceLocator.providerSync
         override suspend fun searchRemote(query: String): Int = ServiceLocator.searchRemote(query)
+        override suspend fun resolvePoster(anime: Anime): String? =
+            ServiceLocator.resolvePoster(anime.id, anime.imdbId, anime.title, anime.year)
     }
 
     /**
@@ -83,7 +87,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             AnimoTheme {
-                CompositionLocalProvider(LocalAppContainer provides container) {
+                CompositionLocalProvider(
+                    LocalAppContainer provides container,
+                    LocalAppContainerOrNull provides container,
+                ) {
                     AnimoNavHost()
                 }
             }

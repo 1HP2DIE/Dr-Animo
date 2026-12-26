@@ -25,6 +25,8 @@ object TmdbWire {
         val title: String,
         val qid: String?,
         val year: Int?,
+        /** IMDb's own poster URL (`i.imageUrl`) when the suggestion carries one. */
+        val poster: String? = null,
     ) {
         /** IMDb `qid` → media kind; `null` when the entry is neither a film nor a series. */
         val isSeries: Boolean? get() = seriesOfQid(qid)
@@ -85,6 +87,7 @@ object TmdbWire {
                 title = title,
                 qid = obj.str("qid"),
                 year = obj.int("y"),
+                poster = obj.obj("i")?.str("imageUrl")?.takeIf { it.startsWith("http") },
             )
         }.distinctBy { it.imdbId }
     }

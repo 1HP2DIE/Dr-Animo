@@ -21,7 +21,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,12 +42,14 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.animo.app.R
 import com.animo.app.domain.model.Anime
+import com.animo.app.ui.LocalAppContainerOrNull
 import com.animo.app.ui.theme.AnimoPalette
 import com.animo.app.ui.theme.LightPosterGradientBottom
 import com.animo.app.ui.theme.LightPosterGradientTop
 import com.animo.app.ui.theme.AnimoTheme
 import com.animo.app.ui.theme.LocalIsDarkTheme
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 private val CardShape = RoundedCornerShape(14.dp)
 
@@ -69,6 +75,26 @@ fun rememberAnimeClick(animeId: Int, onOpenAnime: (Int) -> Unit): () -> Unit =
  * The gradient placeholder + initials render underneath the image, so a missing URL, a 403 and a
  * loading frame all look identical — never a white flash.
  */
+/**
+ * One-shot poster recovery for a card whose catalogue image failed to load: asks the container to
+ * resolve an IMDb poster for the row and write it back to Room, which re-emits the card. Returns
+ * `null` when the row has no IMDb id, or when no container was provided (previews).
+ */
+@Composable
+private fun rememberPosterRecover(anime: Anime): (() -> Unit)? {
+    val container = LocalAppContainerOrNull.current
+    val scope = rememberCoroutineScope()
+    val imdbId = anime.imdbId
+    if (container == null || imdbId.isNullOrBlank()) return null
+    var tried by remember(anime.id) { mutableStateOf(false) }
+    return {
+        if (!tried) {
+            tried = true
+            scope.launch { container.resolvePoster(anime) }
+        }
+    }
+}
+
 @Composable
 fun AnimeCard(
     anime: Anime,
@@ -79,6 +105,7 @@ fun AnimeCard(
     titleLines: Int = 2,
 ) {
     val dark = LocalIsDarkTheme.current
+    val recoverPoster = rememberPosterRecover(anime)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -111,6 +138,7 @@ fun AnimeCard(
                     contentDescription = stringResource(R.string.ui_content_desc_poster, anime.title),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize(),
+                    onError = { recoverPoster?.invoke() },
                 )
             }
             // Only a hint of scrim: enough to seat the tags, not enough to grey the art.
@@ -189,6 +217,7 @@ fun ContinueWatchingCard(
     /** 0..1 resume fraction, or `null` when no usable progress is stored for this series. */
     progress: Float? = null,
 ) {
+    val recoverPoster = rememberPosterRecover(anime)
     val fraction = progress?.coerceIn(0f, 1f)
     val percent = fraction?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
     val label = when {
@@ -233,6 +262,7 @@ fun ContinueWatchingCard(
                 contentDescription = stringResource(R.string.ui_content_desc_backdrop, anime.title),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),
+                onError = { recoverPoster?.invoke() },
             )
         }
         Box(Modifier.matchParentSize().background(AnimoPalette.backdropTitleScrim))
