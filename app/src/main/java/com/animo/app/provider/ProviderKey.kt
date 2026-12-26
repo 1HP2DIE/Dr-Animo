@@ -75,6 +75,8 @@ enum class ProviderKey(val slot: String) {
     /** Movie/TV + anime fallback: Vidly player API origin and the player origin its CDN allows. */
     VIDLY_HOST("vidly_host"),
     VIDLY_ORIGIN("vidly_origin"),
+    /** Movie/TV fallback: VixSrc API/embed origin (same host serves the API, embed and playlist). */
+    VIXSRC_HOST("vixsrc_host"),
 
     /** Community opening/ending timestamps, for sources that publish no markers. */
     SKIP_TIMES_API("skip_api"),

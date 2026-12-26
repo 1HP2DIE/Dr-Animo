@@ -24,7 +24,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * ## The chain
  * Cinemeta is metadata only: a row carries the TMDB id and IMDb id, and the streams come from the
- * configured fallback servers (Vidly, VidZee, VidNest, Castle, NetMirror, MovieBox). Because the
+ * configured fallback servers (Vidly, VixSrc, VidZee, VidNest, Castle, NetMirror, MovieBox). Because the
  * row already knows its TMDB id, [SourceRequest.tmdbId] is filled in and the TMDB-keyed sources
  * skip the title → IMDb → Cinemeta lookup chain entirely.
  *
