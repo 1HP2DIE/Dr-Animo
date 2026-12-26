@@ -131,9 +131,18 @@ class MovieBoxClient(
             Request.Builder()
                 .url(
                     "$base/subject/play?subjectId=${subjectId.encoded()}&se=$season&ep=$episode" +
-                        "&detailPath=${detailPath.encoded()}&host=$host",
+                        "&detailPath=${detailPath.encoded()}&host=$host&streamSignType=1",
                 )
-                .headers(metadataHeaders(withAuth = true).newBuilder().set("Referer", referer).build())
+                .headers(
+                    metadataHeaders(withAuth = true).newBuilder()
+                        .set("Referer", referer)
+                        // Headers the live site's player adds on `/subject/play`.
+                        .set("X-Vip-Restrict", "1")
+                        .set("X-No-High-Risk-Restrict", "0")
+                        .set("x-fetc-url", "h5sec ")
+                        .set("x-fetch-thief", "everyday ")
+                        .build(),
+                )
                 .get()
                 .build()
         }

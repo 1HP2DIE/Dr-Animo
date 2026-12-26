@@ -47,8 +47,12 @@ import kotlinx.coroutines.withContext
  *
  * ## Playback
  * Streams are progressive MP4 (sorted by resolution, `vipLocked` skipped when a free rendition
- * exists). The preferred rendition is [PlayableStream.masterUrl]; the others become
- * [PlayableStream.alternates]. Subtitles are mapped from `/subject/caption` (SRT, side-car).
+ * exists). MovieBox's own promotional placeholder (a 23 s `id:"1"` clip on `macdn.aoneroom.com`,
+ * served instead of the title) is filtered out by [MovieBoxProtocol.isPromoStream]; when only
+ * that placeholder is returned, resolution fails with "only a promotional placeholder" so the
+ * fallback chain moves on. The preferred rendition is [PlayableStream.masterUrl]; the others
+ * become [PlayableStream.alternates]. Subtitles are mapped from `/subject/caption` (SRT,
+ * side-car).
  *
  * ## Failure contract
  * `languages` returns an empty list on any failure; `resolve` maps every error onto
@@ -150,8 +154,16 @@ class MovieBoxSource(
             episode = target.episode,
             isSeries = target.isSeries,
         )
-        val streams = pickStreams(play)
-        if (streams.isEmpty()) throw ResolveException.NotFound("MovieBox returned no playable stream")
+        val streams = pickStreams(play, target.detail.duration)
+        if (streams.isEmpty()) {
+            val placeholders = play.streams.filter { it.url.isNotBlank() }
+            val onlyPromo = placeholders.isNotEmpty() &&
+                placeholders.all { MovieBoxProtocol.resolveStream(it, target.detail.duration) == null }
+            throw ResolveException.NotFound(
+                if (onlyPromo) "MovieBox returned only a promotional placeholder"
+                else "MovieBox returned no playable stream",
+            )
+        }
         val best = streams.first()
         val refererValue = box.refererFor(
             subjectId = subjectId,
@@ -354,9 +366,16 @@ class MovieBoxSource(
             ?: dubs.firstOrNull()
     }
 
-    private fun pickStreams(play: MovieBoxPlay): List<MovieBoxStream> {
-        val free = play.streams.filter { !it.vipLocked }
-        val pool = free.ifEmpty { play.streams }
+    /**
+     * Real renditions only: promo/placeholder streams are dropped (see
+     * [MovieBoxProtocol.isPromoStream]); a signed `urlprefix=` in `signCookie` is expanded into the
+     * real manifest URL before filtering. `vipLocked` entries are used only when no free stream
+     * exists.
+     */
+    internal fun pickStreams(play: MovieBoxPlay, subjectDuration: Long? = null): List<MovieBoxStream> {
+        val real = play.streams.mapNotNull { MovieBoxProtocol.resolveStream(it, subjectDuration) }
+        val free = real.filter { !it.vipLocked }
+        val pool = free.ifEmpty { real }
         return pool
             .filter { it.url.isNotBlank() }
             .sortedWith(
