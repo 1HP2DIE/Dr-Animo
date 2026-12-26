@@ -57,10 +57,11 @@ The app is built with Kotlin 2.0.21, Jetpack Compose (Material 3) and AGP 8.7.3,
 
 ### Catalogues and sync
 
-- Three built-in catalogues, each with its own provider entry and sync control:
+- Four built-in catalogues, each with its own provider entry and sync control:
   - **Anime** — the main catalogue from the Anikoto API: airing and finished anime, SUB and DUB where the source provides them.
   - **Hindi** — two Hindi-dub sources merged into one catalogue (`toono.app` and `rareanimes.foo`), covering Hindi-dubbed anime and films.
   - **Movies & Series** — the MovieLink film/series index (films, series and dramas, language-tagged; Tamil, Telugu, Hindi and others).
+  - **Cinemeta** — a keyless movie/TV catalogue (popular, new and top-rated catalogs) with full metadata, episode lists and **TMDB ids** stored on each row, so the TMDB-keyed stream servers resolve directly without a title lookup.
 - Providers page (Settings ▸ Providers): each provider with what it carries (Anime / Movie / Series), language tags, its servers, title count, an Auto / Manual / Off switch and its own Sync now button.
 - Background delta sync through WorkManager every 6 hours: only Auto providers are fetched, one provider failing does not stop the others, and the original catalogue stops walking pages as soon as the tail is unchanged.
 - Episode backfill policy: airing/upcoming shows weekly, missing-episode gaps weekly, completed shows never, finished shows with no detail only when opened. A quiet check runs about 20 seconds after app start for airing titles and favourites.
@@ -71,7 +72,7 @@ The app is built with Kotlin 2.0.21, Jetpack Compose (Material 3) and AGP 8.7.3,
 - Local FTS4 search over title, alternative title, alternate titles, native title, genres and studios; all filtering runs on-device against Room.
 - Filters: genre (multi-select), year range and decade chips, type, airing status, "Has dub", "Hindi dub only", kind (Anime / Movie / Series) and language.
 - Sorts: Recent, Title A–Z / Z–A, Year newest/oldest and Score; right-edge A–Z rail with tap or drag scrub; paged grid.
-- Home shelves: continue watching, new Hindi dubs, recently updated, top rated, airing today / this week, favourites; pull-to-refresh runs a delta sync.
+- Home shelves: continue watching, new Hindi dubs, Movies & TV (Cinemeta), recently updated, top rated, airing today / this week, favourites; pull-to-refresh runs a delta sync.
 - Title page: poster, metadata, synopsis, tappable genre shortcuts, episode grid with per-episode progress and SUB/DUB/HINDI tags, resume row, favourite heart and download button.
 - Schedule tab: the coming week of releases in your time zone, with an "Out" state once an episode has aired.
 - Favourites tab and heart on any title; Library tab with a continue-watching rail and full per-episode history (progress bar and time ago).
@@ -166,6 +167,7 @@ Playback (StreamRepository routes by animeId band)
   animeId >= 0      Anime:  S1 megaplay → S2 alternate → S3 mirror → S4 archive
   Hindi id band     Hindi:  toono / rareanimes → embed → juicy decode → master.m3u8
   MovieLink id band Films:  /p/<token> → window.__PD2 → MP4 (progressive) or HLS
+  Cinemeta id band  Movies: TMDB id → Vidly / VidZee / VidNest / Castle / NetMirror / MovieBox
                                      │
                                      ▼
                     Media3/ExoPlayer + per-playback OkHttpDataSource
@@ -174,7 +176,7 @@ Playback (StreamRepository routes by animeId band)
 
 **Endpoint vault.** `secrets/providers.properties` (git-ignored) is the only place a real host exists. The Gradle task `generateProviderVault` encrypts it with AES-256-GCM into `assets/pv.bin` and emits the 32-byte key as four masked 64-bit chunks in generated Kotlin. Runtime resolution is one decrypt at startup and a map lookup per request; a build without the secrets file still succeeds and produces an empty vault, so provider calls fail with "not provisioned" instead of shipping placeholder hosts.
 
-**Sync.** `WorkManager` runs `SyncWorker` every 6 hours (`SyncScheduler`, `KEEP` so reopening the app never resets the schedule). For the Anime catalogue, `CatalogSyncer` walks `/recent-anime` newest-first and stops as soon as a few consecutive pages are unchanged; `RequestGate` enforces 2.2 s between request starts and honours `x-ratelimit-remaining` / `x-ratelimit-reset`. `MovieLinkSyncer` walks up to 25 listing pages per run and keeps a cursor, wrapping at the end because the listing is newest-first. Hindi sync merges `toono.app` and `rareanimes.foo` into one catalogue. `ProviderSync` reads each provider's Auto / Manual / Off preference, skips OFF entirely, and lets one provider's failure pass without stopping the rest. `SyncPolicy` decides when an episode list is worth another request; `AiredSyncWorker` runs a small pass after each app start.
+**Sync.** `WorkManager` runs `SyncWorker` every 6 hours (`SyncScheduler`, `KEEP` so reopening the app never resets the schedule). For the Anime catalogue, `CatalogSyncer` walks `/recent-anime` newest-first and stops as soon as a few consecutive pages are unchanged; `RequestGate` enforces 2.2 s between request starts and honours `x-ratelimit-remaining` / `x-ratelimit-reset`. `MovieLinkSyncer` walks up to 25 listing pages per run and keeps a cursor, wrapping at the end because the listing is newest-first. `CinemetaSyncer` walks the six movie/series catalogs a bounded number of pages per run and keeps a cursor across them. Hindi sync merges `toono.app` and `rareanimes.foo` into one catalogue. `ProviderSync` reads each provider's Auto / Manual / Off preference, skips OFF entirely, and lets one provider's failure pass without stopping the rest. `SyncPolicy` decides when an episode list is worth another request; `AiredSyncWorker` runs a small pass after each app start.
 
 **Read.** Every screen reads Room `Flow`s. The catalogue is an FTS4 external-content index (`unicode61`) over title, alternative, alternate titles, native title, genres and studios. Browse and search build one parameterised SQL statement (`FilterSql`) with every value bound as an argument; cold start renders with zero network.
 
@@ -183,6 +185,8 @@ Playback (StreamRepository routes by animeId band)
 - **Megaplay (Server 1).** GET the embed page with an allowlisted referer, parse `data-id`, call `getSources`/`getSourcesNew` with `X-Requested-With`, AES-256-CBC decrypt `enc`, and play the resulting `master.m3u8`. The CDN gate is the allowlist referer (`?token=` is not required); a soft-410 page means the referer was rejected, so the resolver rotates referers and can refresh the `/domains` allowlist (6 h TTL, known values kept as fallback). Segment extensions rotate but the payload is MPEG-TS, so the extractor sniffs it. A 15-minute resolve cache backs this; a 403/410 during playback invalidates it and triggers one re-resolve.
 - **Hindi.** An episode page or player link becomes an embed, the embed's `_juicycodes(...)` payload is decoded by a pure-Kotlin port of the host's decoder (no JavaScript engine), and the resulting JW Player `sources.file` is played. The CDN family gates on `Accept-Language` plus UA.
 - **MovieLink.** The `/p/<token>` shell embeds `window.__PD2` with an HLS `master` and an `mp4` URL. The app prefers the progressive MP4 (Range-capable, no per-request headers) and falls back to HLS. A 400 means the token aged out and the title page is re-read for a fresh link; 403 is terminal.
+- **Vidly (Server 11).** The player page is fetched once per title/episode to mint a per-render token, then `/api/sources` answers a `v1.<base64url>` envelope that is decrypted offline (12-byte nonce + keyed XOR keystream). The default `orbit` server is a multi-audio HLS master that requires `Referer`/`Origin` on every request; the `prism` server is a signed MP4 flagged `noReferrer`, so its stream carries a blank referer and Media3 sends neither header. TMDB-keyed for movies/TV and AniList-keyed for anime; no API key, no login.
+- **Cinemeta.** Keyless metadata only: catalog pages (`top` / `year` / `imdbRating` for movie and series, `skip` paging) and per-title meta with `videos[]` for the episode list. Rows store `tmdbId` and `imdbId`, so the TMDB-keyed servers skip the title → IMDb → Cinemeta lookup chain.
 - **Playback headers.** Each playback gets its own `OkHttpDataSource.Factory` — a shared one would leak one host's headers onto another host's segments. The same header map is sent to playlist, variants and segments, with a 5-retry backoff policy and HLS chunkless preparation.
 
 **Transport ladder.** All third-party hosts go through `TransportRouter`: `OkHttpTransportChannel` first, then `WebViewChannel` (an off-screen System WebView that solves a JS challenge, leaves the clearance cookie in Chromium's `CookieManager`, and replays the request over OkHttp). `HostBudget` paces requests per host (800 ms minimum, exponential backoff capped at 30 s); a Wi-Fi ↔ mobile switch clears cookies, warm-up marks and cooldowns because those are tied to the previous network.
