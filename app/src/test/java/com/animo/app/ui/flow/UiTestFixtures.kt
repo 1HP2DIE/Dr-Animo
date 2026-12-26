@@ -97,6 +97,7 @@ class FakeAnimeRepository(
     var recentOriginalOverride: List<Anime>? = null,
     var recentHindiOverride: List<Anime>? = null,
     var topRatedOverride: List<Anime>? = null,
+    var recentCinemetaOverride: List<Anime>? = null,
     /** Keeps Home in UiState.Loading by never completing a shelf flow. */
     var stallShelves: Boolean = false,
 ) : AnimeRepository {
@@ -129,6 +130,9 @@ class FakeAnimeRepository(
 
     override fun observeTopRated(limit: Int): Flow<List<Anime>> =
         if (stallShelves) emptyFlow() else flowOf(topRatedOverride ?: animeById.values.take(limit))
+
+    override fun observeRecentCinemeta(limit: Int): Flow<List<Anime>> =
+        if (stallShelves) emptyFlow() else flowOf(recentCinemetaOverride ?: emptyList())
 
     override suspend fun counts(): CatalogueCounts = countsValue
 
@@ -203,7 +207,8 @@ class FakeAnimeRepository(
                 (!filters.hasDub || anime.dubCount != null) &&
                 (!filters.hindiOnly || anime.id < 0) &&
                 (filters.kinds.isEmpty() || anime.contentKind in filters.kinds) &&
-                (filters.languages.isEmpty() || anime.language in filters.languages)
+                (filters.languages.isEmpty() || anime.language in filters.languages) &&
+                (filters.providers.isEmpty() || anime.providerId in filters.providers)
         }
         return when (filters.sort) {
             SortOrder.TITLE_ASC -> filtered.sortedBy { it.title }
