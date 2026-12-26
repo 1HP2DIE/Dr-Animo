@@ -69,6 +69,10 @@ fun PlayerHost(
     resizeMode: Int = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
     /** A single MP4/MKV file rather than an HLS playlist. */
     progressive: Boolean = false,
+    /** A DASH manifest (`.mpd`) rather than an HLS playlist. */
+    dash: Boolean = false,
+    /** Source-specific headers (e.g. a signed `Cookie`) applied to manifest and segments. */
+    headers: Map<String, String> = emptyMap(),
     /** Audio language to pick inside a multi-audio file. */
     preferredAudioLanguage: String? = null,
 ) {
@@ -77,7 +81,7 @@ fun PlayerHost(
     val scope = rememberCoroutineScope()
     val client = Media3Factory.playbackClient
 
-    var source by remember(masterUrl, referer, userAgent) {
+    var source by remember(masterUrl, referer, userAgent, headers) {
         mutableStateOf(
             ActiveSource(
                 masterUrl = masterUrl,
@@ -85,6 +89,8 @@ fun PlayerHost(
                 userAgent = userAgent,
                 startPositionMs = startPositionMs.coerceAtLeast(0L),
                 progressive = progressive,
+                dash = dash,
+                headers = headers,
                 audioLanguage = preferredAudioLanguage,
             ),
         )
@@ -110,6 +116,8 @@ fun PlayerHost(
             client = client,
             mediaId = source.masterUrl,
             progressive = source.progressive,
+            dash = source.dash,
+            headers = source.headers,
             preferredAudioLanguage = source.audioLanguage,
         )
     }
@@ -177,6 +185,8 @@ fun PlayerHost(
                             userAgent = fresh.userAgent,
                             startPositionMs = position,
                             progressive = fresh.container == com.animo.app.domain.model.StreamContainer.PROGRESSIVE,
+                            dash = fresh.container == com.animo.app.domain.model.StreamContainer.DASH,
+                            headers = fresh.headers,
                             audioLanguage = fresh.preferredAudioLanguage,
                         )
                     } else {
@@ -251,6 +261,8 @@ fun PlayerHost(
             userAgent = swap.stream.userAgent,
             startPositionMs = swap.positionMs.coerceAtLeast(0L),
             progressive = swap.stream.container == com.animo.app.domain.model.StreamContainer.PROGRESSIVE,
+            dash = swap.stream.container == com.animo.app.domain.model.StreamContainer.DASH,
+            headers = swap.stream.headers,
             audioLanguage = swap.stream.preferredAudioLanguage,
         )
     }
@@ -294,5 +306,7 @@ private data class ActiveSource(
     val userAgent: String,
     val startPositionMs: Long,
     val progressive: Boolean = false,
+    val dash: Boolean = false,
+    val headers: Map<String, String> = emptyMap(),
     val audioLanguage: String? = null,
 )

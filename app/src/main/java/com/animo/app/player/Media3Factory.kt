@@ -13,6 +13,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -73,7 +74,7 @@ object Media3Factory {
      * Sending Accept-Language to megaplay as well is harmless (it is not in any allowlist check),
      * so one header map keeps both families working instead of splitting the player contract.
      */
-    fun headers(referer: String): Map<String, String> = buildMap {
+    fun headers(referer: String, extra: Map<String, String> = emptyMap()): Map<String, String> = buildMap {
         // A blank referer means "this host rejects a Referer" (Vidly's prism MP4 answers 429 when
         // one is sent), so neither Referer nor Origin is attached.
         if (referer.isNotBlank()) {
@@ -82,15 +83,18 @@ object Media3Factory {
         }
         put("Accept", "*/*")
         put("Accept-Language", ACCEPT_LANGUAGE)
+        // The source's own headers win: they are what its CDN asked for (e.g. a signed Cookie).
+        putAll(extra)
     }
 
     fun dataSourceFactory(
         referer: String,
         userAgent: String = DEFAULT_USER_AGENT,
         client: OkHttpClient = playbackClient,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): OkHttpDataSource.Factory = OkHttpDataSource.Factory(client)
         .setUserAgent(userAgent)
-        .setDefaultRequestProperties(headers(referer))
+        .setDefaultRequestProperties(headers(referer, extraHeaders))
 
     fun mediaItem(masterUrl: String, mediaId: String = masterUrl): MediaItem =
         MediaItem.Builder()
@@ -124,6 +128,18 @@ object Media3Factory {
         .setLoadErrorHandlingPolicy(policy)
         .createMediaSource(item)
 
+    /**
+     * DASH (MPD) source. The data source factory carries the same default request properties as
+     * HLS, so a manifest's own `Cookie`/`Referer` gate also applies to every segment it names.
+     */
+    fun dashSource(
+        dataSourceFactory: DataSource.Factory,
+        item: MediaItem,
+        policy: LoadErrorHandlingPolicy = errorPolicy(),
+    ): DashMediaSource = DashMediaSource.Factory(dataSourceFactory)
+        .setLoadErrorHandlingPolicy(policy)
+        .createMediaSource(item)
+
     fun newPlayer(context: Context, mediaSourceFactory: MediaSourceFactory): ExoPlayer =
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -151,6 +167,10 @@ object Media3Factory {
         mediaId: String = masterUrl,
         /** A single MP4/MKV file instead of an HLS playlist. */
         progressive: Boolean = false,
+        /** A DASH manifest (`.mpd`) instead of an HLS playlist. */
+        dash: Boolean = false,
+        /** Source-specific headers (e.g. a signed `Cookie`) applied to manifest and segments. */
+        headers: Map<String, String> = emptyMap(),
         /** Language to pick inside a multi-audio file; `null` keeps the file's default. */
         preferredAudioLanguage: String? = null,
     ): ExoPlayer {
@@ -160,7 +180,7 @@ object Media3Factory {
         // other response through untouched.
         val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(
             context,
-            PngUnwrapDataSource.Factory(dataSourceFactory(referer, userAgent, client)),
+            PngUnwrapDataSource.Factory(dataSourceFactory(referer, userAgent, client, headers)),
         )
         val policy = errorPolicy()
         val player = newPlayer(
@@ -169,13 +189,13 @@ object Media3Factory {
         )
         val item = mediaItem(masterUrl, mediaId)
         player.setMediaSource(
-            if (progressive) {
+            when {
                 // Matroska and MP4 extractors are both in the default set; the file sniffs itself.
-                ProgressiveMediaSource.Factory(dataSourceFactory)
+                progressive -> ProgressiveMediaSource.Factory(dataSourceFactory)
                     .setLoadErrorHandlingPolicy(policy)
                     .createMediaSource(item)
-            } else {
-                hlsSource(dataSourceFactory, item, policy)
+                dash -> dashSource(dataSourceFactory, item, policy)
+                else -> hlsSource(dataSourceFactory, item, policy)
             },
         )
         if (preferredAudioLanguage != null) {
