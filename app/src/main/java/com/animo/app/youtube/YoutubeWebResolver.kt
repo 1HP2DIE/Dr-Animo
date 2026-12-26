@@ -20,6 +20,8 @@ import com.animo.app.AppLog
 import com.animo.app.net.webview.WindowSlot
 import com.animo.app.net.webview.currentWindowHost
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -34,18 +36,19 @@ import okhttp3.Request
  * Playback fallback for videos the InnerTube `player` call refuses.
  *
  * YouTube's public apps API answers "Sign in to confirm you're not a bot" for an increasing share
- * of videos and IPs; the *web* player still plays them because the page's own JavaScript holds the
- * signature/n deciphering and session cookies. So when [YoutubeClient.playerInfo] fails, this loads
- * the watch page in the same kind of throw-away, fully invisible System WebView the transport
- * ladder already uses (1 px, transparent, attached to the activity decor while it loads — no app UI
- * is rendered in it and no JavaScript bridge is registered), lets the web player start, and reads
- * the signed `googlevideo.com/videoplayback` URLs it requests. Those URLs go straight to the native
- * Media3 player — the WebView never shows the video.
+ * of videos and IPs — on Android that gate can also depend on the OkHttp TLS/HTTP fingerprint,
+ * while YouTube's own Chromium network stack in the System WebView is treated as a real browser.
+ * So when [YoutubeClient.playerInfo] fails, this loads the mobile watch page in the same kind of
+ * throw-away, fully invisible System WebView the transport ladder already uses (1 px, transparent,
+ * attached to the activity decor while it loads — no app UI is rendered in it and no JavaScript
+ * bridge is registered) and, from that page's origin, runs the VISIONOS player request with the
+ * page's visitor id (`X-Goog-Visitor-Id`). The answer carries plain `googlevideo` URLs (up to
+ * 1080p) that go straight to the native Media3 player — the WebView never shows the video.
  *
- * Metadata (title, author, duration, format table) comes from the watch page's
- * `ytInitialPlayerResponse`, which is present even when the API is gated; the captured URLs are
- * merged into it by itag. Bounded by [timeoutMs], one WebView per resolve, destroyed in `finally`,
- * and every failure degrades to "no fallback" so the caller shows the original API error.
+ * If that request is refused too, the page's own player is nudged to start and the signed
+ * `googlevideo.com/videoplayback` URLs it requests are captured instead, merged into the watch
+ * page's format table by itag. Bounded by [timeoutMs], one WebView per resolve, destroyed in
+ * `finally`, and every failure degrades to "no fallback" so the caller shows the original API error.
  */
 class YoutubeWebResolver(
     context: Context,
@@ -101,9 +104,10 @@ class YoutubeWebResolver(
     }.onFailure { AppLog.w("youtube: watch page fetch failed", it) }.getOrNull()
 
     /**
-     * Loads the mobile watch page in an invisible WebView and returns either the page's own player
-     * response (mobile web answers with plain signed URLs — best case) or the signed googlevideo
-     * URLs captured from the player's own media requests.
+     * Loads the mobile watch page in an invisible WebView and returns either the VISIONOS player
+     * response fetched from the page's Chromium origin (plain signed URLs, up to 1080p — the
+     * reliable path), or the signed googlevideo URLs captured from the web player's own media
+     * requests when that response is refused as well.
      */
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun captureFromWebView(
@@ -111,7 +115,8 @@ class YoutubeWebResolver(
         info: YoutubeStreamInfo?,
     ): Pair<YoutubeStreamInfo?, Map<Int, CapturedUrl>> = withContext(Dispatchers.Main.immediate) {
         val captured = ConcurrentHashMap<Int, CapturedUrl>()
-        val pageStream = java.util.concurrent.atomic.AtomicReference<YoutubeStreamInfo?>(null)
+        val pageStream = AtomicReference<YoutubeStreamInfo?>(null)
+        val visRefused = AtomicBoolean(false)
         val webView = try {
             newWebView()
         } catch (error: Throwable) {
@@ -137,18 +142,7 @@ class YoutubeWebResolver(
                     view?.evaluateJavascript(PROBE_JS) { raw ->
                         AppLog.d("youtube: watch page probe=${raw?.take(180)}")
                     }
-                    view?.evaluateJavascript(EXTRACT_PLAYER_JS) { raw ->
-                        if (pageStream.get() != null) return@evaluateJavascript
-                        val payload = decodeJsString(raw) ?: return@evaluateJavascript
-                        val root = runCatching { Json.parseToJsonElement(payload) as? JsonObject }
-                            .getOrNull() ?: return@evaluateJavascript
-                        val parsed = runCatching { YoutubeParsers.parsePlayer(root, videoId) }
-                            .getOrNull() ?: return@evaluateJavascript
-                        if (parsed.formats.isNotEmpty() && parsed.playback(null, false) != null) {
-                            pageStream.set(parsed)
-                            AppLog.d("youtube: web page player response OK (${parsed.formats.size} formats)")
-                        }
-                    }
+                    view?.evaluateJavascript(visionosFetchJs(videoId), null)
                 }
 
                 override fun onReceivedError(
@@ -170,7 +164,42 @@ class YoutubeWebResolver(
             withTimeoutOrNull(timeoutMs) {
                 var ticks = 0
                 while (pageStream.get() == null && !hasPlayableSet(captured, info)) {
-                    // The player sometimes waits for a gesture before fetching media; a muted
+                    if (visRefused.get()) break
+                    if (ticks % 2 == 0) {
+                        runCatching {
+                            webView.evaluateJavascript("window.__ytVis||''") { raw ->
+                                if (pageStream.get() != null) return@evaluateJavascript
+                                val payload = decodeJsString(raw) ?: return@evaluateJavascript
+                                val root = runCatching {
+                                    Json.parseToJsonElement(payload) as? JsonObject
+                                }.getOrNull() ?: return@evaluateJavascript
+                                if (root.containsKey("error")) {
+                                    AppLog.w("youtube: web fetch failed ${root.toString().take(160)}")
+                                    visRefused.set(true)
+                                    return@evaluateJavascript
+                                }
+                                val parsed = runCatching {
+                                    YoutubeParsers.parsePlayer(root, videoId)
+                                }
+                                val stream = parsed.getOrNull()
+                                if (stream != null && stream.formats.isNotEmpty() &&
+                                    stream.playback(null, false) != null
+                                ) {
+                                    pageStream.set(stream)
+                                    AppLog.d(
+                                        "youtube: web fetch player response OK (${stream.formats.size} formats)",
+                                    )
+                                } else {
+                                    AppLog.w(
+                                        "youtube: web fetch player refused: " +
+                                            (parsed.exceptionOrNull()?.message ?: "no formats"),
+                                    )
+                                    visRefused.set(true)
+                                }
+                            }
+                        }
+                    }
+                    // The page player sometimes waits for a gesture before fetching media; a muted
                     // play() from page JS is allowed by the WebSettings flag above.
                     if (ticks % 4 == 0) {
                         runCatching { webView.evaluateJavascript(NUDGE_PLAY_JS, null) }
@@ -180,7 +209,7 @@ class YoutubeWebResolver(
                 }
             }
             AppLog.d(
-                "youtube: web fallback done page=${pageStream.get() != null} itags=${captured.keys.sorted()}",
+                "youtube: web fallback done fetch=${pageStream.get() != null} itags=${captured.keys.sorted()}",
             )
         } catch (error: Throwable) {
             AppLog.w("youtube: web fallback failed", error)
@@ -190,6 +219,42 @@ class YoutubeWebResolver(
         }
         pageStream.get() to captured.toMap()
     }
+
+    /**
+     * Runs the VISIONOS player request from inside the loaded m.youtube.com page, so it rides the
+     * WebView's Chromium network stack and shared browser cookies. It fetches the watch page's
+     * visitor id first (`X-Goog-Visitor-Id`), then stores a trimmed player response (only the
+     * fields [YoutubeParsers.parsePlayer] reads) in `window.__ytVis`.
+     */
+    private fun visionosFetchJs(videoId: String): String =
+        "(async function(){try{" +
+            "var r=await fetch('https://m.youtube.com/watch?v=$videoId&hl=en',{credentials:'include'});" +
+            "var html=await r.text();" +
+            "var m=Array.from(html.matchAll(/\"VISITOR_DATA\":\"([^\"]+)\"/g)).map(function(x){return x[1]});" +
+            "var visitor=m.sort(function(a,b){return b.length-a.length})[0]||'';" +
+            "var ua='${YoutubeClient.VISIONOS_UA}';" +
+            "var body={context:{client:{clientName:'VISIONOS',clientVersion:'${YoutubeClient.VISIONOS_VERSION}'," +
+            "deviceMake:'Apple',deviceModel:'RealityDevice17,1',userAgent:ua,osName:'visionOS'," +
+            "osVersion:'26.5.23O471',hl:'en',timeZone:'UTC',utcOffsetMinutes:0}},videoId:'$videoId'," +
+            "playbackContext:{contentPlaybackContext:{html5Preference:'HTML5_PREF_WANTS'}}," +
+            "contentCheckOk:true,racyCheckOk:true};" +
+            "var pr=await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false'," +
+            "{method:'POST',credentials:'include',headers:{'content-type':'application/json'," +
+            "'X-YouTube-Client-Name':'101','X-YouTube-Client-Version':'${YoutubeClient.VISIONOS_VERSION}'," +
+            "'X-Goog-Visitor-Id':visitor,'Origin':'https://www.youtube.com'},body:JSON.stringify(body)});" +
+            "var d=await pr.json();var ps=d.playabilityStatus||{};" +
+            "if(ps.status!=='OK'){window.__ytVis=JSON.stringify({playabilityStatus:ps});return;}" +
+            "var pick=function(f){return {itag:f.itag,url:f.url,mimeType:f.mimeType,height:f.height," +
+            "width:f.width,qualityLabel:f.qualityLabel,fps:f.fps,averageBitrate:f.averageBitrate," +
+            "bitrate:f.bitrate}};" +
+            "var sd=d.streamingData||{};var vd=d.videoDetails||{};" +
+            "var th=((vd.thumbnail||{}).thumbnails||[]).slice(-1);" +
+            "window.__ytVis=JSON.stringify({playabilityStatus:{status:ps.status}," +
+            "videoDetails:{videoId:vd.videoId,title:vd.title,author:vd.author,channelId:vd.channelId," +
+            "lengthSeconds:vd.lengthSeconds,isLive:vd.isLive,isLiveContent:vd.isLiveContent," +
+            "thumbnail:{thumbnails:th}},streamingData:{formats:(sd.formats||[]).map(pick)," +
+            "adaptiveFormats:(sd.adaptiveFormats||[]).map(pick),hlsManifestUrl:sd.hlsManifestUrl}});" +
+            "}catch(e){window.__ytVis=JSON.stringify({error:String(e)})}})()"
 
     /** `evaluateJavascript` returns a JSON-encoded string; unwrap one layer. */
     private fun decodeJsString(raw: String?): String? {
@@ -313,16 +378,12 @@ class YoutubeWebResolver(
     }
 
     private companion object {
-        const val DEFAULT_TIMEOUT_MS = 25_000L
+        const val DEFAULT_TIMEOUT_MS = 30_000L
         const val POLL_MS = 250L
         const val EMPTY = ""
 
         /** Long-lived muxed (video+audio) itags, used when page metadata is unavailable. */
         val MUXED_ITAGS = setOf(17, 18, 22, 37, 38, 43, 44, 45, 46, 59, 78, 82, 83, 84, 85)
-
-        /** The page's own player response; mobile web answers with plain signed URLs. */
-        const val EXTRACT_PLAYER_JS: String =
-            "(function(){try{return JSON.stringify(window.ytInitialPlayerResponse||null)}catch(e){return 'null'}})()"
 
         const val MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
