@@ -152,7 +152,7 @@ class CinemetaSyncer(
         const val PAGES_PER_CATALOG = 20
 
         /** Pages per sync call (~30 s at the addon's cadence). */
-        const val DEFAULT_PAGES_PER_RUN = 12
+        const val DEFAULT_PAGES_PER_RUN = 30
 
         /** The six catalogs, in walk order. */
         val CATALOGS: List<Pair<String, String>> = CinemetaClient.CATALOGS
