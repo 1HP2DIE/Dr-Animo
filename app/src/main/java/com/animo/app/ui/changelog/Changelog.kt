@@ -30,11 +30,11 @@ object Changelog {
         Release(
             version = "1.15.0",
             date = "26 Dec 2026",
-            headline = "YouTube inside Animo — search, watch and listen with no account, no ads — and a new Movies & TV catalogue with one more stream server.",
+            headline = "YouTube inside Animo — search, watch and listen with no account — and a new Movies & TV catalogue with one more stream server.",
             changes = listOf(
                 Change(ChangeKind.NEW, "A YouTube hub in the drawer: search videos, songs and channels, and watch right inside the app — no account, no sign-in"),
                 Change(ChangeKind.NEW, "YouTube Home with Continue watching and your recent history, plus a suggestions feed that fills itself even without subscriptions"),
-                Change(ChangeKind.NEW, "YouTube videos play in the native player with ads bypassed, quality up to 1080p, speeds 0.5x–2x and Music mode for audio-only listening"),
+                Change(ChangeKind.NEW, "YouTube videos play in the native player in quality up to 1080p, at speeds 0.5x–2x, with Music mode for audio-only listening"),
                 Change(ChangeKind.NEW, "Up next grid under a video and a Play next row, so you can keep watching without going back to search"),
                 Change(ChangeKind.NEW, "Background play keeps YouTube audio going when you leave the app or lock the screen, with a sleep timer that stops it after a set time"),
                 Change(ChangeKind.NEW, "The media notification now carries play/pause, previous and next video, ±10 seconds and the system seek bar"),

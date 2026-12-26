@@ -247,26 +247,31 @@
 
     <section>
       <h2>What is the Dr Animo APK?</h2>
-      <p><strong>Dr Animo</strong> is a native Android anime client shipped as a single APK. Unlike
-      browser-wrapped apps, it never spins up a WebView for playback: the catalogue is read from a local
-      Room database and streams are played by Media3/ExoPlayer, with the <code>Referer</code> and
-      <code>X-Requested-With</code> headers rebuilt on every playlist, variant and segment request.
-      That is what makes scrubbing, subtitles and resume-position behave like a real video player instead
-      of a web page.</p>
+      <p><strong>Dr Animo</strong> is a native Android media client shipped as a single APK: a video
+      player, a local library and a catalogue browser. It never spins up a WebView for playback — the
+      catalogue is read from a local Room database and streams are played by Media3/ExoPlayer, with the
+      request headers a configured source needs sent by the device for each playlist, variant and
+      segment. That is what makes scrubbing, subtitles and resume-position behave like a real video
+      player instead of a web page.</p>
       <p>The app is built with Kotlin 2.0, Jetpack Compose and AGP 8.7, targets API 35, and runs from
       Android 7.0 up. It is published only here and on GitHub — there is no Play Store listing, no
       telemetry SDK, and no advertising ID in the manifest.</p>
+      <div class="card"><p><strong>Lawful-use notice.</strong> Dr Animo hosts, bundles and links to no
+      content and runs no server. It ships empty: every title, stream and subtitle is fetched by your
+      device from a source the person who built the APK configured. Use it only with content you own or
+      are authorised to access, and follow the law and any third-party terms that apply to you. See
+      <a href="dmca.html">Copyright, lawful use &amp; takedowns</a>.</p></div>
     </section>
 
     <section>
       <h2>Features</h2>
       <div class="grid">
-        <div class="card"><h3>Native HLS playback</h3><p>Media3/ExoPlayer with a custom OkHttp data source; referer and UA are attached to the playlist, every variant and every segment.</p></div>
+        <div class="card"><h3>Native HLS playback</h3><p>Media3/ExoPlayer with a custom OkHttp data source; a configured source's request headers are sent by the device for the playlist, every variant and every segment.</p></div>
         <div class="card"><h3>Offline-first catalogue</h3><p>Room is the source of truth. Cold start renders instantly with zero network, and search is a local FTS4 index.</p></div>
-        <div class="card"><h3>No WebView renderer</h3><p>Playback never depends on Chromium. A WebView is used only to clear a challenge on hosts that demand one, then the request is replayed.</p></div>
+        <div class="card"><h3>Native player, not a WebView</h3><p>Playback never depends on Chromium. A WebView is used only on the network side when a service asks for a browser session or a verification check, then the request is replayed over the app's HTTP stack.</p></div>
         <div class="card"><h3>Resume and subtitles</h3><p>Position, speed and sleep timer persist per episode; subtitle matching is token-based and tolerant of release naming.</p></div>
-        <div class="card"><h3>Two catalogue sources</h3><p>A primary API plus a scraped second source with its own PD2 stream resolution, both behind a shared transport router.</p></div>
-        <div class="card"><h3>Open source</h3><p>MIT licensed, 400+ files of Kotlin, unit tests for the resolver and parsers. Read it, fork it, audit it.</p></div>
+        <div class="card"><h3>Configurable catalogues</h3><p>Anime, Hindi, films &amp; series and a movies/TV metadata catalogue. Sources are supplied by whoever builds the APK — none are bundled in this repository.</p></div>
+        <div class="card"><h3>Open source</h3><p>MIT licensed Kotlin with unit tests for the resolver, parser and sync layers. Read it, fork it, audit it.</p></div>
       </div>
     </section>
 
@@ -343,14 +348,15 @@
       <details><summary>How do I update Dr Animo?</summary><p>Download the newer APK from Releases and install it over the existing app — the signature matches, so your data is kept.</p></details>
       <details><summary>Does it work offline?</summary><p>Browsing and search work offline because the catalogue is local. Playback needs a connection; streams are not cached.</p></details>
       <details><summary>Is it on the Play Store?</summary><p>No. APK-only distribution from GitHub releases.</p></details>
+      <details><summary>Is it legal to use?</summary><p>That depends on what you play and where you are. Dr Animo distributes a player with no content; you are responsible for using sources and content you are authorised to access. Read <a href="dmca.html">Copyright, lawful use &amp; takedowns</a>.</p></details>
     </section>
 
     <section>
       <h2>Tech stack</h2>
       <pre>Kotlin 2.0.21 · Jetpack Compose (Material 3) · Media3/ExoPlayer · OkHttp · Room + FTS4
 AGP 8.7.3 · compileSdk 35 · minSdk 24 · manual DI (no Hilt) · WorkManager sync</pre>
-      <p>Architecture notes, the measured header matrix and the provider research live in the
-      repository under <code>docs/</code> and <code>research/</code>.</p>
+      <p>Architecture notes live in the repository under <code>docs/</code>, and the legal position in
+      <code>LEGAL.md</code> and <a href="dmca.html">dmca.html</a>.</p>
     </section>
 
   </div>
@@ -361,7 +367,7 @@ AGP 8.7.3 · compileSdk 35 · minSdk 24 · manual DI (no Hilt) · WorkManager sy
     Dr Animo APK · built by <a href="https://github.com/1HP2DIE">1HP2DIE</a> ·
     <a href="https://github.com/1HP2DIE/Dr-Animo">source</a> ·
     <a href="https://github.com/1HP2DIE/Dr-Animo/releases">releases</a> ·
-    <a href="dmca.html">Copyright &amp; takedowns</a>
+    <a href="dmca.html">Copyright, lawful use &amp; takedowns</a>
   </div>
 </footer>
 </body>

@@ -1,23 +1,24 @@
-# Animo — Native Android Anime App
+# Animo — Architecture
 
-Offline-first native Android client for the Anikoto API with a **native stream resolver**
-(no WebView, no iframe) feeding ExoPlayer/Media3.
+Offline-first native Android media client with a **native stream resolver** (no WebView player, no iframe)
+feeding ExoPlayer/Media3.
 
-Source API: `https://anikotoapi.site`
-Playback chain: `embed page → getSources → AES-256-CBC → master.m3u8 → HLS`
+> **Legal scope.** This document describes client software only. Dr Animo hosts no content and bundles no
+> third-party endpoints: sources are configured by whoever builds the APK, outside this repository. Use it
+> only with content you are entitled to access — see [`../LEGAL.md`](../LEGAL.md).
 
 ---
 
 ## Non-negotiables
 
-1. **The app never trusts `embed_url` as a playable URL.** It is an HTML page. The app must
-   run the resolver chain and play the resulting `.m3u8` itself.
-2. **Rate limit 60 req / 120s per IP** (`x-ratelimit-*`). All catalog traffic goes through the
-   sync layer with throttling + backoff. UI never hits the network directly for lists — it reads Room.
-3. **Every media request needs a `Referer`.** Playlist *and* every segment. Missing referer =
-   Cloudflare 403 / soft-410 page.
-4. `per_page=100` is the bulk sync unit. 9,404 series ≈ 95 pages.
-5. Cache-or-crash: any screen must render from local DB when offline.
+1. **The app never treats a catalogue entry as a playable URL.** A catalogue entry is metadata; the
+   source's resolver turns it into a playable media URL at play time.
+2. **Respect rate limits.** All catalogue traffic goes through the sync layer with throttling and backoff.
+   UI never hits the network directly for lists — it reads Room.
+3. **Send the headers the source requires** on every media request (playlist and every segment), from a
+   per-playback data source so one source's headers never leak onto another's requests.
+4. **Bulk sync is paged** with a bounded number of pages per run and a cursor.
+5. **Cache-or-crash:** any screen must render from the local DB when offline.
 
 ---
 
@@ -29,47 +30,7 @@ ui/  (Compose)  ──►  domain/usecase  ──►  data/repo  ──►  data
                                              └──►  data/remote (OkHttp + kotlinx.serialization, throttled)
                                                         ▲
                                           data/sync (WorkManager)
-player/  ──►  StreamResolver (OkHttp + AES)  ──►  Media3 ExoPlayer (OkHttpDataSource w/ Referer)
-```
-
----
-
-## File ownership (build agents — no overlap)
-
-### Agent A — Build & Data Core
-```
-settings.gradle.kts, build.gradle.kts, gradle.properties, gradle/libs.versions.toml
-app/build.gradle.kts, app/proguard-rules.pro, local.properties
-app/src/main/AndroidManifest.xml
-app/src/main/res/values/{strings,themes}.xml, app/src/main/res/xml/*.xml
-app/src/main/java/com/animo/app/AnimoApp.kt, MainActivity.kt
-app/src/main/java/com/animo/app/di/ServiceLocator.kt
-app/src/main/java/com/animo/app/data/remote/**
-app/src/main/java/com/animo/app/data/local/**
-app/src/main/java/com/animo/app/data/sync/**
-app/src/main/java/com/animo/app/data/repo/**
-```
-Owns the only place that knows the JSON field names and the Room schema.
-
-### Agent B — UI
-```
-app/src/main/java/com/animo/app/ui/**
-app/src/main/java/com/animo/app/ui/theme/**
-```
-Consumes repository + resolver interfaces only. Never imports `data.remote` or `data.local`.
-
-### Agent C — Player & Resolver
-```
-app/src/main/java/com/animo/app/player/**
-app/src/main/java/com/animo/app/ui/player/**   (player screen only)
-```
-Consumes `StreamResolver` + `PlayableStream`; owns Media3 wiring and all referer headers.
-
-### Orchestrator (pre-written contracts — do not modify without asking)
-```
-app/src/main/java/com/animo/app/domain/model/*.kt      Anime, Episode, PlayableStream, SyncState
-app/src/main/java/com/animo/app/domain/repo/*.kt       AnimeRepository, StreamRepository interfaces
-app/src/main/java/com/animo/app/player/StreamResolver.kt  (interface only)
+player/  ──►  StreamResolver (configured source)  ──►  Media3 ExoPlayer (per-playback OkHttpDataSource)
 ```
 
 ---
@@ -88,26 +49,25 @@ app/src/main/java/com/animo/app/player/StreamResolver.kt  (interface only)
 
 | Job | Trigger | Requests |
 |---|---|---|
-| Catalog page sync | nightly / manual | ≤95 (per_page=100) |
-| Detail sync | page sync sees `updated_at` newer than local | 1 per changed series |
+| Catalog page sync | nightly / manual | bounded pages per run |
+| Detail sync | page sync sees the entry changed | 1 per changed series |
 | Episode backfill | on detail open, or background, budgeted | 1 per series |
 
-Throttle: ≥1.2 s between requests, abort if `x-ratelimit-remaining < 5` and sleep 90 s.
-Backoff on 429/403 with exponential jitter. Room is the source of truth.
+Pacing: a minimum interval between requests per host, a pause when a rate-limit header reports low quota,
+and exponential backoff with jitter on 429/403. Room is the source of truth.
 
 ---
 
 ## Resolver contract
 
-`StreamResolver.resolve(embedUrl: String): Result<PlayableStream>`
+`StreamResolver.resolve(entry): Result<PlayableStream>`
 
-Steps (see `research/RESOLVER_SPEC.md` for the verified protocol):
-1. GET embed page with `Referer` → parse `data-id` (file id).
-2. GET `getSources` with `X-Requested-With: XMLHttpRequest` + `Referer` + cachebuster.
-3. AES-256-CBC decrypt `enc` → `{"file": ".../master.m3u8"}`.
-4. Return master URL + the exact headers needed by ExoPlayer.
+1. Ask the configured source for the playable media URL for the requested title/episode.
+2. Return the media URL plus the request headers the device must send for playback.
+3. A resolver is enabled only when its configuration is present; a missing configuration fails cleanly
+   with "not provisioned" rather than using a placeholder.
 
-Errors: `Dead` (soft-410 / 404), `Blocked` (403), `Network`, `Parse`.
+Errors: `Dead` (410 / 404), `Blocked` (403), `Network`, `Parse`.
 
 ---
 
@@ -117,4 +77,7 @@ Errors: `Dead` (soft-410 / 404), `Blocked` (403), `Network`, `Parse`.
 export ANDROID_HOME=$HOME/Android/Sdk
 ./gradlew assembleDebug
 ```
-JDK 21 · Gradle 8.11 · AGP 8.7.3 · Kotlin 2.0.21 · compileSdk per `research/STACK.md`.
+JDK 21 · Gradle 8.11 · AGP 8.7.3 · Kotlin 2.0.21 · compileSdk 35.
+
+Source configuration is supplied by the builder in a git-ignored file and is never committed; see the
+README's "Build from source" section.

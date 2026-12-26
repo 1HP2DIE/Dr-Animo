@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Copyright &amp; takedowns — Dr Animo APK</title>
-<meta name="description" content="We host no content. If something you own is being distributed, the action belongs with the host that serves it — here is how to find them. What Dr Animo is and is not.">
+<title>Copyright, lawful use &amp; takedowns — Dr Animo</title>
+<meta name="description" content="Dr Animo is a general-purpose media client with no content hosted. Lawful use, copyright takedown process, counter-notice and disclaimers.">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://1hp2die.github.io/Dr-Animo/dmca.html">
 <meta name="theme-color" content="#07070c">
 <link rel="icon" href="img/logo.png" sizes="512x512" type="image/png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Copyright &amp; takedowns — Dr Animo APK">
-<meta property="og:description" content="The content is not on our servers. File against the host that serves it. What we host, what we don't, and how to find the right contact.">
+<meta property="og:title" content="Copyright, lawful use &amp; takedowns — Dr Animo">
+<meta property="og:description" content="Dr Animo is a media player with no content hosted. What the project does and does not do, lawful-use rules, and how a takedown works.">
 <meta property="og:url" content="https://1hp2die.github.io/Dr-Animo/dmca.html">
 <style>
   :root{--void:#07070c;--ink:#e8e8f2;--dim:#9b9bb2;--edge:#6ee7ff;--edge2:#a78bfa;--hot:#ff4d6d}
@@ -34,6 +34,7 @@
   .card.big{border-color:rgba(255,77,109,.35);background:linear-gradient(180deg,rgba(255,77,109,.07),rgba(255,255,255,.01))}
   .tl{display:grid;grid-template-columns:auto 1fr;gap:9px 14px;font-size:14.5px;margin:10px 0 0}
   .tl b{color:#fff;font-weight:600;white-space:nowrap}
+  .tl.wrapb{grid-template-columns:1fr}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;color:#cfd6ff}
   pre{background:#0b0b14;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:12px 14px;overflow:auto}
   table{width:100%;border-collapse:collapse;font-size:14.5px;margin:10px 0}
@@ -41,6 +42,7 @@
   th{color:var(--dim);font-weight:600;white-space:nowrap}
   .pill{display:inline-block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;
     padding:3px 9px;border-radius:999px;background:rgba(110,231,255,.13);color:var(--edge);vertical-align:3px}
+  .warn .pill{background:rgba(255,77,109,.16);color:#ff8aa2}
   footer{border-top:1px solid rgba(255,255,255,.08);margin-top:44px;padding-top:20px;font-size:13.5px;color:#7c81a0}
   .back{font-size:13.5px}
 </style>
@@ -49,32 +51,65 @@
 <div class="bg" aria-hidden="true"></div>
 <div class="wrap">
 
-  <p class="back"><a href="./">← Dr Animo APK</a></p>
-  <h1>Copyright &amp; takedowns</h1>
-  <p class="sub">Dr Animo — Android client · last updated 20 November 2026</p>
+  <p class="back"><a href="./">← Dr Animo</a></p>
+  <h1>Copyright, lawful use &amp; takedowns</h1>
+  <p class="sub">Dr Animo — Android media client · last updated 26 December 2026</p>
 
   <div class="card big">
-    <p><span class="pill">Read this first</span> &nbsp;The material you are looking for
-    <strong>is not on our servers</strong>. We host no video, no files and no catalogue. We cannot delete
-    something we never had, and we are not the party to send a takedown to. The action belongs with the
-    host that actually serves the bytes — this page tells you how to find them.</p>
+    <p><span class="pill">Read this first</span> &nbsp;Dr Animo is a <strong>media player with no content in
+    it</strong>. It hosts no video, no audio, no subtitles and no catalogue, and runs no server, proxy or
+    mirror. Any title you see in the app was fetched at runtime by your device from a source whoever built
+    the app configured. <strong>Use it only with content you own or are authorised to access</strong>, and
+    according to the law where you live. Do not use it to infringe rights or to get around paywalls,
+    subscriptions or access controls.</p>
   </div>
 
-  <h2>1. What we run, and what we do not</h2>
+  <p>This page is not legal advice. The repository version of this position is
+  <a href="https://github.com/1HP2DIE/Dr-Animo/blob/master/LEGAL.md">LEGAL.md</a>.</p>
+
+  <h2>1. What this project is — and is not</h2>
   <div class="tl">
-    <b>We run</b><span>A free, open-source Android app (a player plus a local catalogue view) and a small
-    static website. That is all.</span>
-    <b>We do not run</b><span>Any server that stores, mirrors, transcodes, indexes or streams media. No CDN,
-    no proxy, no tracker, no download host, no upload endpoint.</span>
-    <b>The app ships empty</b><span>No video, no subtitles, no artwork library, no database. It plays what
-    a third-party source returns to the device, over that device's own connection.</span>
+    <b>We publish</b><span>Source code (MIT licence) for an Android media client — a native player (Media3/
+    ExoPlayer), a local catalogue browser, subtitles, an offline-download feature and a per-user session for
+    web video services. The same kind of software as a browser or any media player.</span>
+    <b>We do not run</b><span>Any server that stores, mirrors, transcodes, indexes, streams or proxies media.
+    No CDN, no relay, no download host, no upload endpoint, no account system.</span>
+    <b>The app ships empty</b><span>No video, no audio, no subtitle text, no artwork library, no catalogue,
+    no third-party endpoints. A build with no source configuration shows an empty catalogue and can play
+    nothing.</span>
+    <b>We collect nothing</b><span>No analytics SDK, no advertising ID, no log of what anyone watched.
+    Progress, history, favourites and settings stay on the device.</span>
     <b>No affiliation</b><span>Not affiliated with, endorsed by, sponsored by or licensed by any studio,
-    distributor, streaming service or rights holder — including Cartoon Network, Warner Bros. Discovery and
-    the <em>Ben 10</em> franchise (the mascot is a fan reference). Titles, characters and artwork belong to
+    distributor, platform or rights holder — including Cartoon Network, Warner Bros. Discovery and the
+    <em>Ben 10</em> franchise (the mascot is a fan reference). Titles, characters and artwork belong to
     their owners.</span>
   </div>
 
-  <h2>2. Where the content actually lives — and who to contact</h2>
+  <h2>2. Lawful use — your responsibility</h2>
+  <p>Whether a particular stream or download is lawful depends on the content, the source and your
+  jurisdiction. You are responsible for that decision. In particular, do <strong>not</strong> use the app
+  to:</p>
+  <ul>
+    <li>copy, share, broadcast or distribute copyrighted video, audio, subtitles or artwork without the
+    rightsholder's permission or a legal exception;</li>
+    <li>bypass a paywall, subscription, password, DRM or other access control;</li>
+    <li>break the terms of use of any service you connect it to, or overload or attack a server;</li>
+    <li>redistribute files you downloaded or share download links with others;</li>
+    <li>misrepresent the app as an official product of, or endorsed by, any studio, platform or rights
+    holder.</li>
+  </ul>
+  <p>If you do not have the right to watch or download a title from a given source, use an authorised source
+  instead — an official app, a rental or purchase, a library, or something you already own. The download
+  feature is for personal offline viewing only and only where you are entitled to download the content.</p>
+
+  <h2>3. Source configuration is not content</h2>
+  <p>A way to reach a third-party source is configuration supplied when the APK is built, not something
+  this project provides. It is kept out of the repository, contains no media, and is not operated,
+  maintained or vetted by us. Those third parties are independent and outside our control; their
+  availability, legality and terms are their own responsibility — and yours to check before you use them.
+  A build with no configuration contacts nothing.</p>
+
+  <h2>4. Where content actually lives — and who to contact</h2>
   <p>If a title you own is being distributed, the file sits on somebody else's infrastructure. Trace it,
   then contact that party. This takes a few minutes and is the only route that actually removes
   something:</p>
@@ -88,70 +123,90 @@
         <td>Cloudflare, Fastly, Akamai and similar publish their own abuse forms. The domain's DNS or the
         response headers (<code>server:</code>, <code>cf-ray:</code>) tell you which one.</td></tr>
     <tr><td>3. Send the notice there</td>
-        <td>Hosts act on their own abuse address or DMCA form, and they can suspend the account. Include the
-        exact URL, the work, and proof you hold the rights.</td></tr>
+        <td>Hosts act on their own abuse address or copyright form, and they can suspend the account.
+        Include the exact URL, the work, and proof you hold the rights.</td></tr>
     <tr><td>4. If it is on GitHub</td>
         <td>Anything inside this repository or its release files is GitHub's to act on:
         <a href="https://github.com/contact/dmca">github.com/contact/dmca</a>. GitHub notifies the account
         holder, and we comply with what they decide.</td></tr>
-    <tr><td>5. If it is on our app</td>
-        <td>Our app is only a player. A complaint about the <em>software itself</em> (for example its icon or
-        repository files) goes to GitHub in step 4 as well — we have no separate takedown desk.</td></tr>
+    <tr><td>5. If it is about the app itself</td>
+        <td>The software is only a player. A complaint about the <em>software itself</em> (for example its
+        icon or repository files) goes to GitHub in step 4 as well — we have no separate takedown desk.</td></tr>
   </table>
 
-  <h2>3. What we will not do</h2>
+  <h2>5. What a notice to us should contain</h2>
+  <p>If you are pointing at something the project can actually control — for example one specific configured
+  endpoint or repository material — include:</p>
   <ul>
-    <li>We will not remove, alter or "hold" content we do not host — we have no copy of it to remove.</li>
-    <li>We will not act as an enforcement agent for third parties: no forwarding, no investigating claims,
-      no disclosing anything about the people who use the app.</li>
-    <li>We will not answer takedown mail, because there is no mail addressed to this project for that purpose.
-      The only contact surface is the repository.</li>
+    <li>the work you say is protected, and the rights you hold or are authorised to act for;</li>
+    <li>the exact URL, endpoint, file path or release asset, in enough detail to locate it;</li>
+    <li>your name, contact details, your signature (for a formal notice), and the statements a
+    formal notice requires (good-faith belief, accuracy under penalty of perjury, authority to act);</li>
   </ul>
 
-  <h2>4. What the source code is, legally speaking</h2>
-  <p>The app is source code under the MIT licence, published at
-  <a href="https://github.com/1HP2DIE/Dr-Animo">github.com/1HP2DIE/Dr-Animo</a>. It contains no expression
-  of yours: no frames, no audio, no subtitle text, no artwork from any series. It is a video player and an
-  HTTP client — the same category of software as a browser or VLC.</p>
-  <p>Endpoints are runtime configuration, not bundled content. A build with no endpoint configured shows an
-  empty catalogue and cannot resolve anything.</p>
-
-  <h2>5. What we do if we are told about a specific source</h2>
+  <h2>6. What we will and will not do</h2>
   <div class="tl">
-    <b>Voluntary</b><span>If a rights holder points us at a specific endpoint and the claim looks
-    straightforward, that endpoint can be dropped from the shipped configuration — no rebuild of the app's
-    logic, just configuration. This is a courtesy, not a legal duty: we are not a service provider under
-    17 U.S.C. § 512 and we do not claim that safe harbour.</span>
-    <b>Withdrawn builds</b><span>If GitHub removes a release after their own process, the download mirror on
+    <b>We will not</b><span>remove, alter or "hold" content we do not host — there is no copy to remove.
+    We will not answer mail at an address that does not exist, act as an enforcement agent or investigate
+    claims, or disclose anything about the people who use the app (there is nothing to disclose).</span>
+    <b>Voluntarily</b><span>If a rights holder points us at one specific configured endpoint and the claim
+    looks straightforward, that endpoint can be dropped from the shipped configuration — configuration
+    only, not app logic. This is a courtesy, not a legal duty. We do not claim the safe harbour of
+    17 U.S.C. § 512 or any equivalent intermediary provision: we are not a service provider hosting user
+    content.</span>
+    <b>Withdrawn builds</b><span>If GitHub removes a release after its own process, the download mirror on
     this site is pulled with it. No removed build is offered for download.</span>
     <b>Repeat sources</b><span>Sources tied to repeated valid complaints are not re-added.</span>
     <b>No data to preserve</b><span>We hold no logs of what anyone watched, so there is nothing to preserve,
     disclose or delete.</span>
   </div>
 
-  <h2>6. Trademarks and attribution</h2>
+  <h2>7. Counter-notice</h2>
+  <p>If you believe material you posted was removed by mistake or misidentification, send a counter-notice
+  through <a href="https://github.com/contact/dmca">github.com/contact/dmca</a> (or to the host that
+  removed it): your contact details, the removed material and its prior location, a statement under penalty
+  of perjury of good-faith belief that removal was a mistake or misidentification, and consent to the
+  jurisdiction of the appropriate court. We follow GitHub's or the host's process and do not restore
+  anything contrary to their decision.</p>
+
+  <h2>8. Trademarks and third-party services</h2>
   <p>Dr Animo is independently made. Its name and mascot are a fan reference and are not licensed by,
   endorsed by or connected to Cartoon Network, Warner Bros. Discovery, the <em>Ben 10</em> franchise or any
-  affiliate. Anime and film titles shown inside the app are fetched from third-party catalogues at runtime;
-  they are not part of the software, and the rights to them belong to their owners.</p>
+  affiliate. Any web-video service, metadata service, subtitle service, studio or platform named in the app
+  or its documentation is referenced solely for identification; those names and marks belong to their
+  owners. Any service the app contacts is governed by that operator's own terms and privacy policy, which
+  you are responsible for following. The MIT licence covers this project's source code only and grants no
+  right in third-party content or marks.</p>
 
-  <h2>7. Contact</h2>
-  <p>The only channel is the repository:
-  <a href="https://github.com/1HP2DIE/Dr-Animo/issues">github.com/1HP2DIE/Dr-Animo/issues</a>. There is no
-  email address, no agent registration and no separate legal desk for this project.</p>
+  <h2>9. Disclaimers and liability</h2>
+  <p>To the maximum extent permitted by law, the software is provided <strong>"AS IS"</strong>, without
+  warranty of any kind, express or implied — including merchantability, fitness for a particular purpose,
+  title, non-infringement or availability. The authors, contributors and distributors are not liable for any
+  direct, indirect, incidental, special or consequential damages arising from your use of the software or
+  of any content or source you connect it to, even if advised of the possibility; nothing here limits
+  liability that cannot be limited by law. You use the software at your own risk, are responsible for
+  complying with the laws and third-party terms that apply to you, and (to the extent permitted by law)
+  agree to indemnify the authors and contributors from claims arising out of your own use. Some
+  jurisdictions do not allow certain exclusions or limitations, so parts of this section may not apply to
+  you.</p>
 
-  <h2>8. Changes</h2>
-  <p>This page is versioned with the project. Material changes are dated at the top and mentioned in the
-  release notes.</p>
+  <h2>10. Changes and contact</h2>
+  <p>This page is versioned with the project; material changes are dated at the top and mentioned in the
+  release notes. If any part is held unenforceable, the rest remains in effect. The only contact channel is
+  the repository: <a href="https://github.com/1HP2DIE/Dr-Animo/issues">github.com/1HP2DIE/Dr-Animo/issues</a>.
+  There is no email address, no agent registration and no separate legal desk for this project.</p>
 
-  <div class="card">
-    <p><span class="pill">Summary</span> Not our hosting. Not our file. Not our call. Take it to the host —
-    if that host is GitHub, use <a href="https://github.com/contact/dmca">github.com/contact/dmca</a>.</p>
+  <div class="card warn">
+    <p><span class="pill">Summary</span> A player, not a content service. Not our hosting, not our file, not
+    our call. Use only content you are entitled to access. Content takedowns go to the host that serves the
+    file — if that host is GitHub, use
+    <a href="https://github.com/contact/dmca">github.com/contact/dmca</a>.</p>
   </div>
 
   <footer>
-    Dr Animo APK · <a href="./">home</a> ·
+    Dr Animo · <a href="./">home</a> ·
     <a href="https://github.com/1HP2DIE/Dr-Animo">source</a> ·
+    <a href="https://github.com/1HP2DIE/Dr-Animo/blob/master/LEGAL.md">LEGAL.md</a> ·
     <a href="https://github.com/1HP2DIE/Dr-Animo/releases">releases</a>
   </footer>
 </div>
