@@ -102,6 +102,7 @@ fun HomeScreen(
     onOpenSchedule: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
     onOpenCategory: (BrowseCategory) -> Unit = {},
+    onOpenCinemeta: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val factory = remember(container) {
@@ -120,6 +121,7 @@ fun HomeScreen(
         onOpenSchedule = onOpenSchedule,
         onOpenFavorites = onOpenFavorites,
         onOpenCategory = onOpenCategory,
+        onOpenCinemeta = onOpenCinemeta,
         modifier = modifier,
     )
 }
@@ -138,6 +140,7 @@ fun HomeScreen(
     onOpenSchedule: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
     onOpenCategory: (BrowseCategory) -> Unit = {},
+    onOpenCinemeta: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -213,6 +216,7 @@ fun HomeScreen(
                     onOpenSchedule = onOpenSchedule,
                     onOpenFavorites = onOpenFavorites,
                     onOpenCategory = onOpenCategory,
+                    onOpenCinemeta = onOpenCinemeta,
                 )
             }
         }
@@ -258,6 +262,7 @@ private fun HomeContent(
     onOpenSchedule: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
     onOpenCategory: (BrowseCategory) -> Unit = {},
+    onOpenCinemeta: () -> Unit = {},
 ) {
     val favoritesFlow = remember { ServiceLocator.favorites.observeFavorites() }
     val favorites by favoritesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -415,7 +420,7 @@ private fun HomeContent(
                     title = moviesLabel,
                     subtitle = moviesSubtitle,
                     actionLabel = seeAll,
-                    onAction = { onOpenCategory(BrowseCategory.MOVIES) },
+                    onAction = onOpenCinemeta,
                 )
                 shelfRail(
                     key = "movies-rail",

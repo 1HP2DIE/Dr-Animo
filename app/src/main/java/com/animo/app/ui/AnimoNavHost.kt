@@ -54,6 +54,9 @@ const val ARG_START_MS = "startMs"
 object Routes {
     const val HOME = "home"
 
+    /** Full Cinemeta movie/TV catalogue, pushed from the Home shelf's See all action. */
+    const val CINEMETA = "cinemeta"
+
     /** Navigable base for Browse; the destination pattern adds the optional filters. */
     const val BROWSE_BASE = "browse"
     const val BROWSE =
@@ -176,6 +179,15 @@ fun AnimoNavHost(
                             onOpenCategory = { category ->
                                 navController.openTopLevel(Routes.browse(category = category))
                             },
+                            onOpenCinemeta = { navController.navigate(Routes.CINEMETA) },
+                        )
+                    }
+
+                    composable(Routes.CINEMETA) {
+                        com.animo.app.ui.cinemeta.CinemetaScreen(
+                            onBack = { navController.backIfResumed() },
+                            onOpenAnime = { animeId -> navController.navigate(Routes.detail(animeId)) },
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
 
