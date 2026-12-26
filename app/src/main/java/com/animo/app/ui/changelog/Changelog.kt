@@ -28,6 +28,24 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.15.0",
+            date = "26 Dec 2026",
+            headline = "YouTube inside Animo — search, watch and listen with no account, no ads — and a new Movies & TV catalogue with one more stream server.",
+            changes = listOf(
+                Change(ChangeKind.NEW, "A YouTube hub in the drawer: search videos, songs and channels, and watch right inside the app — no account, no sign-in"),
+                Change(ChangeKind.NEW, "YouTube Home with Continue watching and your recent history, plus a suggestions feed that fills itself even without subscriptions"),
+                Change(ChangeKind.NEW, "YouTube videos play in the native player with ads bypassed, quality up to 1080p, speeds 0.5x–2x and Music mode for audio-only listening"),
+                Change(ChangeKind.NEW, "Up next grid under a video and a Play next row, so you can keep watching without going back to search"),
+                Change(ChangeKind.NEW, "Background play keeps YouTube audio going when you leave the app or lock the screen, with a sleep timer that stops it after a set time"),
+                Change(ChangeKind.NEW, "The media notification now carries play/pause, previous and next video, ±10 seconds and the system seek bar"),
+                Change(ChangeKind.NEW, "A Movies & TV catalogue on Home: popular, new and top-rated films and series, with episode lists and a dedicated provider entry"),
+                Change(ChangeKind.NEW, "A new stream server for movies, series and anime — extra sources with language audio and subtitles when the main server has no match"),
+                Change(ChangeKind.IMPROVED, "Changing YouTube quality or Music mode keeps your place instead of restarting the video"),
+                Change(ChangeKind.IMPROVED, "The YouTube player page now matches the film and anime player: same top bar, meta pills, settings sheet and evenly sized overlay chips"),
+                Change(ChangeKind.FIXED, "Skip intro and Skip recap no longer stack on top of each other or cover the subtitles — one chip shows at the top, and it jumps straight past the intro"),
+            ),
+        ),
+        Release(
             version = "1.14.0",
             date = "18 Dec 2026",
             headline = "A rebuilt title page, playback settings right on the page, and two more stream sources.",
