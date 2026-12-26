@@ -8,7 +8,9 @@
   <a href="https://github.com/1HP2DIE/Dr-Animo/releases/latest"><b>Download APK</b></a> ·
   <a href="https://1hp2die.github.io/Dr-Animo/">Website</a> ·
   <a href="https://1hp2die.github.io/Dr-Animo/update.json">Update feed</a> ·
-  v1.14.0 · 5.6 MB · Android 7.0+ · MIT
+  <!-- release-meta:start -->
+  v1.15.0 · 5.7 MB · Android 7.0+ · MIT
+<!-- release-meta:end -->
 </p>
 
 <p align="center">
@@ -120,17 +122,19 @@ The app is built with Kotlin 2.0.21, Jetpack Compose (Material 3) and AGP 8.7.3,
 
 ## Download and install
 
+<!-- download-table:start -->
 | | |
 |---|---|
-| **Version** | 1.14.0 (versionCode 25) · 18 Dec 2026 |
-| **File** | `Animo-1.14.0.apk` — 5,822,675 bytes (5.6 MB download, 9.0 MB installed) |
-| **Mirror** | https://1hp2die.github.io/Dr-Animo/download/Animo-1.14.0.apk |
-| **GitHub release** | https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.14.0 |
+| **Version** | 1.15.0 (versionCode 26) · 26 Dec 2026 |
+| **File** | `Animo-1.15.0.apk` — 6,003,191 bytes (5.7 MB download, 9.3 MB installed) |
+| **Mirror** | https://1hp2die.github.io/Dr-Animo/download/Animo-1.15.0.apk |
+| **GitHub release** | https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.15.0 |
 | **Latest release** | https://github.com/1HP2DIE/Dr-Animo/releases/latest |
 | **Package** | `com.animo.app` |
 | **Requires** | Android 7.0 (API 24) or newer; compile/target SDK 35 |
 | **License** | MIT |
-| **SHA-256** | `1b826749f4947feb775e542ab37609ccae61988b6d70ab215d3ff2cd3d6cbf9c` |
+| **SHA-256** | `e1179e5ef5a5c08fde83c553cfd3c036fd458e5988f39236833954680019fe84` |
+<!-- download-table:end -->
 
 Dr Animo is distributed **APK-only** — there is no Play Store listing.
 
@@ -138,18 +142,20 @@ Dr Animo is distributed **APK-only** — there is no Play Store listing.
 2. If Android asks, allow **Install unknown apps** for your browser or file manager.
 3. Tap **Install**, then **Open**. Updating? Install straight over the old version — your library, history and settings stay.
 
+<!-- install-commands:start -->
 Check the file before installing:
 
 ```bash
-sha256sum Animo-1.14.0.apk
-# 1b826749f4947feb775e542ab37609ccae61988b6d70ab215d3ff2cd3d6cbf9c  Animo-1.14.0.apk
+sha256sum Animo-1.15.0.apk
+# e1179e5ef5a5c08fde83c553cfd3c036fd458e5988f39236833954680019fe84  Animo-1.15.0.apk
 ```
 
 Install from a computer:
 
 ```bash
-adb install -r Animo-1.14.0.apk
+adb install -r Animo-1.15.0.apk
 ```
+<!-- install-commands:end -->
 
 **Mirror note:** the newest APK is also published on GitHub Pages under `docs/download/` because a GitHub Release asset goes through a signed redirect to `release-assets.githubusercontent.com`, which can be slow or throttled on some mobile networks. The Pages mirror is verified against the release sha256 before it is committed; the GitHub Release is the fallback. Both are the same file and the same SHA-256.
 

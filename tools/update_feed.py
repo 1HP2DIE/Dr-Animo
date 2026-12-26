@@ -9,6 +9,8 @@ Inputs : GitHub releases + release assets (via `gh api`)
 Outputs: docs/update.json   - what the Android app polls (last MAX_FEED_RELEASES releases)
          docs/index.html    - blocks between <!-- name:start --> / <!-- name:end --> markers
          docs/sitemap.xml   - regenerated with today's lastmod
+         README.md          - version, file, size, mirror, sha256 and install commands, between the
+                              same markers, so the README header and download table cannot go stale
 
 Release-body convention (everything else in the body is ignored):
 
@@ -46,6 +48,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INDEX = ROOT / "docs" / "index.html"
+README = ROOT / "README.md"
 FEED = ROOT / "docs" / "update.json"
 SITEMAP = ROOT / "docs" / "sitemap.xml"
 DOWNLOAD_DIR = ROOT / "docs" / "download"
@@ -264,10 +267,10 @@ def mirror(apk: Path | None, latest: dict) -> str:
 
 
 # ----------------------------------------------------------------------------- html blocks
-def replace_block(doc: str, name: str, body: str) -> str:
+def replace_block(doc: str, name: str, body: str, where: Path | None = None) -> str:
     start, end = f"<!-- {name}:start -->", f"<!-- {name}:end -->"
     if start not in doc or end not in doc:
-        raise SystemExit(f"{INDEX} is missing the {start} / {end} markers")
+        raise SystemExit(f"{where or INDEX} is missing the {start} / {end} markers")
     before, rest = doc.split(start, 1)
     _, after = rest.split(end, 1)
     return f"{before}{start}\n{body}\n{end}{after}"
@@ -440,6 +443,71 @@ def render_page(page: str, feed: dict, everything: list[dict], installed: int) -
     return page
 
 
+# ----------------------------------------------------------------------------- README blocks
+# The README's header line and download/install section are generated from the same release data
+# as the landing page (and committed by the update-feed workflow), so a new release cannot leave
+# it advertising the previous version.
+def render_readme_meta(latest: dict, installed: int) -> str:
+    return (
+        f"  v{esc(latest['version'])} · {mb(latest['sizeBytes'])} · Android 7.0+ · MIT"
+    )
+
+
+def render_readme_download(latest: dict, installed: int) -> str:
+    mirror = latest.get("apkUrl") or latest.get("apkUrlGithub", "")
+    github = latest.get("apkUrlGithub") or mirror
+    installed_note = f", {mb(installed)} installed" if installed else ""
+    lines = [
+        "| | |",
+        "|---|---|",
+        f'| **Version** | {esc(latest["version"])} (versionCode {latest["versionCode"]}) · '
+        f'{esc(latest["date"])} |',
+        f'| **File** | `{esc(latest["apkName"])}` — {latest["sizeBytes"]:,} bytes '
+        f'({mb(latest["sizeBytes"])} download{installed_note}) |',
+        f'| **Mirror** | {mirror} |',
+        f'| **GitHub release** | {esc(latest.get("releaseUrl", ""))} |',
+        f'| **Latest release** | {REPO_URL.format(repo=latest.get("_repo", "1HP2DIE/Dr-Animo"))}'
+        f'/releases/latest |',
+        "| **Package** | `com.animo.app` |",
+        "| **Requires** | Android 7.0 (API 24) or newer; compile/target SDK 35 |",
+        "| **License** | MIT |",
+    ]
+    if latest.get("sha256"):
+        lines.append(f'| **SHA-256** | `{esc(latest["sha256"])}` |')
+    return "\n".join(lines)
+
+
+def render_readme_install(latest: dict) -> str:
+    name = esc(latest["apkName"])
+    sha = esc(latest.get("sha256", ""))
+    return (
+        "Check the file before installing:\n"
+        "\n"
+        "```bash\n"
+        f"sha256sum {name}\n"
+        f"# {sha}  {name}\n"
+        "```\n"
+        "\n"
+        "Install from a computer:\n"
+        "\n"
+        "```bash\n"
+        f"adb install -r {name}\n"
+        "```"
+    )
+
+
+def render_readme(readme: str, feed: dict, installed: int) -> str:
+    latest = dict(feed["latest"], _repo=feed["repo"])
+    blocks = {
+        "release-meta": render_readme_meta(latest, installed),
+        "download-table": render_readme_download(latest, installed),
+        "install-commands": render_readme_install(latest),
+    }
+    for name, body in blocks.items():
+        readme = replace_block(readme, name, body, README)
+    return readme
+
+
 def render_sitemap() -> str:
     today = dt.datetime.now(dt.timezone.utc).date().isoformat()
     def entry(path: str, priority: str, freq: str) -> str:
@@ -488,6 +556,7 @@ def main() -> int:
         feed["latest"]["apkUrlGithub"] = feed["latest"]["apkUrl"]
         feed["latest"]["apkUrl"] = fast_url
     page = render_page(INDEX.read_text(), feed, everything, installed)
+    readme = render_readme(README.read_text(), feed, installed)
 
     if args.dry_run:
         print(json.dumps(feed["latest"], indent=2))
@@ -499,10 +568,12 @@ def main() -> int:
 
     FEED.write_text(json.dumps(feed, indent=2) + "\n")
     INDEX.write_text(page)
+    README.write_text(readme)
     SITEMAP.write_text(render_sitemap())
     print(
         f"wrote update.json ({len(feed['releases'])}/{feed['totalReleases']} releases), "
-        f"index.html ({len(everything)} in the history, v{feed['latest']['version']}) and sitemap.xml"
+        f"index.html ({len(everything)} in the history, v{feed['latest']['version']}), "
+        f"README.md and sitemap.xml"
     )
     return 0
 

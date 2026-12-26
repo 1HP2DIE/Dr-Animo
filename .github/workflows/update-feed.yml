@@ -1,8 +1,8 @@
 name: update-feed
 
-# Keeps docs/update.json and the "Version history" block in docs/index.html in sync with
-# the GitHub releases. The app polls update.json, so a published release reaches installed
-# builds without shipping a new APK first.
+# Keeps docs/update.json, the "Version history" block in docs/index.html and the README's
+# version/download section in sync with the GitHub releases. The app polls update.json, so a
+# published release reaches installed builds without shipping a new APK first.
 on:
   release:
     types: [published, edited, deleted, unpublished]
@@ -42,13 +42,13 @@ jobs:
           # `generated` is a timestamp: it moves on every run and must not create a commit.
           # docs/download is part of the feed too: apkUrl points at the Pages mirror, so an APK that
           # is written but never committed is a 404 on the site's own download link.
-          if git diff --quiet -I'"generated"' -- docs/update.json docs/index.html docs/sitemap.xml docs/download; then
+          if git diff --quiet -I'"generated"' -- docs/update.json docs/index.html docs/sitemap.xml docs/download README.md; then
             echo "feed already current"
             exit 0
           fi
           git config user.name  "dr-animo-bot"
           git config user.email "bot@1hp2die.invalid"
           # -A, so the pruned previous APK (the mirror keeps only the newest) is staged as a deletion.
-          git add -A docs/update.json docs/index.html docs/sitemap.xml docs/download
+          git add -A docs/update.json docs/index.html docs/sitemap.xml docs/download README.md
           git commit -m "chore(feed): sync update.json with the latest release [skip ci]"
           git push

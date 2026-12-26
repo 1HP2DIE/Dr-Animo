@@ -2,7 +2,7 @@
 
 The app polls `https://1hp2die.github.io/Dr-Animo/update.json` for version checks and in-app release notes. The landing page at `https://1hp2die.github.io/Dr-Animo/` renders the same document as its version history. Both are generated from GitHub Releases, so a published release reaches installed builds without shipping new code first.
 
-Nothing in `docs/update.json`, the generated blocks in `docs/index.html`, `docs/sitemap.xml` or `docs/download/` should be edited by hand.
+Nothing in `docs/update.json`, the generated blocks in `docs/index.html`, `docs/sitemap.xml`, `docs/download/` or the README's `<!-- release-meta -->`, `<!-- download-table -->` and `<!-- install-commands -->` blocks should be edited by hand.
 
 ## 1. Prepare the release
 
@@ -59,8 +59,9 @@ The publishing tag must be `v<version>` and the tagged commit must carry the new
    - reads `versionName` / `versionCode` from the tagged `app/build.gradle.kts`;
    - writes `docs/update.json` with only the **last 5 releases** (`MAX_FEED_RELEASES` in `tools/update_feed.py`), plus the full release history into the `<!-- versions -->` block of `docs/index.html`;
    - downloads the latest `.apk` asset, verifies its SHA-256 against the release, and mirrors it to `docs/download/<name>.apk`;
-   - regenerates `docs/index.html` blocks (`meta`, `cta`, `sha`, `download-table`, `install-cmds`, `versions`, structured data) and `docs/sitemap.xml`.
-4. Commits and pushes `docs/update.json`, `docs/index.html`, `docs/sitemap.xml` and `docs/download/` when anything other than the `generated` timestamp moved, with `[skip ci]`.
+   - regenerates `docs/index.html` blocks (`meta`, `cta`, `sha`, `download-table`, `install-cmds`, `versions`, structured data) and `docs/sitemap.xml`;
+   - regenerates the README's release blocks (header version · size line, download table with version/file/mirror/release/sha256, and the `sha256sum` / `adb install` commands) from the same release data.
+4. Commits and pushes `docs/update.json`, `docs/index.html`, `docs/sitemap.xml`, `docs/download/` and `README.md` when anything other than the `generated` timestamp moved, with `[skip ci]`.
 
 Useful local checks:
 
