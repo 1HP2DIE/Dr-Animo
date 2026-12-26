@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Movies & TV (Cinemeta catalogue) browse page copy.
+  Every key is prefixed `cinemeta_` so it never collides with the Browse or shell strings.
+-->
+<resources>
+
+    <!-- Kind filter chips -->
+    <string name="cinemeta_filter_all">All</string>
+    <string name="cinemeta_filter_movies">Movies</string>
+    <string name="cinemeta_filter_series">Series</string>
+
+    <!-- Empty state -->
+    <string name="cinemeta_empty_title">No movies or TV yet</string>
+    <string name="cinemeta_empty_body">Sync from Home while online, then come back.</string>
+
+</resources>
