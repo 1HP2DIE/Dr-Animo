@@ -1,0 +1,9 @@
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="Hindi",DEFAULT=NO,LANGUAGE="hi",CHANNELS="2",URI="audio/0_hi/playlist.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="English (US)",DEFAULT=NO,LANGUAGE="en",CHANNELS="2",URI="audio/2_en/playlist.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="Japanese",DEFAULT=YES,LANGUAGE="ja",CHANNELS="2",URI="audio/3_ja/playlist.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=946000,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2",AUDIO="group_audio"
+video/360/playlist.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2376000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="group_audio"
+video/720/playlist.m3u8

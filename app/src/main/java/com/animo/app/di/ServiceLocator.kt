@@ -245,6 +245,14 @@ object ServiceLocator {
                 fallbacks = buildList {
                     add(com.animo.app.player.MirrorStreamSource(httpClient))
                     add(com.animo.app.player.ArchiveStreamSource(httpClient))
+                    // Anime title fallbacks in priority order — ReAnime, AnimEgg, AniZone. Each is
+                    // included only when its endpoint slots are provisioned.
+                    addAll(
+                        com.animo.app.player.anime.AnimeFallbackChain.sources(
+                            client = httpClient,
+                            log = AppLog::d,
+                        ),
+                    )
                     // VidSync is keyed by AniList id through R2 manifests + shard workers; it is
                     // only offered when its vault slots are provisioned.
                     if (!com.animo.app.provider.ProviderVault.optionalUrl(
