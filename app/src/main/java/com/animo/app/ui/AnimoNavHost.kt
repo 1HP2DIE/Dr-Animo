@@ -45,6 +45,7 @@ const val ARG_VIDEO_ID = "videoId"
 const val ARG_TITLE = "title"
 const val ARG_CHANNEL_NAME = "channel"
 const val ARG_AUDIO_ONLY = "audioOnly"
+const val ARG_START_MS = "startMs"
 
 /**
  * String routes (navigation-compose 2.8.5). Kept as a single object so call sites never hand-build
@@ -77,7 +78,8 @@ object Routes {
     const val YOUTUBE_CHANNEL = "youtube/channel/{$ARG_CHANNEL_ID}"
     const val YOUTUBE_PLAYER =
         "youtube/play/{$ARG_VIDEO_ID}?$ARG_TITLE={$ARG_TITLE}" +
-            "&$ARG_CHANNEL_NAME={$ARG_CHANNEL_NAME}&$ARG_AUDIO_ONLY={$ARG_AUDIO_ONLY}"
+            "&$ARG_CHANNEL_NAME={$ARG_CHANNEL_NAME}&$ARG_AUDIO_ONLY={$ARG_AUDIO_ONLY}" +
+            "&$ARG_START_MS={$ARG_START_MS}"
 
     /** Visible watch page for signing in / clearing a bot check (manual trust gain). */
     const val YOUTUBE_VERIFY = "youtube/verify/{$ARG_VIDEO_ID}?$ARG_TITLE={$ARG_TITLE}"
@@ -94,10 +96,12 @@ object Routes {
         title: String,
         channel: String?,
         audioOnly: Boolean,
+        startMs: Long = 0L,
     ): String = "youtube/play/${Uri.encode(videoId)}" +
         "?$ARG_TITLE=${Uri.encode(title)}" +
         "&$ARG_CHANNEL_NAME=${Uri.encode(channel.orEmpty())}" +
-        "&$ARG_AUDIO_ONLY=$audioOnly"
+        "&$ARG_AUDIO_ONLY=$audioOnly" +
+        "&$ARG_START_MS=${startMs.coerceAtLeast(0L)}"
 
     /**
      * Browse with an optional preset. Empty args collapse to the plain `browse` route.
@@ -319,6 +323,17 @@ fun AnimoNavHost(
                                     ),
                                 )
                             },
+                            onResume = { video, positionMs ->
+                                navController.navigate(
+                                    Routes.youtubePlay(
+                                        videoId = video.id,
+                                        title = video.title,
+                                        channel = video.channelName,
+                                        audioOnly = false,
+                                        startMs = positionMs,
+                                    ),
+                                )
+                            },
                             onOpenDrawer = openDrawer,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -367,6 +382,10 @@ fun AnimoNavHost(
                                 type = NavType.BoolType
                                 defaultValue = false
                             },
+                            navArgument(ARG_START_MS) {
+                                type = NavType.LongType
+                                defaultValue = 0L
+                            },
                         ),
                     ) { entry ->
                         val arguments = entry.arguments ?: return@composable
@@ -377,9 +396,20 @@ fun AnimoNavHost(
                             audioOnly = arguments.getBoolean(ARG_AUDIO_ONLY),
                             title = title,
                             channel = arguments.getString(ARG_CHANNEL_NAME).orEmpty(),
+                            startMs = arguments.getLong(ARG_START_MS),
                             onBack = { navController.backIfResumed() },
                             onVerify = {
                                 navController.navigate(Routes.youtubeVerify(videoId, title))
+                            },
+                            onPlayRelated = { video ->
+                                navController.navigate(
+                                    Routes.youtubePlay(
+                                        videoId = video.id,
+                                        title = video.title,
+                                        channel = video.channelName,
+                                        audioOnly = false,
+                                    ),
+                                )
                             },
                             modifier = Modifier.fillMaxSize(),
                         )

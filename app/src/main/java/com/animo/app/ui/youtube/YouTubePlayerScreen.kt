@@ -83,6 +83,7 @@ import com.animo.app.di.ServiceLocator
 import com.animo.app.player.Media3Factory
 import com.animo.app.ui.common.ErrorState
 import com.animo.app.ui.common.LoadingState
+import com.animo.app.ui.common.SectionHeader
 import com.animo.app.ui.common.formatClock
 import com.animo.app.ui.player.ImmersiveVideoEffect
 import com.animo.app.ui.player.PlayerChrome
@@ -97,6 +98,8 @@ import com.animo.app.ui.player.rememberPipAction
 import com.animo.app.ui.player.rememberPlayerHudState
 import com.animo.app.ui.theme.AnimoPalette
 import com.animo.app.youtube.YoutubePlayback
+import com.animo.app.youtube.YoutubePreferences
+import com.animo.app.youtube.YoutubeVideo
 import kotlinx.coroutines.delay
 
 private const val CONTROLS_AUTO_HIDE_MS = 3_000L
@@ -117,16 +120,29 @@ fun YouTubePlayerScreen(
     audioOnly: Boolean,
     title: String,
     channel: String,
+    startMs: Long = 0L,
     onBack: () -> Unit,
     onVerify: () -> Unit,
+    onPlayRelated: (YoutubeVideo) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val client = remember { ServiceLocator.youtubeClient }
+    val prefs = remember(context) { YoutubePreferences(context) }
     val webFallback: suspend (String) -> com.animo.app.youtube.YoutubeStreamInfo? = remember {
         { id -> ServiceLocator.youtubeWebResolver.resolve(id) }
     }
-    val factory = remember(client, webFallback, videoId, audioOnly, title, channel) {
-        youtubePlayerViewModelFactory(client, webFallback, videoId, audioOnly, title, channel)
+    val factory = remember(client, webFallback, prefs, videoId, audioOnly, title, channel, startMs) {
+        youtubePlayerViewModelFactory(
+            client,
+            webFallback,
+            prefs,
+            videoId,
+            audioOnly,
+            title,
+            channel,
+            startMs,
+        )
     }
     val viewModel: YoutubePlayerViewModel = viewModel(
         key = "yt-player-$videoId",
@@ -159,6 +175,9 @@ fun YouTubePlayerScreen(
             awaitingVerify = true
             onVerify()
         },
+        onProgress = viewModel::recordProgress,
+        onPlayRelated = onPlayRelated,
+        onRetryRelated = viewModel::loadRelated,
         modifier = modifier,
     )
 }
@@ -171,6 +190,9 @@ internal fun YouTubePlayerContent(
     onSelectQuality: (Int?) -> Unit,
     onToggleAudioOnly: () -> Unit,
     onVerify: () -> Unit = {},
+    onProgress: (Long, Long, Boolean) -> Unit = { _, _, _ -> },
+    onPlayRelated: (YoutubeVideo) -> Unit = {},
+    onRetryRelated: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val playback = state.playback
@@ -189,6 +211,9 @@ internal fun YouTubePlayerContent(
                 onSelectQuality = onSelectQuality,
                 onToggleAudioOnly = onToggleAudioOnly,
                 onVerify = onVerify,
+                onProgress = onProgress,
+                onPlayRelated = onPlayRelated,
+                onRetryRelated = onRetryRelated,
                 modifier = Modifier.fillMaxSize(),
             )
             state.error != null -> Column(
@@ -236,6 +261,9 @@ private fun YouTubeStage(
     onSelectQuality: (Int?) -> Unit,
     onToggleAudioOnly: () -> Unit,
     onVerify: () -> Unit,
+    onProgress: (Long, Long, Boolean) -> Unit,
+    onPlayRelated: (YoutubeVideo) -> Unit,
+    onRetryRelated: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -266,8 +294,9 @@ private fun YouTubeStage(
         )
     }
     val surfaceState = remember(sourceKey) { PlayerSurfaceState(initialSpeed = speed) }
-
+    var initialSeekApplied by remember(state.videoId) { mutableStateOf(false) }
     val latestSpeed = rememberUpdatedState(speed)
+    val latestOnProgress = rememberUpdatedState(onProgress)
 
     DisposableEffect(player, surfaceState) {
         val listener = object : Player.Listener {
@@ -290,8 +319,20 @@ private fun YouTubeStage(
             setSpeed = { value -> player.setPlaybackSpeed(value) },
         )
         player.prepare()
+        if (!initialSeekApplied && state.startPositionMs > 0L) {
+            player.seekTo(state.startPositionMs)
+            initialSeekApplied = true
+        }
         player.playWhenReady = true
         onDispose {
+            val duration = player.duration
+            if (duration > 0L) {
+                latestOnProgress.value(
+                    player.currentPosition.coerceAtLeast(0L),
+                    duration,
+                    true,
+                )
+            }
             surfaceState.unbind()
             player.removeListener(listener)
             player.release()
@@ -300,15 +341,23 @@ private fun YouTubeStage(
 
     // host -> overlay: 4 Hz position/duration/buffered/playing/buffering.
     LaunchedEffect(player, surfaceState) {
+        var tick = 0
         while (true) {
             val rawDuration = player.duration
+            val position = player.currentPosition.coerceAtLeast(0L)
+            val duration = if (rawDuration == C.TIME_UNSET) 0L else rawDuration.coerceAtLeast(0L)
             surfaceState.update(
-                positionMs = player.currentPosition.coerceAtLeast(0L),
-                durationMs = if (rawDuration == C.TIME_UNSET) 0L else rawDuration.coerceAtLeast(0L),
+                positionMs = position,
+                durationMs = duration,
                 bufferedMs = player.bufferedPosition.coerceAtLeast(0L),
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
             )
+            // Save watch progress roughly every 5 s (ViewModel also throttles its writes).
+            if (tick % 20 == 0 && duration > 0L && player.playbackState == Player.STATE_READY) {
+                latestOnProgress.value(position, duration, false)
+            }
+            tick++
             delay(250L)
         }
     }
@@ -322,6 +371,14 @@ private fun YouTubeStage(
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
                     wasPlaying = player.isPlaying
+                    val duration = player.duration
+                    if (duration > 0L) {
+                        latestOnProgress.value(
+                            player.currentPosition.coerceAtLeast(0L),
+                            duration,
+                            true,
+                        )
+                    }
                     if (wasPlaying) player.pause()
                 }
                 Lifecycle.Event.ON_START -> {
@@ -644,6 +701,8 @@ private fun YouTubeStage(
                 onSelectQuality = onSelectQuality,
                 onToggleAudioOnly = onToggleAudioOnly,
                 onEnterPip = enterPip,
+                onPlayRelated = onPlayRelated,
+                onRetryRelated = onRetryRelated,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -659,6 +718,8 @@ private fun PlayerInfoPanel(
     onSelectQuality: (Int?) -> Unit,
     onToggleAudioOnly: () -> Unit,
     onEnterPip: () -> Unit,
+    onPlayRelated: (YoutubeVideo) -> Unit,
+    onRetryRelated: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -730,6 +791,75 @@ private fun PlayerInfoPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        RelatedSection(
+            state = state,
+            onPlayRelated = onPlayRelated,
+            onRetryRelated = onRetryRelated,
+        )
+    }
+}
+
+@Composable
+private fun RelatedSection(
+    state: YoutubePlayerUiState,
+    onPlayRelated: (YoutubeVideo) -> Unit,
+    onRetryRelated: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (state.related.isEmpty() && !state.relatedLoading && state.relatedError == null) return
+    Column(modifier = modifier.padding(top = 18.dp)) {
+        SectionHeader(
+            title = stringResource(R.string.ui_youtube_up_next),
+            actionLabel = if (state.relatedError != null && state.related.isEmpty()) {
+                stringResource(R.string.ui_youtube_player_retry)
+            } else {
+                null
+            },
+            onAction = if (state.relatedError != null && state.related.isEmpty()) {
+                onRetryRelated
+            } else {
+                null
+            },
+        )
+        when {
+            state.relatedLoading && state.related.isEmpty() -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 18.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(24.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            state.related.isEmpty() && state.relatedError != null -> Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.ui_youtube_related_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onRetryRelated) {
+                    Text(stringResource(R.string.ui_youtube_player_retry))
+                }
+            }
+            else -> {
+                state.related.forEach { video ->
+                    YoutubeVideoRow(
+                        video = video,
+                        onClick = { onPlayRelated(video) },
+                        modifier = Modifier.padding(horizontal = 0.dp),
+                    )
+                }
+            }
         }
     }
 }

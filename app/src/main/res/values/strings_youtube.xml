@@ -1,5 +1,6 @@
 <resources>
     <string name="ui_youtube_title">YouTube</string>
+    <string name="ui_youtube_tab_home">Home</string>
     <string name="ui_youtube_tab_videos">Videos</string>
     <string name="ui_youtube_tab_music">Music</string>
     <string name="ui_youtube_tab_channels">Channels</string>
@@ -27,6 +28,16 @@
     <string name="ui_youtube_loading">Loading…</string>
     <string name="ui_youtube_subscribe">Subscribe</string>
     <string name="ui_youtube_unsubscribe">Subscribed</string>
+    <string name="ui_youtube_continue_watching">Continue watching</string>
+    <string name="ui_youtube_recent">Recent</string>
+    <string name="ui_youtube_clear_history">Clear</string>
+    <string name="ui_youtube_feed_channels">From your channels</string>
+    <string name="ui_youtube_feed_related">Because you watched</string>
+    <string name="ui_youtube_feed_trending">Trending now</string>
+    <string name="ui_youtube_feed_suggested">Suggested for you</string>
+    <string name="ui_youtube_feed_failed">Could not refresh suggestions</string>
+    <string name="ui_youtube_up_next">Up next</string>
+    <string name="ui_youtube_related_failed">No related videos yet</string>
 
     <string name="ui_youtube_player_title">YouTube</string>
     <string name="ui_youtube_player_music_mode">Music mode</string>

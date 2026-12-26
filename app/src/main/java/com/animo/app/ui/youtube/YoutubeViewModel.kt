@@ -13,19 +13,28 @@ import com.animo.app.youtube.YoutubePreferences
 import com.animo.app.youtube.YoutubeQuality
 import com.animo.app.youtube.YoutubeStreamInfo
 import com.animo.app.youtube.YoutubeVideo
+import com.animo.app.youtube.YoutubeWatchProgress
+import com.animo.app.youtube.formatYoutubeDuration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class YoutubeTab { VIDEOS, MUSIC, CHANNELS }
+enum class YoutubeTab { HOME, VIDEOS, MUSIC, CHANNELS }
+
+/** Where the Home suggestion feed came from; also the section title shown above it. */
+enum class YoutubeFeedSource { CHANNELS, RELATED, TRENDING }
 
 data class YoutubeUiState(
-    val tab: YoutubeTab = YoutubeTab.VIDEOS,
+    val tab: YoutubeTab = YoutubeTab.HOME,
     val query: String = "",
     val searching: Boolean = false,
     val searched: Boolean = false,
@@ -37,7 +46,21 @@ data class YoutubeUiState(
     val adding: Boolean = false,
     val addMessage: String? = null,
     val addError: String? = null,
-)
+    val history: List<YoutubeWatchProgress> = emptyList(),
+    val feed: List<YoutubeVideo> = emptyList(),
+    val feedSource: YoutubeFeedSource? = null,
+    val feedLoading: Boolean = false,
+    val feedLoaded: Boolean = false,
+    val feedError: String? = null,
+) {
+    /** Started-but-unfinished entries, newest first, for the Continue Watching rail. */
+    val continueWatching: List<YoutubeWatchProgress>
+        get() = history.filter { it.resumable }.take(12)
+
+    /** Everything watched, newest first (finished entries included). */
+    val recent: List<YoutubeWatchProgress>
+        get() = history.take(30)
+}
 
 /**
  * YouTube hub state: search per tab (videos / music / channels) plus the subscribed-channel list
@@ -53,10 +76,21 @@ class YoutubeViewModel(
 
     private var searchJob: Job? = null
     private var searchSeq = 0
+    private var feedJob: Job? = null
 
     init {
         viewModelScope.launch {
-            prefs.channels.collect { list -> _state.update { it.copy(channels = list) } }
+            combine(prefs.channels, prefs.watchHistory) { channels, history ->
+                channels to history
+            }.collect { (channels, history) ->
+                val channelIdsChanged = channels.map { it.id } != _state.value.channels.map { it.id }
+                _state.update { it.copy(channels = channels, history = history) }
+                if (!_state.value.feedLoaded && !_state.value.feedLoading) {
+                    loadHome()
+                } else if (channelIdsChanged && _state.value.feedLoaded) {
+                    loadHome(force = true)
+                }
+            }
         }
     }
 
@@ -77,6 +111,106 @@ class YoutubeViewModel(
                 addError = null,
             )
         }
+        if (tab == YoutubeTab.HOME && !_state.value.feedLoaded && !_state.value.feedLoading) {
+            loadHome()
+        }
+    }
+
+    // ---------------------------------------------------------------- home
+
+    /**
+     * Suggestions feed with a fallback ladder:
+     * 1. newest uploads from subscribed channels (fetched in parallel, a failing channel skipped),
+     * 2. related videos for the most recently watched video,
+     * 3. a broad search feed so Home is never empty when the network works.
+     */
+    fun loadHome(force: Boolean = false) {
+        if (!force && (_state.value.feedLoading || _state.value.feedLoaded)) return
+        feedJob?.cancel()
+        val channels = _state.value.channels
+        val history = _state.value.history
+        feedJob = viewModelScope.launch {
+            _state.update { it.copy(feedLoading = true, feedError = null) }
+            var lastError: Throwable? = null
+            val result = runCatching { buildHomeFeed(channels, history) }
+            result.onFailure { lastError = it }
+            val built = result.getOrNull()
+            if (built == null || built.first.isEmpty()) {
+                _state.update {
+                    it.copy(
+                        feedLoading = false,
+                        feedLoaded = true,
+                        feed = emptyList(),
+                        feedSource = null,
+                        feedError = lastError?.message?.takeIf { msg -> msg.isNotBlank() }
+                            ?: "No suggestions yet",
+                    )
+                }
+                return@launch
+            }
+            _state.update {
+                it.copy(
+                    feedLoading = false,
+                    feedLoaded = true,
+                    feed = built.first,
+                    feedSource = built.second,
+                    feedError = null,
+                )
+            }
+        }
+    }
+
+    private suspend fun buildHomeFeed(
+        channels: List<YoutubeChannel>,
+        history: List<YoutubeWatchProgress>,
+    ): Pair<List<YoutubeVideo>, YoutubeFeedSource> = coroutineScope {
+        var lastError: Throwable? = null
+        val fromChannels = channels.take(8).map { channel ->
+            async {
+                runCatching { client.channelVideos(channel.id) }
+                    .onFailure { lastError = it }
+                    .getOrNull()
+                    ?.items
+                    .orEmpty()
+                    .map { video ->
+                        video.copy(
+                            channelId = channel.id,
+                            channelName = video.channelName?.takeIf { it.isNotBlank() } ?: channel.title,
+                        )
+                    }
+            }
+        }.awaitAll().flatten().distinctBy { it.id }
+        if (fromChannels.isNotEmpty()) {
+            return@coroutineScope fromChannels.take(40) to YoutubeFeedSource.CHANNELS
+        }
+        history.firstOrNull()?.let { recent ->
+            val related = runCatching { client.relatedVideos(recent.video.id) }
+                .onFailure { lastError = it }
+                .getOrNull()
+                .orEmpty()
+                .filterNot { it.id == recent.video.id }
+            if (related.isNotEmpty()) {
+                return@coroutineScope related.take(40) to YoutubeFeedSource.RELATED
+            }
+        }
+        val searchFeed = runCatching { client.searchVideos("trending now") }
+            .onFailure { lastError = it }
+            .getOrNull()
+            .orEmpty()
+            .distinctBy { it.id }
+        if (searchFeed.isNotEmpty()) {
+            return@coroutineScope searchFeed.take(40) to YoutubeFeedSource.TRENDING
+        }
+        lastError?.let { throw it }
+        emptyList<YoutubeVideo>() to YoutubeFeedSource.TRENDING
+    }
+
+    fun removeHistory(videoId: String) {
+        viewModelScope.launch { runCatching { prefs.removeWatch(videoId) } }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch { runCatching { prefs.clearWatchHistory() } }
     }
 
     /** Typing triggers a debounced search; a blank query clears the list instead of searching. */
@@ -119,7 +253,7 @@ class YoutubeViewModel(
         val channels: List<YoutubeChannel>?
         try {
             when (tab) {
-                YoutubeTab.VIDEOS -> {
+                YoutubeTab.HOME, YoutubeTab.VIDEOS -> {
                     videos = client.searchVideos(query)
                     channels = null
                 }
@@ -351,6 +485,10 @@ data class YoutubePlayerUiState(
     val selectedHeight: Int? = null,
     val playback: YoutubePlayback? = null,
     val reloadToken: Int = 0,
+    val startPositionMs: Long = 0L,
+    val related: List<YoutubeVideo> = emptyList(),
+    val relatedLoading: Boolean = false,
+    val relatedError: String? = null,
 ) {
     val qualities: List<YoutubeQuality> get() = info?.qualities.orEmpty()
     val activeQuality: YoutubeQuality?
@@ -360,10 +498,12 @@ data class YoutubePlayerUiState(
 class YoutubePlayerViewModel(
     private val client: YoutubeClient,
     private val webFallback: (suspend (String) -> YoutubeStreamInfo?)?,
+    private val prefs: YoutubePreferences?,
     private val videoId: String,
     audioOnly: Boolean,
     titleHint: String,
     channelHint: String,
+    startPositionMs: Long = 0L,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -373,12 +513,18 @@ class YoutubePlayerViewModel(
             channelName = channelHint,
             thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
             audioOnly = audioOnly,
+            startPositionMs = startPositionMs.coerceAtLeast(0L),
         ),
     )
     val state: StateFlow<YoutubePlayerUiState> = _state.asStateFlow()
 
+    private var lastSavedPositionMs = -1L
+    private var lastSavedAtMs = 0L
+    private var relatedJob: Job? = null
+
     init {
         load()
+        loadRelated()
     }
 
     fun load(freshSession: Boolean = false) {
@@ -410,21 +556,110 @@ class YoutubePlayerViewModel(
 
     /**
      * InnerTube first; when it refuses the video (bot check, missing formats) the invisible-WebView
-     * fallback captures the web player's signed streams. The API error is kept when both fail.
+     * fallback captures the web player's signed streams. A bot gate gets one automatic retry with a
+     * fresh visitor/session; the first error is kept if every fallback fails.
      */
     private suspend fun resolveInfo(freshSession: Boolean): YoutubeStreamInfo {
-        val primary = runCatching { client.playerInfo(videoId, freshSession) }
-        primary.getOrNull()?.let { info ->
-            val hasPlayable = info.formats.isNotEmpty() &&
-                info.playback(null, audioOnly = false) != null
-            if (hasPlayable) return info
+        val first = tryResolveInfo(freshSession)
+        first.getOrNull()?.let { return it }
+        val error = first.exceptionOrNull()
+        val message = error?.message.orEmpty()
+        val gate = message.contains("bot", ignoreCase = true) ||
+            message.contains("403") ||
+            message.contains("confirm", ignoreCase = true)
+        if (!freshSession && gate) {
+            tryResolveInfo(freshSession = true).getOrNull()?.let { return it }
         }
+        throw error ?: YoutubeException("No playable stream for this video")
+    }
+
+    private suspend fun tryResolveInfo(freshSession: Boolean): Result<YoutubeStreamInfo> {
+        val primary = runCatching { client.playerInfo(videoId, freshSession) }
+        primary.getOrNull()?.takeIf { it.isPlayable() }?.let { return Result.success(it) }
         val fallback = webFallback?.let { resolver ->
             runCatching { resolver(videoId) }.getOrNull()
         }
-        if (fallback != null && fallback.formats.isNotEmpty()) return fallback
-        primary.getOrThrow()
-        return primary.getOrElse { throw YoutubeException("No playable stream for this video") }
+        if (fallback != null && fallback.formats.isNotEmpty() && fallback.isPlayable()) {
+            return Result.success(fallback)
+        }
+        return Result.failure(
+            primary.exceptionOrNull() ?: YoutubeException("No playable stream for this video"),
+        )
+    }
+
+    private fun YoutubeStreamInfo.isPlayable(): Boolean =
+        formats.isNotEmpty() && playback(null, audioOnly = false) != null
+
+    /**
+     * Related rail: `next` first; when it is empty/fails, the current title is searched so the
+     * section still fills instead of showing an empty box.
+     */
+    fun loadRelated() {
+        relatedJob?.cancel()
+        relatedJob = viewModelScope.launch {
+            _state.update { it.copy(relatedLoading = true, relatedError = null) }
+            var lastError: Throwable? = null
+            var list = runCatching { client.relatedVideos(videoId) }
+                .onFailure { lastError = it }
+                .getOrNull()
+                .orEmpty()
+            if (list.isEmpty()) {
+                val query = _state.value.title.takeIf { it.isNotBlank() }
+                if (query != null) {
+                    val extra = runCatching { client.searchVideos(query) }
+                        .onFailure { lastError = it }
+                        .getOrNull()
+                        .orEmpty()
+                        .filterNot { it.id == videoId }
+                    if (extra.isNotEmpty()) {
+                        list = extra
+                        lastError = null
+                    }
+                }
+            }
+            _state.update {
+                it.copy(
+                    relatedLoading = false,
+                    related = list.distinctBy { video -> video.id }.take(20),
+                    relatedError = if (list.isEmpty()) {
+                        lastError?.message ?: "No related videos"
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
+    /**
+     * Persists playback position (throttled, plus forced saves on stop/dispose). Local only —
+     * this is what feeds Continue Watching and Recent, independent of any account.
+     */
+    fun recordProgress(positionMs: Long, durationMs: Long, force: Boolean = false) {
+        val store = prefs ?: return
+        val current = _state.value
+        val info = current.info ?: return
+        if (durationMs <= 0L) return
+        val now = System.currentTimeMillis()
+        if (!force && lastSavedPositionMs >= 0L && now - lastSavedAtMs < PROGRESS_SAVE_INTERVAL_MS) {
+            return
+        }
+        if (!force && lastSavedPositionMs == positionMs) return
+        lastSavedPositionMs = positionMs
+        lastSavedAtMs = now
+        val durationSeconds = (durationMs / 1000L).toInt()
+        val video = YoutubeVideo(
+            id = videoId,
+            title = info.title.ifBlank { current.title },
+            channelId = info.channelId,
+            channelName = info.author.ifBlank { current.channelName },
+            thumbnailUrl = info.thumbnailUrl ?: current.thumbnailUrl,
+            durationSeconds = durationSeconds,
+            durationText = formatYoutubeDuration(durationSeconds),
+        )
+        viewModelScope.launch {
+            runCatching { store.recordWatch(video, positionMs, durationMs) }
+        }
     }
 
     fun retry() {
@@ -460,15 +695,32 @@ class YoutubePlayerViewModel(
             current.copy(audioOnly = nextAudioOnly, playback = playback)
         }
     }
+
+    private companion object {
+        const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
+    }
 }
 
 fun youtubePlayerViewModelFactory(
     client: YoutubeClient,
     webFallback: (suspend (String) -> YoutubeStreamInfo?)?,
+    prefs: YoutubePreferences?,
     videoId: String,
     audioOnly: Boolean,
     title: String,
     channel: String,
+    startPositionMs: Long = 0L,
 ): ViewModelProvider.Factory = viewModelFactory {
-    initializer { YoutubePlayerViewModel(client, webFallback, videoId, audioOnly, title, channel) }
+    initializer {
+        YoutubePlayerViewModel(
+            client,
+            webFallback,
+            prefs,
+            videoId,
+            audioOnly,
+            title,
+            channel,
+            startPositionMs,
+        )
+    }
 }

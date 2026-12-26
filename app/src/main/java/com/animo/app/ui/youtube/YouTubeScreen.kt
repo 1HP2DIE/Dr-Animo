@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,6 +36,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -62,6 +65,7 @@ import com.animo.app.ui.shell.AnimoTopBar
 import com.animo.app.youtube.YoutubeChannel
 import com.animo.app.youtube.YoutubePreferences
 import com.animo.app.youtube.YoutubeVideo
+import com.animo.app.youtube.YoutubeWatchProgress
 
 /**
  * YouTube hub: search videos, search music (YouTube Music) and manage subscribed channels.
@@ -73,6 +77,7 @@ import com.animo.app.youtube.YoutubeVideo
 fun YouTubeScreen(
     onOpenChannel: (YoutubeChannel) -> Unit,
     onPlay: (video: YoutubeVideo, audioOnly: Boolean) -> Unit,
+    onResume: (video: YoutubeVideo, positionMs: Long) -> Unit,
     onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -94,6 +99,10 @@ fun YouTubeScreen(
         onUnsubscribe = viewModel::unsubscribe,
         onOpenChannel = onOpenChannel,
         onPlay = onPlay,
+        onResume = onResume,
+        onRemoveHistory = viewModel::removeHistory,
+        onClearHistory = viewModel::clearHistory,
+        onRefreshHome = { viewModel.loadHome(force = true) },
         onOpenDrawer = onOpenDrawer,
         modifier = modifier,
     )
@@ -111,6 +120,10 @@ internal fun YouTubeScreenContent(
     onUnsubscribe: (YoutubeChannel) -> Unit,
     onOpenChannel: (YoutubeChannel) -> Unit,
     onPlay: (YoutubeVideo, Boolean) -> Unit,
+    onResume: (YoutubeVideo, Long) -> Unit = { video, _ -> onPlay(video, false) },
+    onRemoveHistory: (String) -> Unit = {},
+    onClearHistory: () -> Unit = {},
+    onRefreshHome: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -147,7 +160,17 @@ internal fun YouTubeScreenContent(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            if (state.tab == YoutubeTab.CHANNELS) {
+            if (state.tab == YoutubeTab.HOME) {
+                HomeTab(
+                    state = state,
+                    onResume = onResume,
+                    onRemoveHistory = onRemoveHistory,
+                    onClearHistory = onClearHistory,
+                    onRefreshHome = onRefreshHome,
+                    onPlay = onPlay,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (state.tab == YoutubeTab.CHANNELS) {
                 ChannelsTab(
                     state = state,
                     onAddInputChange = onAddInputChange,
@@ -187,11 +210,303 @@ internal fun YouTubeScreenContent(
 @Composable
 private fun youtubeTabLabel(tab: YoutubeTab): String = stringResource(
     when (tab) {
+        YoutubeTab.HOME -> R.string.ui_youtube_tab_home
         YoutubeTab.VIDEOS -> R.string.ui_youtube_tab_videos
         YoutubeTab.MUSIC -> R.string.ui_youtube_tab_music
         YoutubeTab.CHANNELS -> R.string.ui_youtube_tab_channels
     },
 )
+
+@Composable
+private fun HomeTab(
+    state: YoutubeUiState,
+    onResume: (YoutubeVideo, Long) -> Unit,
+    onRemoveHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
+    onRefreshHome: () -> Unit,
+    onPlay: (YoutubeVideo, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(bottom = 32.dp),
+    ) {
+        if (state.continueWatching.isNotEmpty()) {
+            item(key = "continue-header") {
+                SectionHeader(
+                    title = stringResource(R.string.ui_youtube_continue_watching),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            item(key = "continue-rail") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(items = state.continueWatching, key = { "continue-${it.video.id}" }) { item ->
+                        ContinueWatchingCard(
+                            item = item,
+                            onClick = { onResume(item.video, item.positionMs) },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.recent.isNotEmpty()) {
+            item(key = "recent-header") {
+                SectionHeader(
+                    title = stringResource(R.string.ui_youtube_recent),
+                    actionLabel = stringResource(R.string.ui_youtube_clear_history),
+                    onAction = onClearHistory,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            items(
+                items = state.recent.take(10),
+                key = { "recent-${it.video.id}" },
+            ) { item ->
+                HistoryRow(
+                    item = item,
+                    onClick = {
+                        onResume(item.video, if (item.resumable) item.positionMs else 0L)
+                    },
+                    onRemove = { onRemoveHistory(item.video.id) },
+                )
+            }
+        }
+
+        item(key = "feed-header") {
+            val title = when (state.feedSource) {
+                YoutubeFeedSource.CHANNELS -> stringResource(R.string.ui_youtube_feed_channels)
+                YoutubeFeedSource.RELATED -> stringResource(R.string.ui_youtube_feed_related)
+                YoutubeFeedSource.TRENDING -> stringResource(R.string.ui_youtube_feed_trending)
+                null -> stringResource(R.string.ui_youtube_feed_suggested)
+            }
+            SectionHeader(
+                title = title,
+                actionLabel = stringResource(R.string.ui_youtube_refresh),
+                onAction = onRefreshHome,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
+        when {
+            state.feedLoading && state.feed.isEmpty() -> item(key = "feed-loading") {
+                LoadingState(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp),
+                    label = stringResource(R.string.ui_youtube_loading),
+                )
+            }
+            state.feedError != null && state.feed.isEmpty() && state.history.isEmpty() -> item(key = "feed-error") {
+                ErrorState(
+                    message = state.feedError,
+                    onRetry = onRefreshHome,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                )
+            }
+            state.feedError != null && state.feed.isEmpty() -> item(key = "feed-inline-error") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.ui_youtube_feed_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onRefreshHome) {
+                        Text(stringResource(R.string.ui_youtube_player_retry))
+                    }
+                }
+            }
+            state.feed.isEmpty() && !state.feedLoading && state.feedLoaded -> item(key = "feed-empty") {
+                EmptyState(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    title = stringResource(R.string.ui_youtube_empty_title),
+                    body = stringResource(R.string.ui_youtube_empty_videos_body),
+                    icon = Icons.Rounded.PlayCircle,
+                )
+            }
+            else -> {
+                if (state.feedLoading) {
+                    item(key = "feed-refreshing") {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        )
+                    }
+                }
+                items(items = state.feed, key = { "feed-${it.id}" }) { video ->
+                    YoutubeVideoRow(
+                        video = video,
+                        onClick = { onPlay(video, false) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueWatchingCard(
+    item: YoutubeWatchProgress,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .width(238.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            if (!item.video.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.video.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            item.video.durationText?.let { duration ->
+                Text(
+                    text = duration,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xCC000000))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+            LinearProgressIndicator(
+                progress = { item.fraction },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = Color.White.copy(alpha = 0.3f),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = item.video.title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!item.video.channelName.isNullOrBlank()) {
+            Text(
+                text = item.video.channelName.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryRow(
+    item: YoutubeWatchProgress,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(120.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            if (!item.video.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.video.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            LinearProgressIndicator(
+                progress = { item.fraction },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = Color.White.copy(alpha = 0.3f),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = item.video.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val percent = (item.fraction * 100f).toInt()
+            val meta = buildList {
+                item.video.channelName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                if (item.durationMs > 0L) {
+                    add(if (item.finished) "Watched" else "${percent}%")
+                }
+            }.joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        IconButton(onClick = onRemove) {
+            Icon(
+                imageVector = Icons.Rounded.RemoveCircleOutline,
+                contentDescription = stringResource(R.string.ui_youtube_remove),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
 
 @Composable
 private fun VideoResults(
