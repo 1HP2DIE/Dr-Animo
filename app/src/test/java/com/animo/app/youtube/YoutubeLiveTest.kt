@@ -79,6 +79,19 @@ class YoutubeLiveTest {
     }
 
     @Test
+    fun `related videos parse from the watch next response`() = runBlocking {
+        val related = youtube.relatedVideos("lTRiuFIWV54")
+        assertTrue("expected related videos", related.isNotEmpty())
+        assertTrue(related.none { it.id == "lTRiuFIWV54" })
+        val first = related.first()
+        assertTrue(first.id.isNotBlank())
+        assertTrue(first.title.isNotBlank())
+        assertNotNull(first.thumbnailUrl)
+        // Every card has the identity fields needed to open the player again.
+        assertTrue(related.all { it.id.isNotBlank() && it.title.isNotBlank() })
+    }
+
+    @Test
     fun `bot-gated video resolves through the visionos fallback`() = runBlocking {
         // ANDROID_VR is bot-gated for this video from some IPs; VISIONOS with the watch page's
         // visitor id still answers with plain adaptive formats.

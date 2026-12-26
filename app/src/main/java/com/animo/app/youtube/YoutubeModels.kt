@@ -19,6 +19,37 @@ data class YoutubeVideo(
     val publishedText: String? = null,
 )
 
+/**
+ * Local watch progress for one video: the Continue Watching rail and the recent-history list read
+ * this, and tapping a resumable entry passes [positionMs] to the player. Kept on-device only.
+ */
+@Serializable
+data class YoutubeWatchProgress(
+    val video: YoutubeVideo,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val updatedAt: Long = 0L,
+) {
+    val fraction: Float
+        get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+    val finished: Boolean
+        get() = durationMs > 0L && positionMs >= durationMs - 5_000L
+
+    /** Worth offering in Continue Watching: started, not basically finished. */
+    val resumable: Boolean
+        get() = durationMs > 0L && positionMs >= 5_000L && !finished
+}
+
+/** `125` → `2:05`, `3948` → `1:05:48`. Mirrors the UI clock for stored history rows. */
+fun formatYoutubeDuration(totalSeconds: Int): String {
+    val seconds = totalSeconds.coerceAtLeast(0)
+    val h = seconds / 3600
+    val m = (seconds % 3600) / 60
+    val s = seconds % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
 /** A YouTube channel the viewer subscribed to (or a search hit waiting to be added). */
 @Serializable
 data class YoutubeChannel(

@@ -114,6 +114,19 @@ class YoutubeClient(
         return YoutubeParsers.parseChannel(post(WEB_HOST, "browse", body, WEB_UA))
     }
 
+    // ---------------------------------------------------------------- related
+
+    /**
+     * Related videos / Up next for [videoId], from the watch page's WEB `next` response. The
+     * current video is filtered out so callers can append the list directly.
+     */
+    suspend fun relatedVideos(videoId: String): List<YoutubeVideo> = withContext(Dispatchers.IO) {
+        val body = withClientContext(webContext(), buildJsonObject { put("videoId", videoId) })
+        YoutubeParsers.parseRelated(post(WEB_HOST, "next", body, WEB_UA))
+            .filterNot { it.id == videoId }
+            .distinctBy { it.id }
+    }
+
     // ---------------------------------------------------------------- player
 
     /**

@@ -196,10 +196,12 @@ internal object YoutubeParsers {
     }
 
     /**
-     * Channel `browse` response (either the first page of the Videos tab or a continuation
-     * response). Newer responses ship uploads as `lockupViewModel` entries.
+     * Any response built from `lockupViewModel` video cards: channel uploads (first page or
+     * continuation), the watch page's `next` related list, and modern search shelves. Metadata is
+     * laid out differently per surface, so parts are read via their `text` or `accessibilityLabel`
+     * and the channel comes from the first metadata row / first UC… browse endpoint.
      */
-    fun parseChannelVideos(root: JsonObject): YoutubePage {
+    fun parseLockupVideos(root: JsonObject): List<YoutubeVideo> {
         val seen = LinkedHashSet<String>()
         val out = ArrayList<YoutubeVideo>()
         for (element in root.walk()) {
@@ -208,40 +210,124 @@ internal object YoutubeParsers {
             if (lockup.textOf("contentType") != "LOCKUP_CONTENT_TYPE_VIDEO") continue
             val id = lockup.textOf("contentId") ?: continue
             if (!seen.add(id)) continue
-            val meta = lockup.obj("metadata")?.obj("lockupMetadataViewModel")
-            val title = meta?.obj("title")?.text()?.takeIf { it.isNotBlank() } ?: continue
-            val parts = meta?.obj("metadata")
-                ?.obj("contentMetadataViewModel")
-                ?.arr("metadataRows")
-                ?.flatMap { row ->
-                    (row as? JsonObject)?.arr("metadataParts")
-                        ?.mapNotNull { part -> (part as? JsonObject)?.obj("text")?.text() }
-                        .orEmpty()
-                }
-                .orEmpty()
-            val viewsText = parts.firstOrNull {
-                it.contains("view", ignoreCase = true) || it.contains("watching", ignoreCase = true)
-            }
-            val publishedText = parts.lastOrNull { it != viewsText }
-            val thumbnail = lockup.obj("contentImage")
-                ?.obj("thumbnailViewModel")
-                ?.obj("image")
-                ?.arr("sources")
-                ?.let(::bestSourceUrl)
-            val badges = lockup.walk().filterIsInstance<JsonObject>()
-                .mapNotNull { it.obj("thumbnailBadgeViewModel")?.textOf("text") }
-            val durationText = badges.firstOrNull { parseDurationSeconds(it) != null }
-            out += YoutubeVideo(
-                id = id,
-                title = title,
-                thumbnailUrl = thumbnail,
-                durationSeconds = parseDurationSeconds(durationText),
-                durationText = durationText,
-                viewsText = viewsText,
-                publishedText = publishedText,
-            )
+            lockupVideo(lockup)?.let { out += it }
         }
-        return YoutubePage(items = out, nextToken = continuationToken(root))
+        return out
+    }
+
+    private fun lockupVideo(lockup: JsonObject): YoutubeVideo? {
+        val id = lockup.textOf("contentId") ?: return null
+        val meta = lockup.obj("metadata")?.obj("lockupMetadataViewModel")
+        val title = meta?.obj("title")?.text()?.takeIf { it.isNotBlank() } ?: return null
+        val rows = meta.obj("metadata")
+            ?.obj("contentMetadataViewModel")
+            ?.arr("metadataRows")
+            ?.mapNotNull { it as? JsonObject }
+            .orEmpty()
+        val parts = rows.flatMap { row ->
+            row.arr("metadataParts").orEmpty().mapNotNull { element ->
+                val part = element as? JsonObject ?: return@mapNotNull null
+                val text = part.obj("text")?.text()
+                val a11y = part.textOf("accessibilityLabel")
+                when {
+                    text == null -> a11y
+                    a11y != null && (a11y.contains("view", true) || a11y.contains("watching", true)) -> a11y
+                    else -> text
+                }
+            }
+        }
+        val viewsText = parts.firstOrNull {
+            it.contains("view", ignoreCase = true) ||
+                it.contains("watching", ignoreCase = true) ||
+                it.contains("streamed", ignoreCase = true)
+        }
+        val channelName = rows.firstOrNull()
+            ?.arr("metadataParts")
+            ?.singleOrNull()
+            ?.let { (it as? JsonObject)?.obj("text")?.text() }
+            ?.takeIf { candidate ->
+                candidate.isNotBlank() &&
+                    candidate != viewsText &&
+                    !candidate.contains("view", true) &&
+                    !candidate.contains("ago", true) &&
+                    parseDurationSeconds(candidate) == null
+            }
+        val publishedText = parts.lastOrNull { part ->
+            part != viewsText && part != channelName &&
+                (part.contains("ago", true) || part.contains("stream", true) ||
+                    part.contains("premier", true) || parseDurationSeconds(part) == null && !part.all { it.isDigit() })
+        }
+        val channelId = lockup.walk().filterIsInstance<JsonObject>()
+            .mapNotNull { it.obj("browseEndpoint")?.textOf("browseId") }
+            .firstOrNull { it.startsWith("UC") }
+        val thumbnail = lockup.obj("contentImage")
+            ?.obj("thumbnailViewModel")
+            ?.obj("image")
+            ?.arr("sources")
+            ?.let(::bestSourceUrl)
+        val badges = lockup.walk().filterIsInstance<JsonObject>()
+            .mapNotNull { it.obj("thumbnailBadgeViewModel")?.textOf("text") }
+        val durationText = badges.firstOrNull { parseDurationSeconds(it) != null }
+        return YoutubeVideo(
+            id = id,
+            title = title,
+            channelId = channelId,
+            channelName = channelName,
+            thumbnailUrl = thumbnail,
+            durationSeconds = parseDurationSeconds(durationText),
+            durationText = durationText,
+            viewsText = viewsText,
+            publishedText = publishedText,
+        )
+    }
+
+    /**
+     * Channel `browse` response (either the first page of the Videos tab or a continuation
+     * response). Newer responses ship uploads as `lockupViewModel` entries.
+     */
+    fun parseChannelVideos(root: JsonObject): YoutubePage =
+        YoutubePage(items = parseLockupVideos(root), nextToken = continuationToken(root))
+
+    /**
+     * Watch-page `next` response: related videos / Up next. Current responses ship them as
+     * `lockupViewModel` cards; older or alternate surfaces still answer `compactVideoRenderer` /
+     * `videoRenderer`, so all three are collected in page order.
+     */
+    fun parseRelated(root: JsonObject): List<YoutubeVideo> {
+        val seen = LinkedHashSet<String>()
+        val out = ArrayList<YoutubeVideo>()
+        for (video in parseLockupVideos(root)) {
+            if (seen.add(video.id)) out += video
+        }
+        for (key in listOf("compactVideoRenderer", "videoRenderer")) {
+            for (renderer in renderers(root, key)) {
+                val id = renderer.textOf("videoId") ?: continue
+                if (!seen.add(id)) continue
+                val title = renderer.obj("title")?.text()?.takeIf { it.isNotBlank() } ?: continue
+                val owner = renderer.obj("shortBylineText")
+                    ?: renderer.obj("ownerText")
+                    ?: renderer.obj("longBylineText")
+                val ownerRun = owner?.arr("runs")?.firstOrNull() as? JsonObject
+                val channelName = ownerRun?.textOf("text") ?: owner?.text()
+                val channelId = ownerRun?.obj("navigationEndpoint")
+                    ?.obj("browseEndpoint")
+                    ?.textOf("browseId")
+                val durationText = renderer.obj("lengthText")?.text()
+                out += YoutubeVideo(
+                    id = id,
+                    title = title,
+                    channelId = channelId,
+                    channelName = channelName,
+                    thumbnailUrl = thumbUrl(renderer.obj("thumbnail")),
+                    durationSeconds = parseDurationSeconds(durationText),
+                    durationText = durationText,
+                    viewsText = renderer.obj("shortViewCountText")?.text()
+                        ?: renderer.obj("viewCountText")?.text(),
+                    publishedText = renderer.obj("publishedTimeText")?.text(),
+                )
+            }
+        }
+        return out
     }
 
     private fun continuationToken(root: JsonObject): String? {

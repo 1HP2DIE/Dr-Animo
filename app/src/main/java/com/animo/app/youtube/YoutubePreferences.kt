@@ -67,8 +67,80 @@ class YoutubePreferences(context: Context) {
         store.edit { it[VisitorKey] = value }
     }
 
+    // ---------------------------------------------------------------- watch history
+
+    val watchHistory: Flow<List<YoutubeWatchProgress>> = store.data
+        .map { prefs -> decodeHistory(prefs[HistoryKey]) }
+        .distinctUntilChanged()
+
+    /**
+     * Upserts one video's playback position. Called throttled from the player (every few seconds
+     * and on stop), so the JSON list stays small (capped at [HistoryLimit]) and the write is cheap.
+     * Blank metadata from a partially resolved entry never overwrites richer stored metadata.
+     */
+    suspend fun recordWatch(
+        video: YoutubeVideo,
+        positionMs: Long,
+        durationMs: Long,
+        updatedAt: Long = System.currentTimeMillis(),
+    ) {
+        if (video.id.isBlank()) return
+        if (positionMs <= 0L && durationMs <= 0L) return
+        store.edit { prefs ->
+            val current = decodeHistory(prefs[HistoryKey])
+            val existing = current.firstOrNull { it.video.id == video.id }
+            val oldVideo = existing?.video
+            val mergedVideo = video.copy(
+                title = video.title.ifBlank { oldVideo?.title.orEmpty() },
+                channelId = video.channelId ?: oldVideo?.channelId,
+                channelName = video.channelName?.takeIf { it.isNotBlank() } ?: oldVideo?.channelName,
+                thumbnailUrl = video.thumbnailUrl?.takeIf { it.isNotBlank() } ?: oldVideo?.thumbnailUrl,
+                durationSeconds = video.durationSeconds ?: oldVideo?.durationSeconds,
+                durationText = video.durationText?.takeIf { it.isNotBlank() } ?: oldVideo?.durationText,
+                viewsText = video.viewsText ?: oldVideo?.viewsText,
+                publishedText = video.publishedText ?: oldVideo?.publishedText,
+            )
+            val knownDuration = durationMs.takeIf { it > 0L } ?: existing?.durationMs ?: 0L
+            val clampedPosition = if (knownDuration > 0L) {
+                positionMs.coerceIn(0L, knownDuration)
+            } else {
+                positionMs.coerceAtLeast(0L)
+            }
+            val refreshed = YoutubeWatchProgress(
+                video = mergedVideo,
+                positionMs = clampedPosition,
+                durationMs = knownDuration,
+                updatedAt = updatedAt,
+            )
+            val next = buildList {
+                add(refreshed)
+                current.forEach { item -> if (item.video.id != video.id) add(item) }
+            }.sortedByDescending { it.updatedAt }.take(HistoryLimit)
+            prefs[HistoryKey] = json.encodeToString(next)
+        }
+    }
+
+    suspend fun removeWatch(videoId: String) {
+        store.edit { prefs ->
+            val next = decodeHistory(prefs[HistoryKey]).filterNot { it.video.id == videoId }
+            if (next.isEmpty()) prefs.remove(HistoryKey) else prefs[HistoryKey] = json.encodeToString(next)
+        }
+    }
+
+    suspend fun clearWatchHistory() {
+        store.edit { it.remove(HistoryKey) }
+    }
+
+    private fun decodeHistory(raw: String?): List<YoutubeWatchProgress> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<YoutubeWatchProgress>>(raw) }
+            .getOrDefault(emptyList())
+    }
+
     companion object {
         val ChannelsKey = stringPreferencesKey("youtube_channels")
         val VisitorKey = stringPreferencesKey("youtube_visitor_data")
+        val HistoryKey = stringPreferencesKey("youtube_watch_history")
+        const val HistoryLimit = 100
     }
 }

@@ -512,6 +512,90 @@ class YoutubeParsingTest {
         assertNull(YoutubeParsers.extractVisitorData("<html></html>"))
     }
 
+    // ------------------------------------------------------------- related
+
+    @Test
+    fun `next response parses lockup related videos with channel and duration`() {
+        val root = obj(
+            """
+            {"contents":{"twoColumnWatchNextResults":{"secondaryResults":{"secondaryResults":{"results":[
+              {"lockupViewModel":{
+                "contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+                "contentId":"OWwjlasFFAI",
+                "contentImage":{"thumbnailViewModel":{"image":{"sources":[
+                  {"url":"https://i.ytimg.com/vi/OWwjlasFFAI/hqdefault.jpg","width":336,"height":188}
+                ]},"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[
+                  {"thumbnailBadgeViewModel":{"text":"3:58"}}
+                ]}}]}},
+                "metadata":{"lockupMetadataViewModel":{
+                  "title":{"content":"Lofi Hip Hop Radio ~ Relaxing Lofi Beats"},
+                  "image":{"decoratedAvatarViewModel":{"avatar":{"avatarViewModel":{"image":{"sources":[
+                    {"url":"https://yt3.ggpht.com/avatar=s68","width":68,"height":68}
+                  ]}},"rendererContext":{"commandContext":{"onTap":{"innertubeCommand":{"browseEndpoint":{"browseId":"UCvdK6SMXFU90d1k4JsOvUDg"}}}}}}}},
+                  "metadata":{"contentMetadataViewModel":{"metadataRows":[
+                    {"metadataParts":[{"text":{"content":"Everwarm Lofi Music"}}]},
+                    {"metadataParts":[
+                      {"text":{"content":"106"},"accessibilityLabel":"106 views"},
+                      {"text":{"content":"3w ago"}}
+                    ]}
+                  ]}}
+                }}
+              }},
+              {"compactVideoRenderer":{
+                "videoId":"compact1",
+                "title":{"simpleText":"Another related"},
+                "shortBylineText":{"runs":[{"text":"Other Channel","navigationEndpoint":{"browseEndpoint":{"browseId":"UCother"}}}]},
+                "lengthText":{"simpleText":"1:00:00"},
+                "shortViewCountText":{"simpleText":"2.1M views"},
+                "publishedTimeText":{"simpleText":"1 month ago"},
+                "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/compact1/hq720.jpg","width":720,"height":404}]}
+              }}
+            ]}}}}}
+            """.trimIndent(),
+        )
+
+        val related = YoutubeParsers.parseRelated(root)
+
+        assertEquals(2, related.size)
+        val lockup = related[0]
+        assertEquals("OWwjlasFFAI", lockup.id)
+        assertEquals("Lofi Hip Hop Radio ~ Relaxing Lofi Beats", lockup.title)
+        assertEquals("Everwarm Lofi Music", lockup.channelName)
+        assertEquals("UCvdK6SMXFU90d1k4JsOvUDg", lockup.channelId)
+        assertEquals("3:58", lockup.durationText)
+        assertEquals(238, lockup.durationSeconds)
+        assertEquals("106 views", lockup.viewsText)
+        assertEquals("3w ago", lockup.publishedText)
+        assertEquals("https://i.ytimg.com/vi/OWwjlasFFAI/hqdefault.jpg", lockup.thumbnailUrl)
+
+        val compact = related[1]
+        assertEquals("compact1", compact.id)
+        assertEquals("Another related", compact.title)
+        assertEquals("Other Channel", compact.channelName)
+        assertEquals("UCother", compact.channelId)
+        assertEquals("1:00:00", compact.durationText)
+        assertEquals("2.1M views", compact.viewsText)
+    }
+
+    @Test
+    fun `watch progress marks resumable and finished entries`() {
+        val video = YoutubeVideo(id = "v1", title = "One", channelName = "Ch")
+        val resumable = YoutubeWatchProgress(video, positionMs = 60_000L, durationMs = 600_000L)
+        assertTrue(resumable.resumable)
+        assertFalse(resumable.finished)
+        assertEquals(0.1f, resumable.fraction, 0.0001f)
+
+        val early = YoutubeWatchProgress(video, positionMs = 2_000L, durationMs = 600_000L)
+        assertFalse(early.resumable)
+
+        val finished = YoutubeWatchProgress(video, positionMs = 598_000L, durationMs = 600_000L)
+        assertTrue(finished.finished)
+        assertFalse(finished.resumable)
+
+        assertEquals("1:05:48", formatYoutubeDuration(3948))
+        assertEquals("2:05", formatYoutubeDuration(125))
+    }
+
     // ------------------------------------------------------------- helpers
 
     @Test
