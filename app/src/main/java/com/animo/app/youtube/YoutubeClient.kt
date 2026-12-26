@@ -30,11 +30,10 @@ class YoutubeClient(
     private val client: OkHttpClient,
     private val json: Json = Json { ignoreUnknownKeys = true; isLenient = true },
     private val log: (String) -> Unit = {},
+    /** Watch-page visitor id persisted between launches (null = never stored). */
+    private val loadVisitorData: suspend () -> String? = { null },
+    private val saveVisitorData: suspend (String) -> Unit = {},
 ) {
-
-    /** Watch-page visitor id for the VISIONOS player client; fetched once, reused for the session. */
-    @Volatile
-    private var visitorData: String? = null
 
     // ---------------------------------------------------------------- search
 
@@ -117,12 +116,21 @@ class YoutubeClient(
 
     // ---------------------------------------------------------------- player
 
-    /** Stream info + formats for [videoId]. Throws [YoutubeException] when unplayable. */
-    suspend fun playerInfo(videoId: String): YoutubeStreamInfo = withContext(Dispatchers.IO) {
+    /**
+     * Stream info + formats for [videoId]. Throws [YoutubeException] when unplayable.
+     *
+     * @param freshSession true when the user just verified/signed in (or completed a check) in the
+     *   browser page: the cached visitor id is skipped so a new one is fetched with the browser
+     *   store's updated cookies instead of reusing the session that was refused.
+     */
+    suspend fun playerInfo(
+        videoId: String,
+        freshSession: Boolean = false,
+    ): YoutubeStreamInfo = withContext(Dispatchers.IO) {
         val primary = runCatching { androidVrPlayerInfo(videoId) }
         primary.getOrNull()?.takeIf { it.isPlayable() }?.let { return@withContext it }
         log("youtube player vr failed: ${primary.exceptionOrNull()?.message ?: "no playable formats"}")
-        val fallback = runCatching { visionosPlayerInfo(videoId) }
+        val fallback = runCatching { visionosPlayerInfo(videoId, freshSession) }
         fallback.getOrNull()?.takeIf { it.isPlayable() }?.let { return@withContext it }
         log("youtube player visionos failed: ${fallback.exceptionOrNull()?.message ?: "no playable formats"}")
         // Both failed: prefer the primary (ANDROID_VR) error, which carries YouTube's own reason.
@@ -150,16 +158,21 @@ class YoutubeClient(
     /**
      * VISIONOS player client: no JS decryptor, no API key. It only answers when the watch page's
      * visitor id is sent as `X-Goog-Visitor-Id`; otherwise it is bot-gated like ANDROID_VR. The
-     * visitor id is per session, so it is fetched once and reused; a bot-gated answer is retried
-     * once with a freshly fetched visitor id (the gate is per-request/IP and can be transient).
+     * visitor id is persisted (see [loadVisitorData]/[saveVisitorData]) so it keeps matching the
+     * shared browser cookie store across launches; a bot-gated answer is retried once with a
+     * freshly fetched visitor id (the gate is per-request/IP and can be transient).
      */
-    private fun visionosPlayerInfo(videoId: String): YoutubeStreamInfo {
+    private suspend fun visionosPlayerInfo(
+        videoId: String,
+        freshSession: Boolean,
+    ): YoutubeStreamInfo {
         var lastError: Throwable? = null
         repeat(2) { attempt ->
-            val visitor = if (attempt == 0) {
-                visitorData ?: fetchVisitorData(videoId)?.also { visitorData = it }
+            val visitor = if (attempt == 0 && !freshSession) {
+                loadVisitorData()?.takeIf { it.isNotBlank() }
+                    ?: fetchVisitorData(videoId)?.also { saveVisitorData(it) }
             } else {
-                fetchVisitorData(videoId)?.also { visitorData = it }
+                fetchVisitorData(videoId)?.also { saveVisitorData(it) }
             } ?: throw YoutubeException("YouTube did not provide a visitor id")
             val result = runCatching { visionosPlayer(videoId, visitor) }
             result.getOrNull()?.let { return it }

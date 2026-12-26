@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.animo.app.ui.theme.animoUiPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -54,7 +55,20 @@ class YoutubePreferences(context: Context) {
             .getOrDefault(emptyList())
     }
 
+    /**
+     * The watch page visitor id used by the VISIONOS player client (`X-Goog-Visitor-Id`). Kept
+     * across launches so the session cookies in the shared browser store and this id belong to
+     * the same visitor, like a returning browser instead of a fresh one on every play.
+     */
+    suspend fun visitorData(): String? =
+        store.data.first()[VisitorKey]?.takeIf { it.isNotBlank() }
+
+    suspend fun saveVisitorData(value: String) {
+        store.edit { it[VisitorKey] = value }
+    }
+
     companion object {
         val ChannelsKey = stringPreferencesKey("youtube_channels")
+        val VisitorKey = stringPreferencesKey("youtube_visitor_data")
     }
 }

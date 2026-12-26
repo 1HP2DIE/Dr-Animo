@@ -124,12 +124,26 @@ object ServiceLocator {
 
     val json: Json by lazy { AnimoJson }
 
-    /** Plain JSON client for YouTube (no browser-navigation fingerprint, no cookie jar). */
-    private val youtubeHttp: OkHttpClient by lazy { HttpClientFactory.createApi() }
+    /**
+     * Plain JSON client for YouTube (no browser-navigation fingerprint, no header interceptors)
+     * that still shares the Chromium cookie jar: YouTube's watch page, verify/login WebView and
+     * InnerTube calls then look like one returning browser session instead of a fresh visitor.
+     */
+    private val youtubeHttp: OkHttpClient by lazy {
+        HttpClientFactory.createApi().newBuilder()
+            .cookieJar(HttpClientFactory.cookieJar)
+            .build()
+    }
 
     /** YouTube InnerTube client (search, channels, stream resolution). */
     val youtubeClient: com.animo.app.youtube.YoutubeClient by lazy {
-        com.animo.app.youtube.YoutubeClient(client = youtubeHttp, log = AppLog::d)
+        val prefs = com.animo.app.youtube.YoutubePreferences(requireContext())
+        com.animo.app.youtube.YoutubeClient(
+            client = youtubeHttp,
+            log = AppLog::d,
+            loadVisitorData = { prefs.visitorData() },
+            saveVisitorData = { prefs.saveVisitorData(it) },
+        )
     }
 
     /**
@@ -137,10 +151,7 @@ object ServiceLocator {
      * web page just long enough to capture signed googlevideo URLs for the native Media3 player.
      */
     val youtubeWebResolver: com.animo.app.youtube.YoutubeWebResolver by lazy {
-        val cookieClient = youtubeHttp.newBuilder()
-            .cookieJar(HttpClientFactory.cookieJar)
-            .build()
-        com.animo.app.youtube.YoutubeWebResolver(requireContext(), cookieClient)
+        com.animo.app.youtube.YoutubeWebResolver(requireContext(), youtubeHttp)
     }
 
     val api: AnikotoApi by lazy { AnikotoApi(client = httpClient, json = json) }
