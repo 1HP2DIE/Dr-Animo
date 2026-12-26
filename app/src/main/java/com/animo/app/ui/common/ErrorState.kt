@@ -44,6 +44,9 @@ fun ErrorState(
     retrying: Boolean = false,
     secondaryLabel: String? = null,
     onSecondary: (() -> Unit)? = null,
+    /** Optional extra action between the retry button and the secondary button. */
+    extraLabel: String? = null,
+    onExtra: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -93,6 +96,10 @@ fun ErrorState(
                 }
                 Text(retryLabel)
             }
+        }
+        if (onExtra != null && extraLabel != null) {
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = onExtra) { Text(extraLabel) }
         }
         if (onSecondary != null && secondaryLabel != null) {
             TextButton(onClick = onSecondary) { Text(secondaryLabel) }

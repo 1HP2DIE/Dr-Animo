@@ -36,5 +36,9 @@
     <string name="ui_youtube_player_pip">Picture in picture</string>
     <string name="ui_youtube_player_retry">Retry</string>
     <string name="ui_youtube_player_music_hint">Playing audio only</string>
+    <string name="ui_youtube_verify">Verify in browser</string>
+    <string name="ui_youtube_verify_title">Verify in browser</string>
+    <string name="ui_youtube_verify_hint">Sign in or complete any check below, or play the video here. Then go back to retry the native player.</string>
+    <string name="ui_youtube_refresh">Refresh</string>
     <string name="ui_youtube_views_unknown">YouTube</string>
 </resources>

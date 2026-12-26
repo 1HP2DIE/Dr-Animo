@@ -28,6 +28,7 @@ import com.animo.app.ui.shell.openTopLevel
 import com.animo.app.ui.youtube.YouTubePlayerScreen
 import com.animo.app.ui.youtube.YouTubeScreen
 import com.animo.app.ui.youtube.YoutubeChannelScreen
+import com.animo.app.ui.youtube.YoutubeVerifyScreen
 import com.animo.app.ui.theme.AnimoAppTheme
 import com.animo.app.ui.theme.LocalThemePreference
 import com.animo.app.ui.theme.rememberThemePreference
@@ -78,8 +79,15 @@ object Routes {
         "youtube/play/{$ARG_VIDEO_ID}?$ARG_TITLE={$ARG_TITLE}" +
             "&$ARG_CHANNEL_NAME={$ARG_CHANNEL_NAME}&$ARG_AUDIO_ONLY={$ARG_AUDIO_ONLY}"
 
+    /** Visible watch page for signing in / clearing a bot check (manual trust gain). */
+    const val YOUTUBE_VERIFY = "youtube/verify/{$ARG_VIDEO_ID}?$ARG_TITLE={$ARG_TITLE}"
+
     fun youtubeChannel(channelId: String): String =
         "youtube/channel/${Uri.encode(channelId)}"
+
+    fun youtubeVerify(videoId: String, title: String?): String =
+        "youtube/verify/${Uri.encode(videoId)}" +
+            "?$ARG_TITLE=${Uri.encode(title.orEmpty())}"
 
     fun youtubePlay(
         videoId: String,
@@ -363,11 +371,36 @@ fun AnimoNavHost(
                     ) { entry ->
                         val arguments = entry.arguments ?: return@composable
                         val videoId = arguments.getString(ARG_VIDEO_ID) ?: return@composable
+                        val title = arguments.getString(ARG_TITLE).orEmpty()
                         YouTubePlayerScreen(
                             videoId = videoId,
                             audioOnly = arguments.getBoolean(ARG_AUDIO_ONLY),
-                            title = arguments.getString(ARG_TITLE).orEmpty(),
+                            title = title,
                             channel = arguments.getString(ARG_CHANNEL_NAME).orEmpty(),
+                            onBack = { navController.backIfResumed() },
+                            onVerify = {
+                                navController.navigate(Routes.youtubeVerify(videoId, title))
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    composable(
+                        route = Routes.YOUTUBE_VERIFY,
+                        arguments = listOf(
+                            navArgument(ARG_VIDEO_ID) { type = NavType.StringType },
+                            navArgument(ARG_TITLE) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
+                    ) { entry ->
+                        val arguments = entry.arguments ?: return@composable
+                        val videoId = arguments.getString(ARG_VIDEO_ID) ?: return@composable
+                        YoutubeVerifyScreen(
+                            videoId = videoId,
+                            title = arguments.getString(ARG_TITLE).orEmpty(),
                             onBack = { navController.backIfResumed() },
                             modifier = Modifier.fillMaxSize(),
                         )

@@ -381,11 +381,11 @@ class YoutubePlayerViewModel(
         load()
     }
 
-    fun load() {
+    fun load(freshSession: Boolean = false) {
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             try {
-                val info = resolveInfo()
+                val info = resolveInfo(freshSession)
                 _state.update { current ->
                     val playback = info.playback(current.selectedHeight, current.audioOnly)
                     current.copy(
@@ -412,8 +412,8 @@ class YoutubePlayerViewModel(
      * InnerTube first; when it refuses the video (bot check, missing formats) the invisible-WebView
      * fallback captures the web player's signed streams. The API error is kept when both fail.
      */
-    private suspend fun resolveInfo(): YoutubeStreamInfo {
-        val primary = runCatching { client.playerInfo(videoId) }
+    private suspend fun resolveInfo(freshSession: Boolean): YoutubeStreamInfo {
+        val primary = runCatching { client.playerInfo(videoId, freshSession) }
         primary.getOrNull()?.let { info ->
             val hasPlayable = info.formats.isNotEmpty() &&
                 info.playback(null, audioOnly = false) != null
@@ -430,6 +430,16 @@ class YoutubePlayerViewModel(
     fun retry() {
         _state.update { it.copy(reloadToken = it.reloadToken + 1) }
         load()
+    }
+
+    /**
+     * Resolve again after the user verified / signed in on the YouTube web page: the cookies in
+     * the shared browser store changed, so the cached visitor id is dropped and a new one is
+     * fetched with those cookies before the player call.
+     */
+    fun retryWithFreshSession() {
+        _state.update { it.copy(reloadToken = it.reloadToken + 1) }
+        load(freshSession = true)
     }
 
     /** `null` selects the default rendition (best at or below 720p). */

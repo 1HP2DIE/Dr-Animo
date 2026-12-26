@@ -118,6 +118,7 @@ fun YouTubePlayerScreen(
     title: String,
     channel: String,
     onBack: () -> Unit,
+    onVerify: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val client = remember { ServiceLocator.youtubeClient }
@@ -132,12 +133,32 @@ fun YouTubePlayerScreen(
         factory = factory,
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    // Returning from the verify page: the browser store now holds the user's cookies, so resolve
+    // again with a fresh visitor id instead of reusing the session that was refused.
+    var awaitingVerify by rememberSaveable { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && awaitingVerify) {
+                awaitingVerify = false
+                viewModel.retryWithFreshSession()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     YouTubePlayerContent(
         state = state,
         onBack = onBack,
         onRetry = viewModel::retry,
         onSelectQuality = viewModel::selectQuality,
         onToggleAudioOnly = viewModel::toggleAudioOnly,
+        onVerify = {
+            awaitingVerify = true
+            onVerify()
+        },
         modifier = modifier,
     )
 }
@@ -149,6 +170,7 @@ internal fun YouTubePlayerContent(
     onRetry: () -> Unit,
     onSelectQuality: (Int?) -> Unit,
     onToggleAudioOnly: () -> Unit,
+    onVerify: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val playback = state.playback
@@ -166,6 +188,7 @@ internal fun YouTubePlayerContent(
                 onRetry = onRetry,
                 onSelectQuality = onSelectQuality,
                 onToggleAudioOnly = onToggleAudioOnly,
+                onVerify = onVerify,
                 modifier = Modifier.fillMaxSize(),
             )
             state.error != null -> Column(
@@ -176,6 +199,8 @@ internal fun YouTubePlayerContent(
                 ErrorState(
                     message = state.error,
                     onRetry = onRetry,
+                    extraLabel = stringResource(R.string.ui_youtube_verify),
+                    onExtra = onVerify,
                     secondaryLabel = stringResource(R.string.ui_action_back),
                     onSecondary = onBack,
                 )
@@ -210,6 +235,7 @@ private fun YouTubeStage(
     onRetry: () -> Unit,
     onSelectQuality: (Int?) -> Unit,
     onToggleAudioOnly: () -> Unit,
+    onVerify: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -568,6 +594,12 @@ private fun YouTubeStage(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = onBack) {
                             Text(stringResource(R.string.ui_action_back), color = PlayerChrome.foregroundMuted)
+                        }
+                        TextButton(onClick = onVerify) {
+                            Text(
+                                stringResource(R.string.ui_youtube_verify),
+                                color = PlayerChrome.foreground,
+                            )
                         }
                         TextButton(onClick = onRetry) {
                             Text(
