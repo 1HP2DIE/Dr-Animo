@@ -66,9 +66,18 @@ class VidnestSource(
 
     private val cache = ConcurrentHashMap<String, Cached>()
 
+    private suspend fun refOf(request: SourceRequest): com.animo.app.domain.model.TmdbRef? =
+        request.tmdbId?.let { id ->
+            com.animo.app.domain.model.TmdbRef(
+                id = id,
+                isSeries = request.isSeries ?: false,
+                imdbId = request.imdbId,
+            )
+        } ?: tmdbLookup(request)
+
     override suspend fun languages(request: SourceRequest): List<ServerLanguage> = withContext(dispatcher) {
         try {
-            val ref = tmdbLookup(request)
+            val ref = refOf(request)
             if (ref == null) {
                 return@withContext animeLanguages(request)
             }
@@ -108,7 +117,7 @@ class VidnestSource(
         languageId: String?,
     ): Result<PlayableStream> = withContext(dispatcher) {
         try {
-            val ref = tmdbLookup(request)
+            val ref = refOf(request)
             val stream = if (ref != null) {
                 resolveTmdb(ref, request, audio, languageId)
             } else {

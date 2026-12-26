@@ -20,6 +20,13 @@ data class SourceRequest(
      * a matching `movieType` during search and to know whether to look for episodes at all.
      */
     val isSeries: Boolean? = null,
+    /**
+     * TMDB id already known for the row (Cinemeta rows carry it), so a TMDB-keyed source can skip
+     * the title → IMDb → Cinemeta lookup chain. `null` means "resolve it from the title".
+     */
+    val tmdbId: Int? = null,
+    /** IMDb id already known for the row (`tt…`), carried alongside [tmdbId]. */
+    val imdbId: String? = null,
 )
 
 /**

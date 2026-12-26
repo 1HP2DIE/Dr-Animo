@@ -73,12 +73,16 @@ object Media3Factory {
      * Sending Accept-Language to megaplay as well is harmless (it is not in any allowlist check),
      * so one header map keeps both families working instead of splitting the player contract.
      */
-    fun headers(referer: String): Map<String, String> = mapOf(
-        "Referer" to referer,
-        "Origin" to referer.trimEnd('/'),
-        "Accept" to "*/*",
-        "Accept-Language" to ACCEPT_LANGUAGE,
-    )
+    fun headers(referer: String): Map<String, String> = buildMap {
+        // A blank referer means "this host rejects a Referer" (Vidly's prism MP4 answers 429 when
+        // one is sent), so neither Referer nor Origin is attached.
+        if (referer.isNotBlank()) {
+            put("Referer", referer)
+            put("Origin", referer.trimEnd('/'))
+        }
+        put("Accept", "*/*")
+        put("Accept-Language", ACCEPT_LANGUAGE)
+    }
 
     fun dataSourceFactory(
         referer: String,

@@ -37,7 +37,10 @@ enum class StreamServer(val number: Int) {
     VIDZEE(9),
 
     /** VidNest encrypted stream API: TMDB movie/TV and AniList anime servers. */
-    VIDNEST(10);
+    VIDNEST(10),
+
+    /** Vidly player API: TMDB movie/TV and AniList anime, encrypted sources payload. */
+    VIDLY(11);
 
     /**
      * User-facing server name. Branded names for the MovieLink fallbacks (their chip says
@@ -51,6 +54,7 @@ enum class StreamServer(val number: Int) {
         VIDSYNC -> "VidSync"
         VIDZEE -> "VidZee"
         VIDNEST -> "VidNest"
+        VIDLY -> "Vidly"
         else -> "Server $number"
     }
 

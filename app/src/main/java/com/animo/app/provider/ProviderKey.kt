@@ -72,6 +72,9 @@ enum class ProviderKey(val slot: String) {
     /** Movie/TV + anime fallback: VidNest encrypted stream API root and its response key. */
     VIDNEST_API("vidnest_api"),
     VIDNEST_KEY("vidnest_key"),
+    /** Movie/TV + anime fallback: Vidly player API origin and the player origin its CDN allows. */
+    VIDLY_HOST("vidly_host"),
+    VIDLY_ORIGIN("vidly_origin"),
 
     /** Community opening/ending timestamps, for sources that publish no markers. */
     SKIP_TIMES_API("skip_api"),

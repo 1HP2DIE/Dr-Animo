@@ -146,8 +146,13 @@ private class PerItemHlsSourceFactory(
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val extras = mediaItem.mediaMetadata.extras
-        val referer = extras?.getString(EXTRA_REFERER)?.takeIf { it.isNotBlank() }
-            ?: Referers.primary()
+        // A present-but-blank referer is deliberate (noReferrer streams): keep it blank instead of
+        // substituting the primary referer, which those hosts reject.
+        val referer = if (extras?.containsKey(EXTRA_REFERER) == true) {
+            extras.getString(EXTRA_REFERER).orEmpty()
+        } else {
+            Referers.primary()
+        }
         val userAgent = extras?.getString(EXTRA_USER_AGENT)?.takeIf { it.isNotBlank() }
             ?: Media3Factory.DEFAULT_USER_AGENT
         val dataSourceFactory = Media3Factory.dataSourceFactory(referer, userAgent, client)

@@ -266,6 +266,10 @@ class VidzeeSource(
     // ------------------------------------------------------------------ identity / request
 
     private suspend fun resolveRef(request: SourceRequest): TmdbRef? {
+        // A row that already carries its TMDB id (Cinemeta) skips the title lookup chain.
+        request.tmdbId?.let { id ->
+            return TmdbRef(id = id, isSeries = request.isSeries ?: false, imdbId = request.imdbId)
+        }
         val key = requestKey(request)
         if (key != null) {
             refCache[key]?.takeIf { System.currentTimeMillis() - it.atMs < TTL_MS }?.let { return it.value }

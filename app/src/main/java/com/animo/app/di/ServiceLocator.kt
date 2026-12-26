@@ -269,6 +269,20 @@ object ServiceLocator {
                             ),
                         )
                     }
+                    // Vidly anime servers key on AniList id; a null lookup forces its anime path
+                    // instead of TMDB, whose season numbering is wrong for anime.
+                    if (!com.animo.app.provider.ProviderVault.optionalUrl(
+                            com.animo.app.provider.ProviderKey.VIDLY_HOST,
+                        ).isNullOrBlank()
+                    ) {
+                        add(
+                            com.animo.app.player.vidly.VidlySource(
+                                client = httpClient,
+                                tmdbLookup = { null },
+                                log = AppLog::d,
+                            ),
+                        )
+                    }
                 },
             ),
             hindi = { hindiStreamRef.get() },
