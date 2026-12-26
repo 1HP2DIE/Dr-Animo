@@ -233,6 +233,9 @@ fun PlayerScreen(
     }
 }
 
+/** Which skip chip is on screen; the ranges can overlap, so at most one is shown at a time. */
+private enum class SkipChip { RECAP, INTRO, OUTRO }
+
 @Composable
 private fun PlayerStage(
     viewModel: PlayerScreenViewModel,
@@ -805,22 +808,19 @@ private fun PlayerStage(
     // ---- chapters & up next ---------------------------------------------------
     // derivedStateOf: these flip a handful of times per episode, while the position ticks 4x a
     // second — reading the position directly here would recompose the whole stage on every tick.
-    val inRecap by remember(surfaceState) {
+    // A source can publish overlapping ranges (AniSkip's recap commonly overlaps the OP), so the
+    // chips are exclusive: only the one whose end is furthest is shown. Two stacked chips were
+    // both on screen at once, and the nearer tap only jumped into the other range.
+    val activeSkip by remember(surfaceState) {
         derivedStateOf {
-            val recap = surfaceState.recap
-            recap != null && surfaceState.positionMs in recap.first until (recap.last - CHAPTER_TAIL_MS)
-        }
-    }
-    val inIntro by remember(surfaceState) {
-        derivedStateOf {
-            val intro = surfaceState.intro
-            intro != null && surfaceState.positionMs in intro.first until (intro.last - CHAPTER_TAIL_MS)
-        }
-    }
-    val inOutro by remember(surfaceState) {
-        derivedStateOf {
-            val outro = surfaceState.outro
-            outro != null && surfaceState.positionMs in outro.first until (outro.last - CHAPTER_TAIL_MS)
+            val position = surfaceState.positionMs
+            fun active(range: LongRange?): LongRange? =
+                range?.takeIf { position in it.first until (it.last - CHAPTER_TAIL_MS) }
+            listOfNotNull(
+                active(surfaceState.recap)?.let { SkipChip.RECAP to it.last },
+                active(surfaceState.intro)?.let { SkipChip.INTRO to it.last },
+                if (!model.hasNext) active(surfaceState.outro)?.let { SkipChip.OUTRO to it.last } else null,
+            ).maxByOrNull { it.second }?.first
         }
     }
     val nearEnd by remember(surfaceState) {
@@ -1017,7 +1017,44 @@ private fun PlayerStage(
             )
         }
 
-        // Floating actions: bottom-end, lifted above the bar while the chrome is up.
+        // Skip chips sit at the top-end: the bottom edge is where subtitles rest, and a chip there
+        // covered the subtitle text. The top bar (back / title / settings) only appears with the
+        // chrome, so the chips drop below it while the controls are up.
+        val skipTop by animateDpAsState(
+            targetValue = when {
+                inline -> if (controlsVisible) 46.dp else 6.dp
+                controlsVisible && !locked -> 52.dp
+                else -> 10.dp
+            },
+            animationSpec = tween(durationMillis = 220),
+            label = "player-skip-top",
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .then(if (inline) Modifier else Modifier.statusBarsPadding())
+                .padding(end = if (inline) 8.dp else 24.dp, top = skipTop),
+            horizontalAlignment = Alignment.End,
+        ) {
+            SkipChapterButton(
+                visible = overlaysAllowed && activeSkip == SkipChip.RECAP,
+                label = stringResource(R.string.ui_player_ctl_skip_recap),
+                onClick = { surfaceState.recap?.let { surfaceState.seekTo(it.last) } },
+            )
+            SkipChapterButton(
+                visible = overlaysAllowed && activeSkip == SkipChip.INTRO,
+                label = stringResource(R.string.ui_player_ctl_skip_intro),
+                onClick = { surfaceState.intro?.let { surfaceState.seekTo(it.last) } },
+            )
+            // With a next episode, the up-next card is the outro's action; without one, skip it.
+            SkipChapterButton(
+                visible = overlaysAllowed && activeSkip == SkipChip.OUTRO,
+                label = stringResource(R.string.ui_player_ctl_skip_outro),
+                onClick = { surfaceState.outro?.let { surfaceState.seekTo(it.last) } },
+            )
+        }
+
+        // Floating up-next card: bottom-end, lifted above the bar while the chrome is up.
         val floatLift by animateDpAsState(
             targetValue = when {
                 inline -> if (controlsVisible) 56.dp else 10.dp
@@ -1034,22 +1071,6 @@ private fun PlayerStage(
                 .padding(end = if (inline) 12.dp else 24.dp, bottom = floatLift),
             horizontalAlignment = Alignment.End,
         ) {
-            SkipChapterButton(
-                visible = overlaysAllowed && inRecap,
-                label = stringResource(R.string.ui_player_ctl_skip_recap),
-                onClick = { surfaceState.recap?.let { surfaceState.seekTo(it.last) } },
-            )
-            SkipChapterButton(
-                visible = overlaysAllowed && inIntro,
-                label = stringResource(R.string.ui_player_ctl_skip_intro),
-                onClick = { surfaceState.intro?.let { surfaceState.seekTo(it.last) } },
-            )
-            // With a next episode, the up-next card is the outro's action; without one, skip it.
-            SkipChapterButton(
-                visible = overlaysAllowed && inOutro && !model.hasNext,
-                label = stringResource(R.string.ui_player_ctl_skip_outro),
-                onClick = { surfaceState.outro?.let { surfaceState.seekTo(it.last) } },
-            )
             UpNextCard(
                 visible = upNextVisible,
                 next = model.nextEpisode,
