@@ -1,23 +1,82 @@
 {
   "schema": 1,
-  "generated": "2026-12-18T06:56:45Z",
+  "generated": "2026-12-26T13:15:21Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
-  "totalReleases": 10,
+  "totalReleases": 11,
   "latest": {
-    "version": "1.14.0",
-    "versionCode": 25,
-    "date": "18 Dec 2026",
-    "headline": "A rebuilt title page, playback settings right on the page, and two more stream sources.",
-    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.14.0.apk",
-    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.14.0/Animo-1.14.0.apk",
-    "apkName": "Animo-1.14.0.apk",
-    "sizeBytes": 5822675,
-    "sha256": "1b826749f4947feb775e542ab37609ccae61988b6d70ab215d3ff2cd3d6cbf9c",
-    "publishedAt": "2026-12-18T06:56:31Z",
-    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.14.0"
+    "version": "1.15.0",
+    "versionCode": 26,
+    "date": "26 Dec 2026",
+    "headline": "YouTube inside Animo \u2014 search, watch and listen with no account, no ads \u2014 and a new Movies & TV catalogue with one more stream server.",
+    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.15.0.apk",
+    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.15.0/Animo-1.15.0.apk",
+    "apkName": "Animo-1.15.0.apk",
+    "sizeBytes": 6003191,
+    "sha256": "e1179e5ef5a5c08fde83c553cfd3c036fd458e5988f39236833954680019fe84",
+    "publishedAt": "2026-12-26T13:15:08Z",
+    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.15.0"
   },
   "releases": [
+    {
+      "version": "1.15.0",
+      "versionCode": 26,
+      "tag": "v1.15.0",
+      "date": "26 Dec 2026",
+      "publishedAt": "2026-12-26T13:15:08Z",
+      "headline": "YouTube inside Animo \u2014 search, watch and listen with no account, no ads \u2014 and a new Movies & TV catalogue with one more stream server.",
+      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.15.0/Animo-1.15.0.apk",
+      "apkName": "Animo-1.15.0.apk",
+      "sizeBytes": 6003191,
+      "sha256": "e1179e5ef5a5c08fde83c553cfd3c036fd458e5988f39236833954680019fe84",
+      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.15.0",
+      "changes": [
+        {
+          "kind": "NEW",
+          "text": "A YouTube hub in the drawer: search videos, songs and channels, and watch right inside the app \u2014 no account, no sign-in"
+        },
+        {
+          "kind": "NEW",
+          "text": "YouTube Home with Continue watching and your recent history, plus a suggestions feed that fills itself even without subscriptions"
+        },
+        {
+          "kind": "NEW",
+          "text": "YouTube videos play in the native player with ads bypassed, quality up to 1080p, speeds 0.5x\u20132x and Music mode for audio-only listening"
+        },
+        {
+          "kind": "NEW",
+          "text": "Up next grid under a video and a Play next row, so you can keep watching without going back to search"
+        },
+        {
+          "kind": "NEW",
+          "text": "Background play keeps YouTube audio going when you leave the app or lock the screen, with a sleep timer that stops it after a set time"
+        },
+        {
+          "kind": "NEW",
+          "text": "The media notification now carries play/pause, previous and next video, \u00b110 seconds and the system seek bar"
+        },
+        {
+          "kind": "NEW",
+          "text": "A Movies & TV catalogue on Home: popular, new and top-rated films and series, with episode lists and a dedicated provider entry"
+        },
+        {
+          "kind": "NEW",
+          "text": "A new stream server for movies, series and anime \u2014 extra sources with language audio and subtitles when the main server has no match"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "Changing YouTube quality or Music mode keeps your place instead of restarting the video"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "The YouTube player page now matches the film and anime player: same top bar, meta pills, settings sheet and evenly sized overlay chips"
+        },
+        {
+          "kind": "FIXED",
+          "text": "Skip intro and Skip recap no longer stack on top of each other or cover the subtitles \u2014 one chip shows at the top, and it jumps straight past the intro"
+        }
+      ]
+    },
     {
       "version": "1.14.0",
       "versionCode": 25,
@@ -175,49 +234,6 @@
         {
           "kind": "FIXED",
           "text": "A series from the films catalogue showed a single episode: the whole season is listed now, and every episode plays its own stream"
-        }
-      ]
-    },
-    {
-      "version": "1.10.0",
-      "versionCode": 15,
-      "tag": "v1.10.0",
-      "date": "20 Nov 2026",
-      "publishedAt": "2026-11-20T08:02:21Z",
-      "headline": "A second catalogue of films and series \u2014 and Hindi that works again.",
-      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.10.0/Animo-1.10.0.apk",
-      "apkName": "Animo-1.10.0.apk",
-      "sizeBytes": 5663595,
-      "sha256": "5d722153c155f3ae9ba8de035de31e3c7fbc4b0631cdcdc039c5bf6c1c9eef81",
-      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.10.0",
-      "changes": [
-        {
-          "kind": "NEW",
-          "text": "A second catalogue of films and series \u2014 Tamil, Telugu, Hindi and more \u2014 searchable and filterable with everything else"
-        },
-        {
-          "kind": "NEW",
-          "text": "Its titles play in the same player, with resume, subtitles and downloads"
-        },
-        {
-          "kind": "NEW",
-          "text": "Settings shows how many titles it has, with its own Sync button and a live page counter"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "Hindi sync now shows its progress from the first second instead of looking stuck"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "When a site refuses to answer, the app tries the browser route before giving up, and says which route failed"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Last sync is now recorded for every sync \u2014 from the drawer, pull-to-refresh or the nightly job \u2014 not only while Settings was open"
-        },
-        {
-          "kind": "FIXED",
-          "text": "The Hindi catalogue syncs again \u2014 1,700+ titles on the first run \u2014 and its episodes play, with resume and the SUB / HINDI tags"
         }
       ]
     }
