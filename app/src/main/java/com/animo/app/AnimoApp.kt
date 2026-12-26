@@ -20,6 +20,7 @@ import com.animo.app.player.tmdb.TmdbResolver
 import com.animo.app.player.vidly.VidlySource
 import com.animo.app.player.vidnest.VidnestSource
 import com.animo.app.player.vidzee.VidzeeSource
+import com.animo.app.player.vixsrc.VixSrcSource
 import com.animo.app.provider.ProviderKey
 import com.animo.app.provider.ProviderVault
 
@@ -116,7 +117,7 @@ class AnimoApp : Application() {
      *
      * Each is enabled only when its vault slots are provisioned; a missing slot disables that
      * source cleanly instead of crashing startup. Order is the try order: Castle, NetMirror,
-     * MovieBox, VidZee, VidNest, Vidly.
+     * MovieBox, VidZee, VidNest, Vidly, VixSrc.
      */
     private fun buildFallbackSources(tmdb: TmdbResolver): List<FallbackStreamSource> {
         val castleHost = ProviderVault.optionalUrl(ProviderKey.CASTLE_API)?.trim()?.takeIf { it.isNotEmpty() }
@@ -129,6 +130,7 @@ class AnimoApp : Application() {
         val vidnestApi = ProviderVault.optionalUrl(ProviderKey.VIDNEST_API)?.trim()?.takeIf { it.isNotEmpty() }
         val vidnestKey = ProviderVault.optionalUrl(ProviderKey.VIDNEST_KEY)?.trim()?.takeIf { it.isNotEmpty() }
         val vidlyHost = ProviderVault.optionalUrl(ProviderKey.VIDLY_HOST)?.trim()?.takeIf { it.isNotEmpty() }
+        val vixSrcHost = ProviderVault.optionalUrl(ProviderKey.VIXSRC_HOST)?.trim()?.takeIf { it.isNotEmpty() }
 
         return buildList {
             if (castleHost != null) {
@@ -191,6 +193,15 @@ class AnimoApp : Application() {
             if (vidlyHost != null) {
                 add(
                     VidlySource(
+                        client = ServiceLocator.httpClient,
+                        tmdbLookup = { request -> tmdb.resolve(request) },
+                        log = AppLog::d,
+                    ),
+                )
+            }
+            if (vixSrcHost != null) {
+                add(
+                    VixSrcSource(
                         client = ServiceLocator.httpClient,
                         tmdbLookup = { request -> tmdb.resolve(request) },
                         log = AppLog::d,

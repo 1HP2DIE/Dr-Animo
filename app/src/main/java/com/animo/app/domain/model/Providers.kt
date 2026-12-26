@@ -148,6 +148,7 @@ object Providers {
         servers = mapOf(
             ContentKind.MOVIE to listOf(
                 ProviderServer("vidly", "Vidly"),
+                ProviderServer("vixsrc", "VixSrc"),
                 ProviderServer("vidzee", "VidZee"),
                 ProviderServer("vidnest", "VidNest"),
                 ProviderServer("castle", "Castle"),
@@ -156,6 +157,7 @@ object Providers {
             ),
             ContentKind.SERIES to listOf(
                 ProviderServer("vidly", "Vidly"),
+                ProviderServer("vixsrc", "VixSrc"),
                 ProviderServer("vidzee", "VidZee"),
                 ProviderServer("vidnest", "VidNest"),
                 ProviderServer("castle", "Castle"),
