@@ -59,12 +59,12 @@ class HindiIdTest {
     fun `rare id is minus one billion minus the post id`() {
         assertEquals(-1_000_000_001, HindiIds.rare(1))
         assertEquals(-1_000_001_234, HindiIds.rare(1_234))
-        assertEquals(HindiIds.RARE_MIN, HindiIds.rare(999_999_999))
+        assertEquals(HindiIds.RARE_MIN, HindiIds.rare(899_999_999))
     }
 
     @Test
     fun `rare post id round trips`() {
-        for (postId in listOf(1, 42, 1_234, 999_999_999)) {
+        for (postId in listOf(1, 42, 1_234, 899_999_999)) {
             val id = HindiIds.rare(postId)
             assertEquals(postId, HindiIds.rarePostId(id))
             assertEquals(HindiOrigin.SOURCE_B, HindiIds.originOf(id))
@@ -85,10 +85,11 @@ class HindiIdTest {
         assertEquals(HindiOrigin.SOURCE_A, HindiIds.originOf(-1))
         assertEquals(HindiOrigin.SOURCE_A, HindiIds.originOf(-999_999_999))
         assertEquals(HindiOrigin.SOURCE_B, HindiIds.originOf(-1_000_000_000))
-        assertEquals(HindiOrigin.SOURCE_B, HindiIds.originOf(-1_999_999_999))
+        assertEquals(HindiOrigin.SOURCE_B, HindiIds.originOf(-1_899_999_999))
 
         assertNull("0 is not Hindi", HindiIds.originOf(0))
         assertNull("a positive id is the original catalogue", HindiIds.originOf(42))
+        assertNull("the KissKH band is not Hindi", HindiIds.originOf(-1_999_999_999))
         assertNull("past the rare floor", HindiIds.originOf(-2_000_000_000))
         assertNull("Int.MIN_VALUE", HindiIds.originOf(Int.MIN_VALUE))
     }

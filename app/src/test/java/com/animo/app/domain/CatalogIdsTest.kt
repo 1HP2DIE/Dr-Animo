@@ -33,9 +33,10 @@ class CatalogIdsTest {
     @Test
     fun `hindi ids are not mistaken for the second catalogue`() {
         assertTrue(CatalogIds.isHindi(-1))
-        assertTrue(CatalogIds.isHindi(-1_999_999_999))
+        assertTrue(CatalogIds.isHindi(CatalogIds.HINDI_B_MIN))
         assertFalse(CatalogIds.isMovieLink(-1))
-        assertFalse(CatalogIds.isMovieLink(-1_999_999_999))
+        assertFalse(CatalogIds.isMovieLink(CatalogIds.HINDI_B_MIN))
+        assertFalse("KissKH band is not Hindi", CatalogIds.isHindi(-1_999_999_999))
     }
 
     @Test

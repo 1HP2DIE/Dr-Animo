@@ -11,17 +11,33 @@ package com.animo.app.domain.model
  * ```
  *   100,000,000 … 2,100,000,000   original API (positive)
  *   -1 … -999,999,999            Hindi source A
- *   -1,000,000,000 … -1,999,999,999  Hindi source B
+ *   -1,000,000,000 … -1,899,999,999  Hindi source B
+ *   -1,900,000,000 … -1,999,999,999  KissKH drama catalogue
  *   -2,000,000,000               RESERVED — belongs to no catalogue (see [isHindi])
  *   -2,000,000,001 … -2,100,000,000  MovieLink
  *   -2,100,000,001 … -2,147,483,648  Cinemeta (TMDB-keyed movie/TV catalogue)
  * ```
+ *
+ * The KissKH band was carved off the top of the old Hindi B band: RareAnimes keys its rows by
+ * WordPress post id (measured at 79,113 for a 1,942-post site), so the upper 100M of that band
+ * was unreachable by any real row and could be reassigned without renumbering existing data.
  *
  * `Anime.isHindi` used to be `id < 0`, which would silently misclassify every row below
  * -1,999,999,999. It now delegates to [isHindi], and the bands above are the single definition
  * that the browse filter, the DAO and the resolver all read.
  */
 object CatalogIds {
+
+    // ------------------------------------------------------------------ KissKH band
+
+    /** Lowest KissKH id; the band is `KISSKH_MIN … KISSKH_MAX`. */
+    const val KISSKH_MIN: Int = -1_999_999_999
+
+    /** Highest (closest to zero) KissKH id. */
+    const val KISSKH_MAX: Int = -1_900_000_000
+
+    /** Number of ids in the band; one per drama id. */
+    const val KISSKH_WIDTH: Int = 100_000_000
 
     // ------------------------------------------------------------------ MovieLink band
 
@@ -54,8 +70,8 @@ object CatalogIds {
     const val HINDI_A_MIN: Int = -999_999_999
     const val HINDI_A_MAX: Int = -1
 
-    /** `-1,000,000,000 … -1,999,999,999` — Hindi source B. */
-    const val HINDI_B_MIN: Int = -1_999_999_999
+    /** `-1,000,000,000 … -1,899,999,999` — Hindi source B. */
+    const val HINDI_B_MIN: Int = -1_899_999_999
     const val HINDI_B_MAX: Int = -1_000_000_000
 
     /**
@@ -74,6 +90,26 @@ object CatalogIds {
     fun isMovieLink(id: Int): Boolean = id in MOVIE_LINK_MIN..MOVIE_LINK_MAX
 
     fun isCinemeta(id: Int): Boolean = id in CINEMETA_MIN..CINEMETA_MAX
+
+    fun isKisskh(id: Int): Boolean = id in KISSKH_MIN..KISSKH_MAX
+
+    /**
+     * Stable catalogue id for a KissKH drama id.
+     *
+     * The provider's numeric drama id is already unique and stable, so the mapping is a direct
+     * one-to-one offset instead of a hash: no two dramas can ever collide, and [kisskhDramaId]
+     * recovers the original id without a database lookup.
+     *
+     * @throws IllegalArgumentException when the drama id is not a positive id inside the band width.
+     */
+    fun forKisskhDrama(dramaId: Int): Int {
+        require(dramaId in 1..KISSKH_WIDTH) { "CatalogIds.forKisskhDrama: drama id out of range: $dramaId" }
+        return KISSKH_MAX - (dramaId - 1)
+    }
+
+    /** Inverse of [forKisskhDrama]; `null` when [id] is not in the KissKH band. */
+    fun kisskhDramaId(id: Int): Int? =
+        if (isKisskh(id)) KISSKH_MAX - id + 1 else null
 
     /**
      * Stable catalogue id for a Cinemeta title key (`"movie/tt0137523"` / `"series/tt4574334"`).
