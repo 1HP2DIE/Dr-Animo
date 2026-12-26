@@ -284,7 +284,7 @@ class MovieBoxClient(
  * Cancellation-aware OkHttp bridge for [MovieBoxClient]: a probe that times out in
  * `MovieLinkStreamRepository` must not leave a blocking call holding the server menu.
  */
-private suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { continuation ->
+internal suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { continuation ->
     enqueue(
         object : Callback {
             override fun onResponse(call: Call, response: Response) {

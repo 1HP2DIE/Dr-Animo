@@ -175,6 +175,8 @@ internal fun PlayerHostSlot(
         onCues = onCues,
         resizeMode = videoFit.resizeMode,
         progressive = activeStream.container == com.animo.app.domain.model.StreamContainer.PROGRESSIVE,
+        dash = activeStream.container == com.animo.app.domain.model.StreamContainer.DASH,
+        headers = activeStream.headers,
         preferredAudioLanguage = activeStream.preferredAudioLanguage,
     )
 }

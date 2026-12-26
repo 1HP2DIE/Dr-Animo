@@ -67,6 +67,9 @@ class DownloadEngine(client: OkHttpClient) {
 
     /** Qualities on offer for [stream], highest first. Never empty: a single file is "Original". */
     suspend fun options(stream: PlayableStream): List<QualityOption> = withContext(Dispatchers.IO) {
+        // A DASH manifest is a ladder of fragments, not one downloadable file; say so up front so
+        // the viewer is offered another server instead of a failure halfway through a download.
+        if (stream.container == StreamContainer.DASH) throw DownloadException(DASH_UNSUPPORTED)
         if (stream.alternates.isNotEmpty()) {
             return@withContext stream.alternates
                 .sortedByDescending { it.height }
@@ -112,6 +115,7 @@ class DownloadEngine(client: OkHttpClient) {
     // ---------------------------------------------------------------- choosing
 
     private suspend fun pickSource(stream: PlayableStream, target: Int): Source {
+        if (stream.container == StreamContainer.DASH) throw DownloadException(DASH_UNSUPPORTED)
         val progressive = stream.container == StreamContainer.PROGRESSIVE
         if (stream.alternates.isNotEmpty()) {
             val alternate = pickByHeight(stream.alternates, target) { it.height }!!
@@ -482,6 +486,7 @@ class DownloadEngine(client: OkHttpClient) {
             .header("User-Agent", stream.userAgent.ifBlank { Media3Factory.DEFAULT_USER_AGENT })
             .apply {
                 if (stream.referer.isNotBlank()) Media3Factory.headers(stream.referer).forEach { (k, v) -> header(k, v) }
+                stream.headers.forEach { (k, v) -> header(k, v) }
                 extra()
             }
             .build()
@@ -536,6 +541,8 @@ class DownloadEngine(client: OkHttpClient) {
 
     companion object {
         val ORIGINAL = QualityOption("Original", 0)
+
+        private const val DASH_UNSUPPORTED = "this server streams in DASH, which cannot be saved as one file; try another server"
 
         private const val RETRIES = 4
         private const val PARALLEL_SEGMENTS = 6

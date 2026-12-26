@@ -66,6 +66,10 @@ class MovieBoxSource(
     private val now: () -> Long = { System.currentTimeMillis() },
     private val log: (String) -> Unit = {},
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Test seam: inject an OkHttp client instead of the dedicated plain one. */
+    private val client: okhttp3.OkHttpClient? = null,
+    /** Test seam: native BFF client; defaults to a real [MovieBoxNativeClient]. */
+    private val native: (() -> MovieBoxNativeApi)? = null,
 ) : FallbackStreamSource {
 
     override val server: StreamServer = StreamServer.MOVIEBOX
@@ -82,12 +86,17 @@ class MovieBoxSource(
 
     /** See [box]: the BFF rejects the shared client's extra fingerprint headers. */
     private val plainClient: okhttp3.OkHttpClient by lazy {
-        okhttp3.OkHttpClient.Builder()
+        client ?: okhttp3.OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .callTimeout(45, TimeUnit.SECONDS)
             .build()
+    }
+
+    /** Native Android BFF used when the H5 play endpoint answers only its placeholder clip. */
+    private val nativeApi: MovieBoxNativeApi by lazy {
+        native?.invoke() ?: MovieBoxNativeClient(client = plainClient, log = log)
     }
 
     @Volatile
@@ -147,75 +156,182 @@ class MovieBoxSource(
         val detailPath = dub?.detailPath ?: target.row.detailPath
         val code = dub?.let { dubCode(it) }
 
-        val play = box.play(
-            subjectId = subjectId,
-            detailPath = detailPath,
-            season = target.season,
-            episode = target.episode,
-            isSeries = target.isSeries,
-        )
-        val streams = pickStreams(play, target.detail.duration)
-        if (streams.isEmpty()) {
-            val placeholders = play.streams.filter { it.url.isNotBlank() }
-            val onlyPromo = placeholders.isNotEmpty() &&
-                placeholders.all { MovieBoxProtocol.resolveStream(it, target.detail.duration) == null }
-            throw ResolveException.NotFound(
-                if (onlyPromo) "MovieBox returned only a promotional placeholder"
-                else "MovieBox returned no playable stream",
+        val resolvedAudio = if (dub?.original == true) {
+            AudioTrack.SUB
+        } else {
+            code?.let(FallbackLanguages::audioFor) ?: audio
+        }
+        val runtime = target.detail.runtimeSeconds
+
+        // 1) H5 /subject/play. It may answer only the promo placeholder, or fail; either way the
+        //    native play-info/v2 endpoint below still returns the real episode.
+        val play = try {
+            box.play(
+                subjectId = subjectId,
+                detailPath = detailPath,
+                season = target.season,
+                episode = target.episode,
+                isSeries = target.isSeries,
+            )
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            log("moviebox h5 play failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}")
+            null
+        }
+        val streams = play?.let { pickStreams(it, runtime) }.orEmpty()
+        if (streams.isNotEmpty()) {
+            val best = streams.first()
+            val refererValue = box.refererFor(
+                subjectId = subjectId,
+                detailPath = detailPath,
+                season = target.season,
+                episode = target.episode,
+                isSeries = target.isSeries,
+            )
+            val subtitles = subtitlesFor(box, best.format.ifEmpty { "MP4" }, best.id, subjectId, detailPath)
+            log("moviebox resolved $subjectId se=${target.season} ep=${target.episode} ${streams.size} stream(s)")
+            return PlayableStream(
+                masterUrl = best.url,
+                referer = refererValue,
+                userAgent = box.mediaUserAgent,
+                audio = resolvedAudio,
+                container = StreamContainer.PROGRESSIVE,
+                alternates = streams.drop(1).map { stream ->
+                    StreamAlternate(
+                        label = if (stream.resolution > 0) "${stream.resolution}p" else stream.format,
+                        height = stream.resolution,
+                        url = stream.url,
+                    )
+                },
+                subtitles = subtitles,
+                preferredAudioLanguage = code,
             )
         }
-        val best = streams.first()
-        val refererValue = box.refererFor(
-            subjectId = subjectId,
-            detailPath = detailPath,
-            season = target.season,
-            episode = target.episode,
-            isSeries = target.isSeries,
-        )
-        val subtitles = if (best.id.isNotEmpty()) {
-            runCatching {
-                box.captions(
-                    format = best.format.ifEmpty { "MP4" },
-                    streamId = best.id,
-                    subjectId = subjectId,
-                    detailPath = detailPath,
-                )
-            }.getOrDefault(emptyList()).mapNotNull { caption ->
-                val url = caption.url.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                val language = FallbackLanguages.normalize(caption.lan)
-                    ?: FallbackLanguages.normalize(caption.lanName)
-                StreamSubtitle(
-                    url = url,
-                    label = caption.lanName?.trim().orEmpty().ifEmpty {
-                        FallbackLanguages.label(caption.lan, null)
-                    },
-                    language = language,
-                    isDefault = false,
-                    forced = false,
-                )
-            }.distinctBy { it.url }
-        } else {
-            emptyList()
+
+        val h5HadStreams = play?.streams?.any { it.url.isNotBlank() } == true
+
+        // 2) Native play-info/v2 — the signed mobile BFF returns DASH/HLS with a signed cookie
+        //    (Edge-Cache-Cookie: urlprefix=…) that must accompany both manifest and segments.
+        val nativePlay = try {
+            nativeApi.playInfoV2(subjectId, target.season, target.episode)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            log("moviebox native play-info failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}")
+            null
+        }
+        val nativeCandidates = nativePlay?.streams.orEmpty()
+            .filter { !it.placeholder }
+            .filterNot { MovieBoxPromo.conflictsWithRuntime(it.duration, runtime) }
+            .mapNotNull { stream -> MovieBoxNativeProtocol.manifestUrl(stream)?.let { stream to it } }
+            .sortedWith(
+                compareByDescending<Pair<MovieBoxNativeStream, String>> { it.first.maxResolution }
+                    .thenByDescending { it.first.size ?: 0L },
+            )
+        val chosen = nativeCandidates.firstOrNull()
+        if (chosen != null) {
+            val (stream, manifestUrl) = chosen
+            val container = MovieBoxNativeProtocol.containerOf(stream.format, manifestUrl)
+            val headers = if (stream.signCookie.isNotBlank()) {
+                mapOf("Cookie" to stream.signCookie)
+            } else {
+                emptyMap()
+            }
+            val subtitles = subtitlesFor(
+                box = box,
+                format = stream.format.ifEmpty { "MP4" },
+                streamId = stream.id,
+                subjectId = subjectId,
+                detailPath = detailPath,
+            )
+            log(
+                "moviebox resolved $subjectId via native play-info/v2 (${stream.format}) " +
+                    "se=${target.season} ep=${target.episode}",
+            )
+            return PlayableStream(
+                masterUrl = manifestUrl,
+                referer = "",
+                userAgent = MovieBoxNativeProtocol.USER_AGENT,
+                audio = resolvedAudio,
+                container = container,
+                headers = headers,
+                subtitles = subtitles,
+                preferredAudioLanguage = code,
+            )
         }
 
-        log("moviebox resolved $subjectId se=${target.season} ep=${target.episode} ${streams.size} stream(s)")
+        // 3) resource/v2 progressive MP4 mirrors exist for a subset of titles; links reject a
+        //    Referer (429), so the request goes out with no referer at all.
+        val nativeResources = try {
+            nativeApi.resourceV2(subjectId, target.season, target.episode)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            log("moviebox native resource failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}")
+            null
+        }
+        val bestResource = nativeResources.orEmpty()
+            .filter {
+                !it.placeholder &&
+                    !it.requiresMember &&
+                    it.link.isNotBlank() &&
+                    !MovieBoxPromo.conflictsWithRuntime(it.duration, runtime)
+            }
+            .sortedByDescending { it.resolution }
+            .firstOrNull()
+        if (bestResource != null) {
+            log(
+                "moviebox resolved $subjectId via native resource/v2 (${bestResource.resolution}p) " +
+                    "se=${target.season} ep=${target.episode}",
+            )
+            return PlayableStream(
+                masterUrl = bestResource.link,
+                referer = "",
+                userAgent = MovieBoxNativeProtocol.USER_AGENT,
+                audio = resolvedAudio,
+                container = StreamContainer.PROGRESSIVE,
+                preferredAudioLanguage = code,
+            )
+        }
 
-        return PlayableStream(
-            masterUrl = best.url,
-            referer = refererValue,
-            userAgent = box.mediaUserAgent,
-            audio = if (dub?.original == true) AudioTrack.SUB else code?.let(FallbackLanguages::audioFor) ?: audio,
-            container = StreamContainer.PROGRESSIVE,
-            alternates = streams.drop(1).map { stream ->
-                StreamAlternate(
-                    label = if (stream.resolution > 0) "${stream.resolution}p" else stream.format,
-                    height = stream.resolution,
-                    url = stream.url,
-                )
-            },
-            subtitles = subtitles,
-            preferredAudioLanguage = code,
+        val nativePlaceholder = nativePlay?.streams.orEmpty().any { it.url.isNotBlank() }
+        throw ResolveException.NotFound(
+            if (h5HadStreams || nativePlaceholder) "MovieBox returned only a promotional placeholder"
+            else "MovieBox returned no playable stream",
         )
+    }
+
+    /** `GET /subject/caption` → side-car SRT subtitles (best effort; empty on any failure). */
+    private suspend fun subtitlesFor(
+        box: MovieBoxClient,
+        format: String,
+        streamId: String,
+        subjectId: String,
+        detailPath: String,
+    ): List<StreamSubtitle> {
+        if (streamId.isEmpty()) return emptyList()
+        return runCatching {
+            box.captions(
+                format = format,
+                streamId = streamId,
+                subjectId = subjectId,
+                detailPath = detailPath,
+            )
+        }.getOrDefault(emptyList()).mapNotNull { caption ->
+            val url = caption.url.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val language = FallbackLanguages.normalize(caption.lan)
+                ?: FallbackLanguages.normalize(caption.lanName)
+            StreamSubtitle(
+                url = url,
+                label = caption.lanName?.trim().orEmpty().ifEmpty {
+                    FallbackLanguages.label(caption.lan, null)
+                },
+                language = language,
+                isDefault = false,
+                forced = false,
+            )
+        }.distinctBy { it.url }
     }
 
     // ------------------------------------------------------------------ target resolution

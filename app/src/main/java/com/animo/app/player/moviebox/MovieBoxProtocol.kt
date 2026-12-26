@@ -55,8 +55,11 @@ data class MovieBoxDetail(
     val dubs: List<MovieBoxDub>,
     val seasons: List<MovieBoxSeason>,
     /** Real runtime of the subject in seconds (e.g. 8340 for a 139-minute film), when published. */
-    val duration: Long? = null,
-)
+    val runtimeSeconds: Long? = null,
+) {
+    /** Alias for callers that read the runtime as `duration`. */
+    val duration: Long? get() = runtimeSeconds
+}
 
 /** One playable rendition from `GET /subject/play` `data.streams[]`. */
 data class MovieBoxStream(
@@ -68,7 +71,7 @@ data class MovieBoxStream(
     val duration: Long?,
     val codec: String?,
     val vipLocked: Boolean,
-    /** CloudFront/signed-URL cookie; may carry a base64 `urlprefix=` for the real manifest. */
+    /** Signed CDN cookie; may carry a base64 `urlprefix=` for the real manifest. */
     val signCookie: String = "",
     val signHeaderKey: String = "",
 )
@@ -193,7 +196,7 @@ object MovieBoxProtocol {
             releaseDate = subject.str("releaseDate"),
             dubs = dubs,
             seasons = seasons,
-            duration = subject.long("duration")?.takeIf { it > 0 },
+            runtimeSeconds = MovieBoxNativeProtocol.parseRuntimeSeconds(subject.str("duration")),
         )
     }
 

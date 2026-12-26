@@ -122,8 +122,14 @@ data class PlayableStream(
     val subtitles: List<StreamSubtitle> = emptyList(),
     /** WebVTT index of seek-preview sprites (fetched with [referer]); `null` when there is none. */
     val previewVtt: String? = null,
-    /** HLS playlist, or a single progressive file (MP4/MKV). */
+    /** HLS playlist, a DASH manifest (MPD), or a single progressive file (MP4/MKV). */
     val container: StreamContainer = StreamContainer.HLS,
+    /**
+     * Extra request headers the CDN gates on, applied to the manifest AND every segment. Empty when
+     * the Referer pair alone is enough; e.g. MovieBox's DASH CDN requires the signed `Cookie` that
+     * play-info returned with the stream.
+     */
+    val headers: Map<String, String> = emptyMap(),
     /**
      * Other renditions of the same episode as separate URLs, for sources whose playlist has no
      * variants (each quality is its own file/playlist). Empty when the playlist itself adapts.
@@ -138,7 +144,7 @@ data class PlayableStream(
     val server: StreamServer? = null,
 )
 
-enum class StreamContainer { HLS, PROGRESSIVE }
+enum class StreamContainer { HLS, PROGRESSIVE, DASH }
 
 /** One rendition of a stream at its own URL. [url] uses the stream's referer and user agent. */
 data class StreamAlternate(
