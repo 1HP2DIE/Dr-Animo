@@ -44,7 +44,10 @@ fun AudioTrack.labelRes(): Int = when (this) {
 /** Episode has a usable source for at least one audio track. */
 fun Episode.isPlayable(): Boolean =
     !subUrl.isNullOrBlank() || !dubUrl.isNullOrBlank() ||
-        com.animo.app.domain.model.CatalogIds.isCinemeta(animeId)
+        com.animo.app.domain.model.CatalogIds.isCinemeta(animeId) ||
+        // KissKH episodes have no link yet, but the route exists and answers a typed "no source"
+        // error; keeping the card tappable is how the viewer gets that message.
+        com.animo.app.domain.model.CatalogIds.isKisskh(animeId)
 
 /**
  * The audio the player should start with: the user's preference when it exists for this episode,

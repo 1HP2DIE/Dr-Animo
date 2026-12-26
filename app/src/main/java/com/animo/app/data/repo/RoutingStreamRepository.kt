@@ -30,6 +30,8 @@ class RoutingStreamRepository(
     private val movieLink: () -> StreamRepository? = { null },
     /** The Cinemeta catalogue's backend (its own band, below MovieLink). Lazy like the others. */
     private val cinemeta: () -> StreamRepository? = { null },
+    /** The KissKH drama catalogue's backend (catalogue only: resolves to a typed "no source"). */
+    private val kisskh: () -> StreamRepository? = { null },
 ) : StreamRepository {
 
     override suspend fun resolve(
@@ -66,15 +68,21 @@ class RoutingStreamRepository(
     private fun delegateFor(animeId: Int): StreamRepository {
         val isCinemeta = CatalogIds.isCinemeta(animeId)
         val isMovieLink = CatalogIds.isMovieLink(animeId)
+        val isKisskh = CatalogIds.isKisskh(animeId)
         val delegate = when {
             isCinemeta -> cinemeta()
             isMovieLink -> movieLink()
+            isKisskh -> kisskh()
             else -> hindi()
         }
         if (delegate == null) {
             throw IllegalStateException(
-                (if (isCinemeta) "Cinemeta" else if (isMovieLink) "MovieLink" else "Hindi") +
-                    " playback is not available in this build (id $animeId)",
+                when {
+                    isCinemeta -> "Cinemeta"
+                    isMovieLink -> "MovieLink"
+                    isKisskh -> "KissKH"
+                    else -> "Hindi"
+                } + " playback is not available in this build (id $animeId)",
             )
         }
         return delegate
@@ -86,6 +94,7 @@ class RoutingStreamRepository(
             animeId >= 0 -> original.serverOptions(animeId, episode)
             CatalogIds.isCinemeta(animeId) -> cinemeta()?.serverOptions(animeId, episode).orEmpty()
             CatalogIds.isMovieLink(animeId) -> movieLink()?.serverOptions(animeId, episode).orEmpty()
+            CatalogIds.isKisskh(animeId) -> kisskh()?.serverOptions(animeId, episode).orEmpty()
             else -> hindi()?.serverOptions(animeId, episode).orEmpty()
         }
 
@@ -98,5 +107,6 @@ class RoutingStreamRepository(
         hindi()?.invalidate(episodeId)
         movieLink()?.invalidate(episodeId)
         cinemeta()?.invalidate(episodeId)
+        kisskh()?.invalidate(episodeId)
     }
 }

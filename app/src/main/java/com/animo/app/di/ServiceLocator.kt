@@ -197,6 +197,7 @@ object ServiceLocator {
             hindiCatalog = { hindiCatalogRef.get() },
             movieLinkStream = { movieLinkRef.get()?.stream },
             cinemetaStream = { cinemetaRef.get()?.stream },
+            kisskhStream = { kisskhRef.get()?.stream },
             recordSynced = { epochMs ->
                 com.animo.app.ui.settings.SettingsPreferences(requireContext()).recordSync(epochMs)
             },
@@ -289,6 +290,7 @@ object ServiceLocator {
             hindi = { hindiStreamRef.get() },
             movieLink = { movieLinkRef.get()?.stream },
             cinemeta = { cinemetaRef.get()?.stream },
+            kisskh = { kisskhRef.get()?.stream },
         )
     }
 
@@ -416,6 +418,49 @@ object ServiceLocator {
         )
         cinemetaRef.set(CinemetaBundle(syncer, stream, client))
         AppLog.i("cinemeta catalogue registered")
+    }
+
+    // ---------------------------------------------------------------- fourth catalogue (KissKH)
+
+    /** What the container keeps once the KissKH drama catalogue is registered. */
+    private class KisskhBundle(
+        val syncer: com.animo.app.data.sync.KisskhSyncer,
+        val stream: com.animo.app.data.repo.KisskhStreamRepository,
+        val client: com.animo.app.data.remote.provider.kisskh.KisskhClient,
+    )
+
+    private val kisskhRef = java.util.concurrent.atomic.AtomicReference<KisskhBundle?>(null)
+
+    /** Settings' sync button; `null` until the catalogue is registered. */
+    val kisskhSyncer: com.animo.app.data.sync.KisskhSyncer? get() = kisskhRef.get()?.syncer
+
+    /** Read by the episode/stream routing for ids in the KissKH band. */
+    val kisskhStream: com.animo.app.data.repo.KisskhStreamRepository? get() = kisskhRef.get()?.stream
+
+    /** Rows the drama catalogue has written. Cheap: one indexed count on the id band. */
+    suspend fun kisskhCount(): Int =
+        animeDao.countInBand(CatalogIds.KISSKH_MIN, CatalogIds.KISSKH_MAX)
+
+    /**
+     * Registers the drama catalogue: listing walker, episode/metadata backend and the pieces the
+     * routing layers read lazily. Needs no vault slot, so it is called unconditionally; playback
+     * resolves to the repository's typed "no source" failure until a native stream source exists.
+     */
+    fun registerKisskh(
+        client: com.animo.app.data.remote.provider.kisskh.KisskhClient,
+    ) {
+        val syncer = com.animo.app.data.sync.KisskhSyncer(
+            catalogue = client,
+            store = com.animo.app.data.sync.RoomKisskhStore(animeDao),
+            cursorStore = com.animo.app.data.sync.RoomKisskhCursorStore(database.syncCursorDao()),
+            log = AppLog::d,
+        )
+        val stream = com.animo.app.data.repo.KisskhStreamRepository(
+            detailOf = { dramaId -> client.detail(dramaId).getOrNull() },
+            log = AppLog::d,
+        )
+        kisskhRef.set(KisskhBundle(syncer, stream, client))
+        AppLog.i("kisskh catalogue registered")
     }
 
     /**

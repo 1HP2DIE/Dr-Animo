@@ -67,8 +67,11 @@ class ProviderManagementJourneyTest {
     @Test
     fun `fresh install defaults to auto and choosing the default resets the row`() = runBlocking {
         Providers.ALL.forEach { spec ->
-            assertEquals(spec.id, SyncMode.AUTO, sync.syncMode(spec.id))
-            assertEquals(spec.id, spec.defaultSyncMode, SyncMode.AUTO)
+            // Built-in catalogues synced automatically before the preference existed; catalogues
+            // added later (the drama catalogue) default to Manual until the viewer opts in.
+            val expected = if (spec.id == Providers.KISSKH) SyncMode.MANUAL else SyncMode.AUTO
+            assertEquals(spec.id, expected, sync.syncMode(spec.id))
+            assertEquals(spec.id, spec.defaultSyncMode, expected)
         }
         assertTrue(dao.rows.value.isEmpty())
 
