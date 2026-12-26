@@ -117,9 +117,16 @@ class TmdbWireTest {
         assertEquals(1429, mapping!!.tmdbId)
         assertEquals("tt2560140", mapping.imdbId)
         assertEquals(true, mapping.isSeries)
+        assertEquals(16498, mapping.anilistId)
+        assertEquals(16498, mapping.malId)
 
         val flat = """{"anilist_id":16498,"imdb_id":"tt2560140","themoviedb_id":"1429","type":"TV"}"""
-        assertEquals(mapping, TmdbWire.parseAniZipMapping(flat))
+        val flatMapping = TmdbWire.parseAniZipMapping(flat)!!
+        assertEquals(mapping.tmdbId, flatMapping.tmdbId)
+        assertEquals(mapping.imdbId, flatMapping.imdbId)
+        assertEquals(mapping.isSeries, flatMapping.isSeries)
+        assertEquals(16498, flatMapping.anilistId)
+        assertNull(flatMapping.malId)
 
         val movie = """{"mappings":{"imdb_id":"tt1234567","themoviedb_id":99,"type":"movie"}}"""
         val movieMapping = TmdbWire.parseAniZipMapping(movie)!!

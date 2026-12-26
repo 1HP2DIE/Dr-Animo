@@ -86,6 +86,10 @@ class SyncWorker(
             return Result.success()
         }
 
+        // Anime rows with an AniList id get their TMDB id so TMDB-keyed servers can serve them too.
+        val mapped = runCatching { ServiceLocator.backfillAnimeTmdb() }.getOrDefault(0)
+        if (mapped > 0) AppLog.i("nightly sync: tmdb ids mapped for $mapped anime rows")
+
         val backfill = ServiceLocator.episodeBackfill
         backfill.refreshAired()
         val due = backfill.dueCount()
