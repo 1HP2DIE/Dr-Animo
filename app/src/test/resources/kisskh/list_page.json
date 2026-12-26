@@ -1,0 +1,31 @@
+{
+  "page": 1,
+  "pageSize": 3,
+  "totalCount": 10795,
+  "data": [
+    {
+      "episodesCount": 19,
+      "label": "",
+      "favoriteID": 0,
+      "thumbnail": "https://serveproxy.com/?url=https://fragrancecdn1.site/c0d73a81-d05b-4873-83a7-a838d8aff09a.jpg",
+      "id": 9987,
+      "title": "Ang Mutya ng Section E - The Muse of Section E"
+    },
+    {
+      "episodesCount": 24,
+      "label": "",
+      "favoriteID": 0,
+      "thumbnail": "https://media.themoviedb.org/t/p/w1000_and_h563_face/ganlWcWXWaJTzR3PSl7Er6yOhxM.jpg",
+      "id": 10826,
+      "title": "Revenged Love"
+    },
+    {
+      "episodesCount": 10,
+      "label": "",
+      "favoriteID": 0,
+      "thumbnail": "https://media.themoviedb.org/t/p/w1000_and_h563_face/7w3gpt2jSlQYRJT8encKAAbJPOA.jpg",
+      "id": 10741,
+      "title": "Ang Mutya ng Section E 2: The Dark Side - The Muse of Section E: The Dark Side"
+    }
+  ]
+}
