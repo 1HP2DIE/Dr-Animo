@@ -210,7 +210,7 @@ class FilterSqlTest {
         val query = build(filters = Filters(hindiOnly = true))
 
         // MovieLink rows are negative too, so the predicate must exclude the band below -1.9e9.
-        assertTrue(query.sql.contains("AND a.id BETWEEN -1899999999 AND -1"))
+        assertTrue(query.sql.contains("AND a.id BETWEEN -1889999999 AND -1"))
         assertFalse(query.sql.contains("a.id < 0"))
         assertEquals(listOf<Any?>(40, 0), query.args)
     }

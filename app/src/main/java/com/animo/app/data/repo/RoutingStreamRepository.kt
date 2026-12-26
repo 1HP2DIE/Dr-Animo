@@ -40,6 +40,9 @@ class RoutingStreamRepository(
         audio: AudioTrack,
     ): Result<PlayableStream> {
         if (animeId >= 0) return original.resolve(animeId, episode, audio)
+        if (CatalogIds.isAnivoFlix(animeId)) {
+            return CatalogueOnlyStreamRepository.resolve(animeId, episode, audio)
+        }
 
         val delegate = delegateFor(animeId)
         return delegate.resolve(animeId, episode, audio)
@@ -54,6 +57,15 @@ class RoutingStreamRepository(
         languageId: String?,
     ): Result<PlayableStream> {
         if (animeId >= 0) return original.resolve(animeId, episode, audio, server, languageId)
+        if (CatalogIds.isAnivoFlix(animeId)) {
+            return CatalogueOnlyStreamRepository.resolve(
+                animeId,
+                episode,
+                audio,
+                server,
+                languageId,
+            )
+        }
 
         val delegate = delegateFor(animeId)
         return delegate.resolve(animeId, episode, audio, server, languageId)
@@ -92,6 +104,7 @@ class RoutingStreamRepository(
     override suspend fun serverOptions(animeId: Int, episode: Episode): List<ServerOption> =
         when {
             animeId >= 0 -> original.serverOptions(animeId, episode)
+            CatalogIds.isAnivoFlix(animeId) -> emptyList()
             CatalogIds.isCinemeta(animeId) -> cinemeta()?.serverOptions(animeId, episode).orEmpty()
             CatalogIds.isMovieLink(animeId) -> movieLink()?.serverOptions(animeId, episode).orEmpty()
             CatalogIds.isKisskh(animeId) -> kisskh()?.serverOptions(animeId, episode).orEmpty()
@@ -109,4 +122,27 @@ class RoutingStreamRepository(
         cinemeta()?.invalidate(episodeId)
         kisskh()?.invalidate(episodeId)
     }
+}
+
+/** Shown when a catalogue-only row is opened without a playback path wired in this build. */
+const val CATALOGUE_ONLY_NO_SOURCE = "No playable source for this episode"
+
+/**
+ * Catalogue-only backend: an id band whose catalogue syncs but whose provider publishes no
+ * non-cryptic playable stream in this build. Every resolve fails with the standard no-source
+ * error instead of falling through to another catalogue's resolver or crashing.
+ */
+private object CatalogueOnlyStreamRepository : StreamRepository {
+
+    override suspend fun resolve(
+        animeId: Int,
+        episode: Episode,
+        audio: AudioTrack,
+    ): Result<PlayableStream> = Result.failure(
+        com.animo.app.player.ResolveException.NotFound(CATALOGUE_ONLY_NO_SOURCE),
+    )
+
+    override suspend fun serverOptions(animeId: Int, episode: Episode): List<ServerOption> = emptyList()
+
+    override suspend fun invalidate(episodeId: Long) = Unit
 }

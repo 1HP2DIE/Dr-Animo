@@ -10,6 +10,7 @@ import com.animo.app.data.local.dao.AnimeStamp
 import com.animo.app.data.local.dao.EpisodeDao
 import com.animo.app.data.local.entity.AnimeEntity
 import com.animo.app.data.remote.Normalize
+import com.animo.app.domain.model.CatalogIds
 import com.animo.app.domain.model.ContentKind
 import com.animo.app.domain.model.Episode
 import com.animo.app.domain.model.Filters
@@ -56,8 +57,8 @@ object HindiIds {
     const val TOONO_MIN = -999_999_999
     const val TOONO_MAX = -1
 
-    /** `-1_000_000_000 … -1_899_999_999` — rareanimes.foo. */
-    const val RARE_MIN = -1_899_999_999
+    /** `-1_000_000_000 … -1_889_999_999` — rareanimes.foo (above it sits AnivoFlix, then KissKH). */
+    const val RARE_MIN = -1_889_999_999
     const val RARE_MAX = -1_000_000_000
 
     /**
@@ -69,7 +70,7 @@ object HindiIds {
 
     private const val TOONO_SPAN = 999_999_999L
     private const val RARE_BASE = 1_000_000_000L
-    private const val RARE_SPAN = 899_999_999
+    private const val RARE_SPAN = 889_999_999
 
     // ------------------------------------------------------------------ catalogue ids
 
@@ -90,19 +91,29 @@ object HindiIds {
         return -(bucket + 1L).toInt()
     }
 
-    /** rareanimes row id from the WordPress post id — the one key that survives a slug edit. */
+    /**
+     * rareanimes row id from the WordPress post id — the one key that survives a slug edit.
+     *
+     * Post ids are bounded well below 9.8e8 in practice; the extreme tail is reserved for
+     * [CatalogIds.ANIVOFLIX_MIN]..[CatalogIds.ANIVOFLIX_MAX], so a post id that would map there is
+     * rejected rather than colliding with an AnivoFlix row.
+     */
     fun rare(postId: Int): Int {
         require(postId in 1..RARE_SPAN) { "HindiIds.rare: post id out of range: $postId" }
-        return -(RARE_BASE + postId).toInt()
+        val id = -(RARE_BASE + postId).toInt()
+        require(!CatalogIds.isAnivoFlix(id)) { "HindiIds.rare: post id $postId lands in the AnivoFlix band" }
+        return id
     }
 
     /** Inverse of [rare]; `null` when [id] is not a rareanimes row. */
-    fun rarePostId(id: Int): Int? =
-        if (id in RARE_MIN..RARE_MAX) (-RARE_BASE - id.toLong()).toInt().takeIf { it > 0 } else null
+    fun rarePostId(id: Int): Int? {
+        if (CatalogIds.isAnivoFlix(id)) return null
+        return if (id in RARE_MIN..RARE_MAX) (-RARE_BASE - id.toLong()).toInt().takeIf { it > 0 } else null
+    }
 
     fun originOf(id: Int): HindiOrigin? = when {
         id in TOONO_MIN..TOONO_MAX -> HindiOrigin.SOURCE_A
-        id in RARE_MIN..RARE_MAX -> HindiOrigin.SOURCE_B
+        id in RARE_MIN..RARE_MAX && !CatalogIds.isAnivoFlix(id) -> HindiOrigin.SOURCE_B
         else -> null
     }
 

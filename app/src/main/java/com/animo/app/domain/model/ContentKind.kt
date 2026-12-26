@@ -61,7 +61,9 @@ enum class ContentKind(val label: String) {
                 else -> SERIES
             }
             // The drama catalogue is episodic by default; only an explicit `Movie` type is a film.
-            providerId == Providers.KISSKH -> when {
+            // AnivoFlix's `movies` collection carries films and episodic dramas under one
+            // collection; the document's own `type` (normalised to Movie/TV by the mapper) decides.
+            providerId == Providers.KISSKH || providerId == Providers.ANIVOFLIX -> when {
                 type.equals("Movie", ignoreCase = true) -> MOVIE
                 type.isNullOrBlank() -> if (episodeCount > 1) SERIES else MOVIE
                 else -> SERIES

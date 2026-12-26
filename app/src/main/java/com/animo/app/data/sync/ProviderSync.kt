@@ -141,6 +141,7 @@ class ProviderSync(
                 Providers.MOVIE_LINK -> syncMovieLink(force, onProgress)
                 Providers.CINEMETA -> syncCinemeta(force, onProgress)
                 Providers.KISSKH -> syncKisskh(force, onProgress)
+                Providers.ANIVOFLIX -> syncAnivoFlix(force, onProgress)
                 else -> Result.failure(IllegalArgumentException("unknown provider: $providerId"))
             }
         } catch (cancellation: CancellationException) {
@@ -263,6 +264,15 @@ class ProviderSync(
         return syncer.sync(force, onProgress)
     }
 
+    private suspend fun syncAnivoFlix(
+        force: Boolean,
+        onProgress: suspend (done: Int, total: Int) -> Unit,
+    ): Result<Int> {
+        val syncer = ServiceLocator.anivoFlixSyncer
+            ?: return Result.failure(notAvailable(Providers.ANIVOFLIX))
+        return syncer.sync(force, onProgress)
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /**
@@ -275,6 +285,7 @@ class ProviderSync(
         Providers.MOVIE_LINK -> ServiceLocator.movieLinkSyncer != null
         Providers.CINEMETA -> ServiceLocator.cinemetaSyncer != null
         Providers.KISSKH -> ServiceLocator.kisskhSyncer != null
+        Providers.ANIVOFLIX -> ServiceLocator.anivoFlixSyncer != null
         else -> false
     }
 

@@ -91,6 +91,9 @@ object Providers {
     /** The drama catalogue (ids `-1_900_000_000 … -1_999_999_999`). */
     const val KISSKH: String = "kisskh"
 
+    /** The Hindi movie/drama catalogue (ids `-1_890_000_000 … -1_899_999_999`; see `CatalogIds`). */
+    const val ANIVOFLIX: String = "anivoflix"
+
     val ORIGINAL_SPEC: ProviderSpec = ProviderSpec(
         id = ORIGINAL,
         displayName = "Anime",
@@ -186,9 +189,23 @@ object Providers {
         summary = "Drama series catalogue with episode listings; no playback source yet.",
     )
 
+    val ANIVOFLIX_SPEC: ProviderSpec = ProviderSpec(
+        id = ANIVOFLIX,
+        displayName = "AnivoFlix",
+        languages = setOf("hi"),
+        kinds = setOf(ContentKind.MOVIE, ContentKind.SERIES),
+        servers = mapOf(
+            ContentKind.MOVIE to listOf(ProviderServer("catalogue", "Catalogue only")),
+            ContentKind.SERIES to listOf(ProviderServer("catalogue", "Catalogue only")),
+        ),
+        defaultSyncMode = SyncMode.AUTO,
+        summary = "Hindi movies and dramas. Catalogue only for now.",
+        defaultLanguage = "hi",
+    )
+
     /** Order is the order the provider page lists them. */
     val ALL: List<ProviderSpec> =
-        listOf(ORIGINAL_SPEC, HINDI_SPEC, MOVIE_LINK_SPEC, CINEMETA_SPEC, KISSKH_SPEC)
+        listOf(ORIGINAL_SPEC, HINDI_SPEC, MOVIE_LINK_SPEC, CINEMETA_SPEC, KISSKH_SPEC, ANIVOFLIX_SPEC)
 
     fun spec(id: String?): ProviderSpec? = ALL.firstOrNull { it.id == id }
 
@@ -216,6 +233,7 @@ object Providers {
 
     /** Provider that owns a row, derived from its id band when the column is blank. */
     fun idFor(animeId: Int): String = when {
+        CatalogIds.isAnivoFlix(animeId) -> ANIVOFLIX
         CatalogIds.isCinemeta(animeId) -> CINEMETA
         CatalogIds.isMovieLink(animeId) -> MOVIE_LINK
         CatalogIds.isKisskh(animeId) -> KISSKH

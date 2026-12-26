@@ -236,6 +236,9 @@ class AnimeRepositoryImpl(
     }
 
     override suspend fun ensureEpisodes(animeId: Int): Result<Unit> = when {
+        // AnivoFlix is catalogue-only in this build; no playback path is wired, so report the
+        // standard no-source failure without touching the network or another catalogue's resolver.
+        CatalogIds.isAnivoFlix(animeId) -> ensureAnivoFlixEpisodes()
         // Cinemeta titles sit below the MovieLink band and read their list from the meta endpoint.
         CatalogIds.isCinemeta(animeId) -> ensureCinemetaEpisodes(animeId)
         // KissKH dramas sit above the Hindi bands and read their list from the detail endpoint.
@@ -249,12 +252,16 @@ class AnimeRepositoryImpl(
 
     /** Manual refresh: the detail screen's button must really ask again, not replay the cache policy. */
     override suspend fun refreshEpisodes(animeId: Int): Result<Unit> = when {
+        CatalogIds.isAnivoFlix(animeId) -> ensureAnivoFlixEpisodes()
         CatalogIds.isCinemeta(animeId) -> ensureCinemetaEpisodes(animeId, force = true)
         CatalogIds.isKisskh(animeId) -> ensureKisskhEpisodes(animeId, force = true)
         MovieLinkIds.isMovieLink(animeId) -> ensureMovieLinkEpisodes(animeId, force = true)
         animeId < 0 -> ensureHindiEpisodes(animeId, force = true)
         else -> episodeBackfill.refetch(animeId).map { }
     }
+
+    private fun ensureAnivoFlixEpisodes(): Result<Unit> =
+        Result.failure(com.animo.app.player.ResolveException.NotFound(CATALOGUE_ONLY_NO_SOURCE))
 
     /**
      * The movielink index has no episode API either: the list is the `#mlbdEpisodeDownloads` grid of the

@@ -471,6 +471,32 @@ object ServiceLocator {
         AppLog.i("kisskh catalogue registered")
     }
 
+    // ---------------------------------------------------------------- fourth catalogue (AnivoFlix)
+
+    private val anivoFlixRef = java.util.concurrent.atomic.AtomicReference<com.animo.app.data.sync.AnivoFlixSyncer?>(null)
+
+    /** Provider page / worker sync entry; `null` when the Firestore slots are not provisioned. */
+    val anivoFlixSyncer: com.animo.app.data.sync.AnivoFlixSyncer? get() = anivoFlixRef.get()
+
+    /** Rows the AnivoFlix catalogue has written. Cheap: one indexed count on the id band. */
+    suspend fun anivoFlixCount(): Int =
+        animeDao.countInBand(CatalogIds.ANIVOFLIX_MIN, CatalogIds.ANIVOFLIX_MAX)
+
+    /**
+     * Registers the AnivoFlix Firestore catalogue walker. Called from [AnimoApp] only when both
+     * vault slots (`anivoflix_project`, `anivoflix_api_key`) are provisioned.
+     */
+    fun registerAnivoFlix(client: com.animo.app.data.remote.provider.anivoflix.AnivoFlixCatalogue) {
+        val syncer = com.animo.app.data.sync.AnivoFlixSyncer(
+            catalogue = client,
+            store = com.animo.app.data.sync.RoomAnivoFlixStore(animeDao),
+            cursorStore = com.animo.app.data.sync.RoomAnivoFlixCursorStore(database.syncCursorDao()),
+            log = AppLog::d,
+        )
+        anivoFlixRef.set(syncer)
+        AppLog.i("anivoflix catalogue registered")
+    }
+
     /**
      * On-demand catalogue lookup for the Browse search box. Asks the catalogues that publish a
      * search endpoint and upserts the hits into Room, so a title the bounded background sync has

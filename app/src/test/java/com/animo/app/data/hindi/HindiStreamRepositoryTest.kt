@@ -194,7 +194,7 @@ class HindiStreamRepositoryTest {
         val result = repository(fake).resolve(1234, toonoEpisode(), AudioTrack.DUB)
 
         assertTrue(result.exceptionOrNull() is IllegalArgumentException)
-        assertEquals("not a Hindi id: 1234 (expected -1899999999..-1)", result.exceptionOrNull()?.message)
+        assertEquals("not a Hindi id: 1234 (expected -1889999999..-1)", result.exceptionOrNull()?.message)
         assertTrue(fake.requests.isEmpty())
     }
 

@@ -6,6 +6,7 @@ import com.animo.app.data.hindi.HindiStreamRepositoryImpl
 import com.animo.app.data.hindi.RareAnimesProvider
 import com.animo.app.data.hindi.ToonoProvider
 import com.animo.app.data.remote.HttpClientFactory
+import com.animo.app.data.remote.provider.anivoflix.AnivoFlixClient
 import com.animo.app.data.remote.provider.cinemeta.CinemetaClient
 import com.animo.app.data.remote.provider.kisskh.KisskhClient
 import com.animo.app.data.remote.provider.movielink.MovieLinkProvider
@@ -92,6 +93,27 @@ class AnimoApp : Application() {
         ServiceLocator.registerKisskh(
             client = KisskhClient(client = ServiceLocator.httpClient, log = AppLog::d),
         )
+
+        // Fourth catalogue: AnivoFlix (Hindi movies/dramas). Firestore WebChannel read only; no
+        // playback resolver is wired in this build. Both vault slots are optional, so a build
+        // without them simply has no AnivoFlix syncer instead of crashing at startup.
+        val anivoFlixProject = ProviderVault.optionalUrl(ProviderKey.ANIVOFLIX_PROJECT)?.trim().orEmpty()
+        val anivoFlixKey = ProviderVault.optionalUrl(ProviderKey.ANIVOFLIX_API_KEY)?.trim().orEmpty()
+        if (anivoFlixProject.isNotEmpty() && anivoFlixKey.isNotEmpty()) {
+            ServiceLocator.registerAnivoFlix(
+                AnivoFlixClient(
+                    client = ServiceLocator.httpClient,
+                    project = { anivoFlixProject },
+                    apiKey = { anivoFlixKey },
+                    log = AppLog::d,
+                ),
+            )
+        } else {
+            AppLog.w(
+                "AnivoFlix catalogue skipped: slots ${ProviderKey.ANIVOFLIX_PROJECT.slot}/" +
+                    "${ProviderKey.ANIVOFLIX_API_KEY.slot} not provisioned",
+            )
+        }
 
         // Hindi sources: two providers, one catalogue, one resolver. Registered rather than built by
         // the container so every Hindi path degrades to a readable failure if it is missing.

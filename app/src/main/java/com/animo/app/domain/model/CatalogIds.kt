@@ -11,16 +11,19 @@ package com.animo.app.domain.model
  * ```
  *   100,000,000 … 2,100,000,000   original API (positive)
  *   -1 … -999,999,999            Hindi source A
- *   -1,000,000,000 … -1,899,999,999  Hindi source B
+ *   -1,000,000,000 … -1,889,999,999  Hindi source B
+ *   -1,890,000,000 … -1,899,999,999  AnivoFlix Hindi movies/dramas
  *   -1,900,000,000 … -1,999,999,999  KissKH drama catalogue
  *   -2,000,000,000               RESERVED — belongs to no catalogue (see [isHindi])
  *   -2,000,000,001 … -2,100,000,000  MovieLink
  *   -2,100,000,001 … -2,147,483,648  Cinemeta (TMDB-keyed movie/TV catalogue)
  * ```
  *
- * The KissKH band was carved off the top of the old Hindi B band: RareAnimes keys its rows by
- * WordPress post id (measured at 79,113 for a 1,942-post site), so the upper 100M of that band
- * was unreachable by any real row and could be reassigned without renumbering existing data.
+ * The KissKH and AnivoFlix bands were carved off the top of the old Hindi B band: RareAnimes keys
+ * its rows by WordPress post id (measured at ~79k for a ~1.9k-post site), so the upper 110M of
+ * that band was unreachable by any real row and could be reassigned without renumbering existing
+ * data. KissKH takes 100M, AnivoFlix 10M; `HindiIds.rare` rejects post ids that would land in
+ * either carve-out.
  *
  * `Anime.isHindi` used to be `id < 0`, which would silently misclassify every row below
  * -1,999,999,999. It now delegates to [isHindi], and the bands above are the single definition
@@ -70,12 +73,23 @@ object CatalogIds {
     const val HINDI_A_MIN: Int = -999_999_999
     const val HINDI_A_MAX: Int = -1
 
-    /** `-1,000,000,000 … -1,899,999,999` — Hindi source B. */
-    const val HINDI_B_MIN: Int = -1_899_999_999
+    /** `-1,000,000,000 … -1,889,999,999` — Hindi source B. */
+    const val HINDI_B_MIN: Int = -1_889_999_999
     const val HINDI_B_MAX: Int = -1_000_000_000
 
+    // ------------------------------------------------------------------ AnivoFlix band
+
+    /** Lowest AnivoFlix id (the far tail of rareanimes' unused post-id space). */
+    const val ANIVOFLIX_MIN: Int = -1_899_999_999
+
+    /** Highest (closest to zero) AnivoFlix id. */
+    const val ANIVOFLIX_MAX: Int = -1_890_000_000
+
+    /** Number of ids in the band; the hash is defined as "mod this". */
+    const val ANIVOFLIX_WIDTH: Int = 10_000_000
+
     /**
-     * True for the two Hindi bands **only**.
+     * True for the Hindi bands **only**, excluding the AnivoFlix carve-out.
      *
      * The two ranges are adjacent, so one comparison covers both — but the bound is written out
      * rather than spelled `id < 0` on purpose: `-2_000_000_000` and everything below it are not
@@ -83,7 +97,7 @@ object CatalogIds {
      * The single reserved value `-2_000_000_000` is left unused rather than assigned to a neighbour,
      * so a mis-hashed row fails every classifier instead of showing up as the wrong catalogue.
      */
-    fun isHindi(id: Int): Boolean = id in HINDI_B_MIN..HINDI_A_MAX
+    fun isHindi(id: Int): Boolean = id in HINDI_B_MIN..HINDI_A_MAX && !isAnivoFlix(id)
 
     // ------------------------------------------------------------------ classification
 
@@ -111,6 +125,29 @@ object CatalogIds {
     fun kisskhDramaId(id: Int): Int? =
         if (isKisskh(id)) KISSKH_MAX - id + 1 else null
 
+/** True for the AnivoFlix Hindi movie/drama band carved from rareanimes' unreachable tail. */
+    fun isAnivoFlix(id: Int): Boolean = id in ANIVOFLIX_MIN..ANIVOFLIX_MAX
+
+    /**
+     * Stable catalogue id for an AnivoFlix Firestore document id.
+     *
+     * Same FNV-1a derivation as [forSlug], with [ANIVOFLIX_WIDTH] as the modulus and
+     * [ANIVOFLIX_MAX] as the top of the band. The Firestore document id is the only durable key the
+     * provider publishes, so a re-sync upserts the same row without needing a slug lookup.
+     */
+    fun forAnivoFlix(documentId: String): Int {
+        val clean = documentId.trim()
+        require(clean.isNotEmpty()) { "CatalogIds.forAnivoFlix: blank document id" }
+
+        var hash = FNV_OFFSET_BASIS
+        for (byte in clean.toByteArray(Charsets.UTF_8)) {
+            hash = hash xor (byte.toLong() and 0xFFL)
+            hash = (hash * FNV_PRIME) and UINT32_MASK
+        }
+
+        val bucket = (hash % ANIVOFLIX_WIDTH).toInt()
+        return ANIVOFLIX_MAX - bucket
+    }
     /**
      * Stable catalogue id for a Cinemeta title key (`"movie/tt0137523"` / `"series/tt4574334"`).
      *

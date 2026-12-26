@@ -200,8 +200,8 @@ object FilterSql {
      * Hindi-dub providers write negative ids, so this needs no extra column — but it must be the
      * **Hindi bands**, not `id < 0`: MovieLink rows also live below zero (see `CatalogIds`), and a
      * sign test would fold a third catalogue into the Hindi rail. Bounds are the two Hindi ranges,
-     * adjacent by design; `-2_000_000_000` is deliberately outside both and the KissKH band sits
-     * above them (`-1_999_999_999 … -1_900_000_000`).
+     * adjacent by design; `-2_000_000_000` is deliberately outside both and the KissKH and AnivoFlix
+     * bands sit above them (`-1_999_999_999 … -1_890_000_000`).
      */
-    private const val AND_HINDI = "\n  AND a.id BETWEEN -1899999999 AND -1"
+    private const val AND_HINDI = "\n  AND a.id BETWEEN -1889999999 AND -1"
 }
