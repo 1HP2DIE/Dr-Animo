@@ -7,6 +7,7 @@ import com.animo.app.data.hindi.RareAnimesProvider
 import com.animo.app.data.hindi.ToonoProvider
 import com.animo.app.data.remote.HttpClientFactory
 import com.animo.app.data.remote.provider.cinemeta.CinemetaClient
+import com.animo.app.data.remote.provider.kisskh.KisskhClient
 import com.animo.app.data.remote.provider.movielink.MovieLinkProvider
 import com.animo.app.data.sync.SyncScheduler
 import com.animo.app.di.ServiceLocator
@@ -84,6 +85,12 @@ class AnimoApp : Application() {
         ServiceLocator.registerCinemeta(
             client = CinemetaClient(client = ServiceLocator.httpClient, log = AppLog::d),
             fallbacks = fallbacks,
+        )
+
+        // Fourth catalogue: KissKH drama listing (keyless, catalogue only; playback has no native
+        // source yet and resolves to a typed "no source" failure).
+        ServiceLocator.registerKisskh(
+            client = KisskhClient(client = ServiceLocator.httpClient, log = AppLog::d),
         )
 
         // Hindi sources: two providers, one catalogue, one resolver. Registered rather than built by

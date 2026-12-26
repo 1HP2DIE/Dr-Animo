@@ -79,7 +79,7 @@ object Providers {
     /** The original anime catalogue (positive ids). */
     const val ORIGINAL: String = "anikoto"
 
-    /** Both Hindi-dub sources merged into one catalogue (ids `-1 … -1_999_999_999`). */
+    /** Both Hindi-dub sources merged into one catalogue (ids `-1 … -1_899_999_999`). */
     const val HINDI: String = "hindi"
 
     /** The film/series catalogue (ids `-2_000_000_001 … -2_100_000_000`). */
@@ -87,6 +87,9 @@ object Providers {
 
     /** The keyless TMDB-keyed movie/TV catalogue (ids `-2_100_000_001 … -2_200_000_000`). */
     const val CINEMETA: String = "cinemeta"
+
+    /** The drama catalogue (ids `-1_900_000_000 … -1_999_999_999`). */
+    const val KISSKH: String = "kisskh"
 
     val ORIGINAL_SPEC: ProviderSpec = ProviderSpec(
         id = ORIGINAL,
@@ -169,8 +172,23 @@ object Providers {
         summary = "Keyless movie and TV catalogue with TMDB ids.",
     )
 
+    val KISSKH_SPEC: ProviderSpec = ProviderSpec(
+        id = KISSKH,
+        displayName = "Asian Dramas",
+        languages = emptySet(),
+        kinds = setOf(ContentKind.SERIES),
+        servers = mapOf(
+            ContentKind.SERIES to listOf(ProviderServer("catalogue", "Catalogue only")),
+        ),
+        // New catalogue: opt-in only until the viewer asks for it. No playback source exists yet, so
+        // even an explicit sync is catalogue metadata and episode listings only.
+        defaultSyncMode = SyncMode.MANUAL,
+        summary = "Drama series catalogue with episode listings; no playback source yet.",
+    )
+
     /** Order is the order the provider page lists them. */
-    val ALL: List<ProviderSpec> = listOf(ORIGINAL_SPEC, HINDI_SPEC, MOVIE_LINK_SPEC, CINEMETA_SPEC)
+    val ALL: List<ProviderSpec> =
+        listOf(ORIGINAL_SPEC, HINDI_SPEC, MOVIE_LINK_SPEC, CINEMETA_SPEC, KISSKH_SPEC)
 
     fun spec(id: String?): ProviderSpec? = ALL.firstOrNull { it.id == id }
 
@@ -200,6 +218,7 @@ object Providers {
     fun idFor(animeId: Int): String = when {
         CatalogIds.isCinemeta(animeId) -> CINEMETA
         CatalogIds.isMovieLink(animeId) -> MOVIE_LINK
+        CatalogIds.isKisskh(animeId) -> KISSKH
         CatalogIds.isHindi(animeId) -> HINDI
         else -> ORIGINAL
     }

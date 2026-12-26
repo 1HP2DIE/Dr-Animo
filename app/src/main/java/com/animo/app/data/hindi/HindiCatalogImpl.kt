@@ -56,8 +56,8 @@ object HindiIds {
     const val TOONO_MIN = -999_999_999
     const val TOONO_MAX = -1
 
-    /** `-1_000_000_000 … -1_999_999_999` — rareanimes.foo. */
-    const val RARE_MIN = -1_999_999_999
+    /** `-1_000_000_000 … -1_899_999_999` — rareanimes.foo. */
+    const val RARE_MIN = -1_899_999_999
     const val RARE_MAX = -1_000_000_000
 
     /**
@@ -69,7 +69,7 @@ object HindiIds {
 
     private const val TOONO_SPAN = 999_999_999L
     private const val RARE_BASE = 1_000_000_000L
-    private const val RARE_SPAN = 999_999_999
+    private const val RARE_SPAN = 899_999_999
 
     // ------------------------------------------------------------------ catalogue ids
 

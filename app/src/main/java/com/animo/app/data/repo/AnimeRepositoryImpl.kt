@@ -71,6 +71,11 @@ class AnimeRepositoryImpl(
      */
     private val cinemetaStream: () -> CinemetaStreamRepository? = { null },
     /**
+     * The KissKH drama catalogue: catalogue-only, its episode list comes from the detail endpoint
+     * and playback answers a typed "no source" failure. Lazy like the others.
+     */
+    private val kisskhStream: () -> KisskhStreamRepository? = { null },
+    /**
      * Stamps "Last sync" after a catalogue walk that actually finished.
      *
      * Kept as a lambda instead of a settings dependency: the repository has no Context, and the UI
@@ -233,6 +238,8 @@ class AnimeRepositoryImpl(
     override suspend fun ensureEpisodes(animeId: Int): Result<Unit> = when {
         // Cinemeta titles sit below the MovieLink band and read their list from the meta endpoint.
         CatalogIds.isCinemeta(animeId) -> ensureCinemetaEpisodes(animeId)
+        // KissKH dramas sit above the Hindi bands and read their list from the detail endpoint.
+        CatalogIds.isKisskh(animeId) -> ensureKisskhEpisodes(animeId)
         // movielink titles are below the Hindi range and read their list from the provider page too.
         MovieLinkIds.isMovieLink(animeId) -> ensureMovieLinkEpisodes(animeId)
         // Hindi rows resolve their episode list from the provider page, not from the API.
@@ -243,6 +250,7 @@ class AnimeRepositoryImpl(
     /** Manual refresh: the detail screen's button must really ask again, not replay the cache policy. */
     override suspend fun refreshEpisodes(animeId: Int): Result<Unit> = when {
         CatalogIds.isCinemeta(animeId) -> ensureCinemetaEpisodes(animeId, force = true)
+        CatalogIds.isKisskh(animeId) -> ensureKisskhEpisodes(animeId, force = true)
         MovieLinkIds.isMovieLink(animeId) -> ensureMovieLinkEpisodes(animeId, force = true)
         animeId < 0 -> ensureHindiEpisodes(animeId, force = true)
         else -> episodeBackfill.refetch(animeId).map { }
@@ -328,6 +336,50 @@ class AnimeRepositoryImpl(
                     },
                 )
                 val owner = row.providerId.ifBlank { Providers.CINEMETA }
+                animeDao.updateDetailMeta(
+                    id = animeId,
+                    count = episodes.size,
+                    fetchedAt = fetchedAt,
+                    contentKind = ContentKind.infer(owner, row.type, episodes.size).name,
+                )
+            }
+        }
+    }
+
+    /**
+     * The drama catalogue has no separate episode endpoint either: the list is the title's detail
+     * record (`episodes[]`). Rows carry real episode metadata but no stream link; playback then
+     * answers the typed "no source" failure instead of inventing one. A re-open is free once rows
+     * exist.
+     */
+    private suspend fun ensureKisskhEpisodes(animeId: Int, force: Boolean = false): Result<Unit> {
+        val repository = kisskhStream()
+            ?: return Result.failure(IllegalStateException("KissKH catalogue is not available"))
+        if (!force && episodeDao.countForAnime(animeId) > 0) return Result.success(Unit)
+
+        val row = animeDao.findById(animeId)
+            ?: return Result.failure(IllegalStateException("no KissKH title with id $animeId"))
+
+        return repository.episodes(animeId, row.originUrl).map { episodes ->
+            val fetchedAt = System.currentTimeMillis()
+            db.withTransaction {
+                episodeDao.upsertAll(
+                    episodes.map { episode ->
+                        EpisodeEntity(
+                            episodeId = episode.id,
+                            animeId = animeId,
+                            number = episode.number,
+                            title = episode.title,
+                            jpTitle = "",
+                            embedId = episode.embedId,
+                            subUrl = episode.subUrl,
+                            dubUrl = episode.dubUrl,
+                            updatedAt = "",
+                            updatedAtEpoch = episode.updatedAtEpoch,
+                        )
+                    },
+                )
+                val owner = row.providerId.ifBlank { Providers.KISSKH }
                 animeDao.updateDetailMeta(
                     id = animeId,
                     count = episodes.size,

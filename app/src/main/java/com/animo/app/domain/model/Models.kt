@@ -64,7 +64,8 @@ data class Anime(
      * classified by [CatalogIds]:
      *
      *   -1 … -999,999,999               toono.app
-     *   -1,000,000,000 … -1,999,999,999  rareanimes.foo
+     *   -1,000,000,000 … -1,899,999,999  rareanimes.foo
+     *   -1,900,000,000 … -1,999,999,999  KissKH dramas (see [isKisskh])
      *   -2,000,000,001 … -2,100,000,000  MovieLink (see [isMovieLink])
      *
      * The original API's `s_id` tops out around 2.1e9, so the positive space can never collide.
@@ -75,6 +76,9 @@ data class Anime(
 
     /** True for MovieLink rows — a separate catalogue that shares the `anime` table. */
     val isMovieLink: Boolean get() = CatalogIds.isMovieLink(id)
+
+    /** True for KissKH drama rows — a catalogue-only band that shares the `anime` table. */
+    val isKisskh: Boolean get() = CatalogIds.isKisskh(id)
 }
 
 /** Split of the local catalogue, used by the home hero and the drawer stats. */

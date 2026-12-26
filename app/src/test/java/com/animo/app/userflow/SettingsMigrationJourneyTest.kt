@@ -527,7 +527,7 @@ class SettingsMigrationJourneyTest {
             limit = 5_000,
             offset = -10,
         )
-        assertTrue(query.sql.contains("AND a.id BETWEEN -1999999999 AND -1"))
+        assertTrue(query.sql.contains("AND a.id BETWEEN -1899999999 AND -1"))
         assertTrue(query.sql.contains("AND a.contentKind IN (?,?)"))
         assertTrue(query.sql.contains("AND a.language IN (?,?)"))
         assertTrue(query.sql.contains("AND a.providerId IN (?,?)"))
@@ -672,6 +672,6 @@ class SettingsMigrationJourneyTest {
         const val HINDI_A_MAX = -1
         const val HINDI_A_MIN = -999_999_999
         const val HINDI_B_MAX = -1_000_000_000
-        const val HINDI_B_MIN = -1_999_999_999
+        const val HINDI_B_MIN = -1_899_999_999
     }
 }

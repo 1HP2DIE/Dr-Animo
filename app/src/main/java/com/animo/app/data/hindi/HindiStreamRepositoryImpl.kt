@@ -450,10 +450,10 @@ class HindiStreamRepositoryImpl(
         const val INITIAL_CAPACITY = 16
         const val LAST_HOPS = 12
 
-        /** -1 … -999,999,999 is toono.app, -1,000,000,000 … -1,999,999,999 is rareanimes.foo. */
+        /** -1 … -999,999,999 is toono.app, -1,000,000,000 … -1,899,999,999 is rareanimes.foo. */
         const val TOONO_MAX_ID = -999_999_999
         const val RARE_MAX_ID = -1_000_000_000
-        const val RARE_MIN_ID = -1_999_999_999
+        const val RARE_MIN_ID = -1_899_999_999
 
         val ARGON_BASE: String by lazy { ProviderVault.url(ProviderKey.DUB_CDN) }
         val ARGON_EMBED_PREFIX: String by lazy { "$ARGON_BASE/embed/" }

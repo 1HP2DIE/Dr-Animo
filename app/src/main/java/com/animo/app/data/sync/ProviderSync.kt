@@ -140,6 +140,7 @@ class ProviderSync(
                 Providers.HINDI -> syncHindi(force, onProgress)
                 Providers.MOVIE_LINK -> syncMovieLink(force, onProgress)
                 Providers.CINEMETA -> syncCinemeta(force, onProgress)
+                Providers.KISSKH -> syncKisskh(force, onProgress)
                 else -> Result.failure(IllegalArgumentException("unknown provider: $providerId"))
             }
         } catch (cancellation: CancellationException) {
@@ -253,6 +254,15 @@ class ProviderSync(
         return syncer.sync(force, onProgress)
     }
 
+    private suspend fun syncKisskh(
+        force: Boolean,
+        onProgress: suspend (done: Int, total: Int) -> Unit,
+    ): Result<Int> {
+        val syncer = ServiceLocator.kisskhSyncer
+            ?: return Result.failure(notAvailable(Providers.KISSKH))
+        return syncer.sync(force, onProgress)
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /**
@@ -264,6 +274,7 @@ class ProviderSync(
         Providers.HINDI -> ServiceLocator.hindiCatalog != null
         Providers.MOVIE_LINK -> ServiceLocator.movieLinkSyncer != null
         Providers.CINEMETA -> ServiceLocator.cinemetaSyncer != null
+        Providers.KISSKH -> ServiceLocator.kisskhSyncer != null
         else -> false
     }
 

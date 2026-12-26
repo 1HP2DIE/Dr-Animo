@@ -60,6 +60,12 @@ enum class ContentKind(val label: String) {
                 type.isNullOrBlank() -> if (episodeCount > 1) SERIES else MOVIE
                 else -> SERIES
             }
+            // The drama catalogue is episodic by default; only an explicit `Movie` type is a film.
+            providerId == Providers.KISSKH -> when {
+                type.equals("Movie", ignoreCase = true) -> MOVIE
+                type.isNullOrBlank() -> if (episodeCount > 1) SERIES else MOVIE
+                else -> SERIES
+            }
             type?.equals("Movie", ignoreCase = true) == true -> MOVIE
             type.isNullOrBlank() -> ANIME
             else -> ANIME
