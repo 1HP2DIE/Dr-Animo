@@ -82,6 +82,42 @@ class TmdbResolver(
         return ref
     }
 
+    /**
+     * AniList id → TMDB/IMDb mapping straight from `api.ani.zip/mappings`, validated against the
+     * row's own ids.
+     *
+     * The upstream `ani_id` mixes MAL and AniList id spaces on some rows, so a mapping whose echoed
+     * `anilist_id` disagrees, or whose `mal_id` disagrees with the row's known MAL id, is rejected
+     * rather than written onto the wrong title. Returns `null` on any miss; never throws.
+     */
+    suspend fun resolveAnilist(anilistId: String, malId: String? = null): TmdbRef? {
+        val clean = anilistId.trim()
+        if (!NUMERIC.matches(clean)) return null
+        val requested = clean.toIntOrNull() ?: return null
+        val wantedMal = malId?.trim()?.toIntOrNull()
+        return try {
+            withContext(dispatcher) {
+                val body = fetch(ANI_ZIP + clean) ?: return@withContext null
+                val mapping = TmdbWire.parseAniZipMapping(body) ?: return@withContext null
+                if (mapping.anilistId != null && mapping.anilistId != requested) return@withContext null
+                if (wantedMal != null && mapping.malId != null && mapping.malId != wantedMal) {
+                    return@withContext null
+                }
+                // AniList rows are overwhelmingly shows, so an untyped mapping defaults to series.
+                val series = mapping.isSeries ?: true
+                val tmdbId = mapping.tmdbId
+                    ?: mapping.imdbId?.let { cinemeta(it, series) }
+                    ?: return@withContext null
+                TmdbRef(id = tmdbId, isSeries = series, imdbId = mapping.imdbId)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            log("tmdb anilist=$clean -> unresolved (${t.message ?: t.javaClass.simpleName})")
+            null
+        }
+    }
+
     private data class Outcome(val ref: TmdbRef?, val source: String)
 
     private suspend fun resolveUncached(

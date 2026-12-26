@@ -37,6 +37,10 @@ object TmdbWire {
         val tmdbId: Int?,
         val imdbId: String?,
         val isSeries: Boolean?,
+        /** The mapping's own AniList id, echoed back when present. */
+        val anilistId: Int? = null,
+        /** The mapping's MAL id — used to reject a mapping for the wrong row. */
+        val malId: Int? = null,
     )
 
     data class WikidataEntity(
@@ -151,7 +155,13 @@ object TmdbWire {
             else -> null
         }
         if (tmdbId == null && imdbId == null) return null
-        return AniZipMapping(tmdbId = tmdbId, imdbId = imdbId, isSeries = isSeries)
+        return AniZipMapping(
+            tmdbId = tmdbId,
+            imdbId = imdbId,
+            isSeries = isSeries,
+            anilistId = map.int("anilist_id")?.takeIf { it > 0 } ?: map.int("anilistId")?.takeIf { it > 0 },
+            malId = map.int("mal_id")?.takeIf { it > 0 } ?: map.int("malId")?.takeIf { it > 0 },
+        )
     }
 
     /** `search[]` of `action=wbsearchentities`. */

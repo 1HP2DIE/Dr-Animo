@@ -246,6 +246,14 @@ object ServiceLocator {
                 fallbacks = buildList {
                     add(com.animo.app.player.MirrorStreamSource(httpClient))
                     add(com.animo.app.player.ArchiveStreamSource(httpClient))
+                    // Anime title fallbacks in priority order — ReAnime, AnimEgg, AniZone. Each is
+                    // included only when its endpoint slots are provisioned.
+                    addAll(
+                        com.animo.app.player.anime.AnimeFallbackChain.sources(
+                            client = httpClient,
+                            log = AppLog::d,
+                        ),
+                    )
                     // VidSync is keyed by AniList id through R2 manifests + shard workers; it is
                     // only offered when its vault slots are provisioned.
                     if (!com.animo.app.provider.ProviderVault.optionalUrl(
@@ -480,6 +488,25 @@ object ServiceLocator {
     private val posterFallback: com.animo.app.data.sync.PosterFallback by lazy {
         com.animo.app.data.sync.PosterFallback(client = httpClient, log = AppLog::d)
     }
+
+    /** Shared keyless TMDB resolver (ani.zip + IMDb suggestion + Cinemeta). */
+    private val tmdbResolver: com.animo.app.player.tmdb.TmdbResolver by lazy {
+        com.animo.app.player.tmdb.TmdbResolver(client = httpClient, log = AppLog::d)
+    }
+
+    /** Fills TMDB ids onto anime rows from their AniList id; budgeted per call. */
+    val animeTmdbBackfill: com.animo.app.data.sync.AnimeTmdbBackfill by lazy {
+        com.animo.app.data.sync.AnimeTmdbBackfill.fromDao(
+            dao = animeDao,
+            lookup = { anilistId, malId -> tmdbResolver.resolveAnilist(anilistId, malId) },
+            log = AppLog::d,
+        )
+    }
+
+    /** On-demand TMDB-id backfill for anime rows; returns how many rows were mapped. */
+    suspend fun backfillAnimeTmdb(
+        limit: Int = com.animo.app.data.sync.AnimeTmdbBackfill.DEFAULT_LIMIT,
+    ): Int = animeTmdbBackfill.backfill(limit)
 
     /**
      * Recovers a working poster for a row whose catalogue image 404s: looks the title up on IMDb's

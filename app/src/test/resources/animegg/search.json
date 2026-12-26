@@ -1,0 +1,14 @@
+[
+  {
+    "id": 1,
+    "name": "Sousou no Frieren",
+    "url": "/series/sousou-no-frieren",
+    "thumbnailUrl": "//vidcache.example:8161/frieren.jpg"
+  },
+  {
+    "id": 2,
+    "name": "Frieren: Beyond Journey's End Season 2",
+    "url": "https://animegg.example/series/frieren-s2",
+    "thumbnailUrl": "//vidcache.example:8161/frieren-s2.jpg"
+  }
+]

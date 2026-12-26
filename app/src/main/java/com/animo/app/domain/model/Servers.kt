@@ -43,7 +43,16 @@ enum class StreamServer(val number: Int) {
     VIDLY(11),
 
     /** VixSrc TMDB-keyed movie/TV: API embed token + HLS master with per-language audio. */
-    VIXSRC(12);
+    VIXSRC(12),
+
+    /** ReAnime servers: AniList-keyed sub/dub files, looked up by id or title. */
+    REANIME(13),
+
+    /** AnimEgg: per-quality direct files, found by title with explicit sub/dub pages. */
+    ANIMEGG(14),
+
+    /** AniZone: multi-audio HLS playlist keyed by its own slug, found by title. */
+    ANIZONE(15);
 
     /**
      * User-facing server name. Branded names for the MovieLink fallbacks (their chip says
@@ -59,6 +68,9 @@ enum class StreamServer(val number: Int) {
         VIDNEST -> "VidNest"
         VIDLY -> "Vidly"
         VIXSRC -> "VixSrc"
+        REANIME -> "ReAnime"
+        ANIMEGG -> "AnimEgg"
+        ANIZONE -> "AniZone"
         else -> "Server $number"
     }
 

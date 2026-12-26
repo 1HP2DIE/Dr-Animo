@@ -45,6 +45,17 @@ data class SlugStamp(
     val detailFetchedAt: Long?,
 )
 
+/**
+ * The AniList/MAL ids of a row that still has no TMDB id — the queue for the TMDB backfill.
+ * `aniId` is the AniList id when the row's catalogue carried one; `malId` lets the backfill reject a
+ * mapping whose MAL id disagrees (the upstream `ani_id` mixes id spaces on some rows).
+ */
+data class AniIdRow(
+    val id: Int,
+    val aniId: String?,
+    val malId: String?,
+)
+
 /** One row of the provider facet: how many catalogue rows a provider owns. See [AnimeDao.countsByProvider]. */
 data class ProviderCount(
     val providerId: String,
@@ -307,4 +318,22 @@ interface AnimeDao {
 
     @Query("DELETE FROM anime")
     suspend fun deleteAll()
+
+    // ---------------------------------------------------------------- TMDB id backfill
+
+    /**
+     * Anime rows with an upstream id but no TMDB id yet, newest first — the backfill queue.
+     * `id > 0` keeps Hindi/MovieLink/Cinemeta rows out; `tmdbId IS NULL` makes the queue shrink as
+     * rows are filled, so repeated runs make progress without a cursor.
+     */
+    @Query(
+        "SELECT id, aniId, malId FROM anime " +
+            "WHERE id > 0 AND tmdbId IS NULL AND aniId IS NOT NULL AND aniId != '' " +
+            "ORDER BY updatedAtEpoch DESC, id DESC LIMIT :limit",
+    )
+    suspend fun aniRowsAwaitingTmdb(limit: Int): List<AniIdRow>
+
+    /** Writes the mapped external ids onto one anime row; a null IMDb id leaves any stored one. */
+    @Query("UPDATE anime SET tmdbId = :tmdbId, imdbId = COALESCE(:imdbId, imdbId) WHERE id = :id")
+    suspend fun updateTmdb(id: Int, tmdbId: Int, imdbId: String?)
 }

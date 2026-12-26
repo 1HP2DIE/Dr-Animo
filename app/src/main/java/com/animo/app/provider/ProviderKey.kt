@@ -48,6 +48,9 @@ enum class ProviderKey(val slot: String) {
     /** Direct-file archive source: one site, title search + per-quality files. */
     ARCHIVE_HOST("archive_host"),
 
+    /** AniZone: title search + slug pages + multi-audio HLS playlist. */
+    ANIZONE_HOST("anizone_host"),
+
     /** Second catalogue source: its index pages, the referer its watch page expects, and its UA. */
     MOVIELINK_INDEX_HOST("movielink_index_host"),
     MOVIELINK_WATCH_REFERER("movielink_watch_referer"),
