@@ -147,6 +147,9 @@ data class YoutubeStreamInfo(
      * rendition merged with the best audio track, then any muxed stream, and HLS last.
      */
     fun playback(height: Int?, audioOnly: Boolean): YoutubePlayback? {
+        // A live stream's adaptive URLs are DASH live segments that only play through a manifest;
+        // its HLS variant is the one URL the progressive Media3 player can follow.
+        if (isLive) hlsUrl?.takeIf { it.isNotBlank() }?.let { return YoutubePlayback(hlsUrl = it) }
         val audio = bestAudio()
         if (audioOnly) {
             return audio?.let { YoutubePlayback(audioUrl = it.url) }

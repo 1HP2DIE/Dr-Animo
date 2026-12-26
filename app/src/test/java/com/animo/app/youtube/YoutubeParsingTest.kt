@@ -448,6 +448,13 @@ class YoutubeParsingTest {
     }
 
     @Test
+    fun `live stream prefers its hls manifest over adaptive segments`() {
+        val live = sampleInfo().copy(isLive = true, hlsUrl = "https://manifest/live.m3u8")
+        assertEquals(YoutubePlayback(hlsUrl = "https://manifest/live.m3u8"), live.playback(720, false))
+        assertEquals(YoutubePlayback(hlsUrl = "https://manifest/live.m3u8"), live.playback(null, true))
+    }
+
+    @Test
     fun `hls is used when no progressive format is offered`() {
         val info = YoutubeStreamInfo(
             videoId = "live",
