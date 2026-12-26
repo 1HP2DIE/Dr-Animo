@@ -17,6 +17,7 @@ datastore = "1.1.1"
 
 # --- Media / network / data ---
 media3 = "1.5.1"
+mediaCompat = "1.7.0"
 coil = "3.0.4"
 okhttp = "4.12.0"
 kotlinxSerialization = "1.7.3"
@@ -59,6 +60,7 @@ media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls", versio
 media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
 media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
+androidx-media = { module = "androidx.media:media", version.ref = "mediaCompat" }
 
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }

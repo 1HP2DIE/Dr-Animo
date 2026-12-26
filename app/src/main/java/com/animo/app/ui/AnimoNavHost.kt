@@ -398,6 +398,7 @@ fun AnimoNavHost(
                             channel = arguments.getString(ARG_CHANNEL_NAME).orEmpty(),
                             startMs = arguments.getLong(ARG_START_MS),
                             onBack = { navController.backIfResumed() },
+                            onPrevious = { navController.popBackStack() },
                             onVerify = {
                                 navController.navigate(Routes.youtubeVerify(videoId, title))
                             },

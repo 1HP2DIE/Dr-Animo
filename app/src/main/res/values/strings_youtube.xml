@@ -59,6 +59,12 @@
     <string name="ui_youtube_sleep_ended">Sleep timer ended</string>
     <string name="ui_youtube_sleep_chip_min">Sleep · %1$d min</string>
     <string name="ui_youtube_sleep_chip_end">Sleep · end</string>
+    <string name="ui_youtube_prev">Previous</string>
+    <string name="ui_youtube_next">Next</string>
+    <string name="ui_youtube_play">Play</string>
+    <string name="ui_youtube_pause">Pause</string>
+    <string name="ui_youtube_rewind">Rewind 10 seconds</string>
+    <string name="ui_youtube_forward">Forward 10 seconds</string>
 
     <string name="ui_youtube_player_title">YouTube</string>
     <string name="ui_youtube_player_music_mode">Music mode</string>

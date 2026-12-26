@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.animo.app.player.YoutubePlaybackBridge
 import com.animo.app.youtube.YoutubeChannel
 import com.animo.app.youtube.YoutubeClient
 import com.animo.app.youtube.YoutubeException
@@ -521,6 +522,9 @@ class YoutubePlayerViewModel(
     private var lastSavedPositionMs = -1L
     private var lastSavedAtMs = 0L
     private var relatedJob: Job? = null
+    private var relatedSeq = 0
+    private var switchJob: Job? = null
+    private val previousVideos = ArrayDeque<YoutubeVideo>()
 
     init {
         load()
@@ -531,7 +535,8 @@ class YoutubePlayerViewModel(
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             try {
-                val info = resolveInfo(freshSession)
+                val targetId = _state.value.videoId
+                val info = resolveInfo(targetId, freshSession)
                 _state.update { current ->
                     val playback = info.playback(current.selectedHeight, current.audioOnly)
                     current.copy(
@@ -559,8 +564,8 @@ class YoutubePlayerViewModel(
      * fallback captures the web player's signed streams. A bot gate gets one automatic retry with a
      * fresh visitor/session; the first error is kept if every fallback fails.
      */
-    private suspend fun resolveInfo(freshSession: Boolean): YoutubeStreamInfo {
-        val first = tryResolveInfo(freshSession)
+    private suspend fun resolveInfo(targetVideoId: String, freshSession: Boolean): YoutubeStreamInfo {
+        val first = tryResolveInfo(targetVideoId, freshSession)
         first.getOrNull()?.let { return it }
         val error = first.exceptionOrNull()
         val message = error?.message.orEmpty()
@@ -568,16 +573,19 @@ class YoutubePlayerViewModel(
             message.contains("403") ||
             message.contains("confirm", ignoreCase = true)
         if (!freshSession && gate) {
-            tryResolveInfo(freshSession = true).getOrNull()?.let { return it }
+            tryResolveInfo(targetVideoId, freshSession = true).getOrNull()?.let { return it }
         }
         throw error ?: YoutubeException("No playable stream for this video")
     }
 
-    private suspend fun tryResolveInfo(freshSession: Boolean): Result<YoutubeStreamInfo> {
-        val primary = runCatching { client.playerInfo(videoId, freshSession) }
+    private suspend fun tryResolveInfo(
+        targetVideoId: String,
+        freshSession: Boolean,
+    ): Result<YoutubeStreamInfo> {
+        val primary = runCatching { client.playerInfo(targetVideoId, freshSession) }
         primary.getOrNull()?.takeIf { it.isPlayable() }?.let { return Result.success(it) }
         val fallback = webFallback?.let { resolver ->
-            runCatching { resolver(videoId) }.getOrNull()
+            runCatching { resolver(targetVideoId) }.getOrNull()
         }
         if (fallback != null && fallback.formats.isNotEmpty() && fallback.isPlayable()) {
             return Result.success(fallback)
@@ -595,30 +603,36 @@ class YoutubePlayerViewModel(
      * section still fills instead of showing an empty box.
      */
     fun loadRelated() {
+        val current = _state.value
+        loadRelatedFor(current.videoId, current.title)
+    }
+
+    private fun loadRelatedFor(targetVideoId: String, titleHint: String) {
         relatedJob?.cancel()
+        val seq = ++relatedSeq
         relatedJob = viewModelScope.launch {
             _state.update { it.copy(relatedLoading = true, relatedError = null) }
             var lastError: Throwable? = null
-            var list = runCatching { client.relatedVideos(videoId) }
+            var list = runCatching { client.relatedVideos(targetVideoId) }
                 .onFailure { lastError = it }
                 .getOrNull()
                 .orEmpty()
             if (list.isEmpty()) {
-                val query = _state.value.title.takeIf { it.isNotBlank() }
-                if (query != null) {
-                    val extra = runCatching { client.searchVideos(query) }
+                if (titleHint.isNotBlank()) {
+                    val extra = runCatching { client.searchVideos(titleHint) }
                         .onFailure { lastError = it }
                         .getOrNull()
                         .orEmpty()
-                        .filterNot { it.id == videoId }
+                        .filterNot { it.id == targetVideoId }
                     if (extra.isNotEmpty()) {
                         list = extra
                         lastError = null
                     }
                 }
             }
-            _state.update {
-                it.copy(
+            _state.update { current ->
+                if (seq != relatedSeq || current.videoId != targetVideoId) return@update current
+                current.copy(
                     relatedLoading = false,
                     related = list.distinctBy { video -> video.id }.take(20),
                     relatedError = if (list.isEmpty()) {
@@ -627,6 +641,123 @@ class YoutubePlayerViewModel(
                         null
                     },
                 )
+            }
+        }
+    }
+
+    /** Notification / media-button next: play the first Up next video in place, or skip +10 s. */
+    fun playNextVideo() {
+        val next = _state.value.related.firstOrNull()
+        if (next == null) {
+            YoutubePlaybackBridge.skipBy(10_000L)
+            return
+        }
+        switchToVideo(next, pushCurrent = true)
+    }
+
+    /**
+     * Notification / media-button previous: back through videos opened with next, otherwise allow
+     * the screen's own previous fallback (back navigation).
+     */
+    fun playPreviousVideo(): Boolean {
+        val previous = previousVideos.removeLastOrNull() ?: return false
+        switchToVideo(previous, pushCurrent = false)
+        return true
+    }
+
+    /**
+     * Loads another video's stream and swaps it into the live player from 0:00 without rebuilding
+     * the screen. Works while the app is in the background too, so notification Next/Previous
+     * really change videos and the service notification updates its title.
+     */
+    private fun switchToVideo(video: YoutubeVideo, pushCurrent: Boolean) {
+        val current = _state.value
+        if (video.id == current.videoId) return
+        if (switchJob?.isActive == true) return
+        if (pushCurrent) {
+            val oldInfo = current.info
+            val snapshot = YoutubeVideo(
+                id = current.videoId,
+                title = current.title.ifBlank { oldInfo?.title.orEmpty() },
+                channelId = oldInfo?.channelId,
+                channelName = current.channelName.ifBlank { oldInfo?.author.orEmpty() },
+                thumbnailUrl = current.thumbnailUrl ?: oldInfo?.thumbnailUrl,
+                durationSeconds = oldInfo?.lengthSeconds,
+                durationText = oldInfo?.lengthSeconds?.takeIf { it > 0 }?.let(::formatYoutubeDuration),
+            )
+            if (previousVideos.lastOrNull()?.id != snapshot.id) {
+                previousVideos.addLast(snapshot)
+                while (previousVideos.size > 20) previousVideos.removeFirst()
+            }
+        }
+        switchJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    loading = true,
+                    error = null,
+                    relatedLoading = true,
+                    relatedError = null,
+                    related = emptyList(),
+                )
+            }
+            try {
+                val oldInfo = current.info
+                val store = prefs
+                if (store != null && oldInfo != null) {
+                    val durationMs = YoutubePlaybackBridge.durationMs
+                    if (durationMs > 0L) {
+                        val oldVideo = YoutubeVideo(
+                            id = current.videoId,
+                            title = current.title.ifBlank { oldInfo.title },
+                            channelId = oldInfo.channelId,
+                            channelName = current.channelName.ifBlank { oldInfo.author },
+                            thumbnailUrl = current.thumbnailUrl ?: oldInfo.thumbnailUrl,
+                            durationSeconds = oldInfo.lengthSeconds,
+                            durationText = oldInfo.lengthSeconds.takeIf { it > 0 }?.let(::formatYoutubeDuration),
+                        )
+                        runCatching {
+                            store.recordWatch(
+                                oldVideo,
+                                YoutubePlaybackBridge.positionMs,
+                                durationMs,
+                            )
+                        }
+                    }
+                }
+                val info = resolveInfo(video.id, freshSession = false)
+                val playback = info.playback(current.selectedHeight, current.audioOnly)
+                    ?: throw YoutubeException("No playable stream for this video")
+                val nextTitle = info.title.ifBlank { video.title }
+                val nextChannel = info.author.ifBlank { video.channelName.orEmpty() }
+                val nextThumbnail = info.thumbnailUrl ?: video.thumbnailUrl
+                _state.update { state ->
+                    state.copy(
+                        videoId = video.id,
+                        title = nextTitle,
+                        channelName = nextChannel,
+                        thumbnailUrl = nextThumbnail ?: state.thumbnailUrl,
+                        info = info,
+                        playback = playback,
+                        loading = false,
+                        error = null,
+                        startPositionMs = 0L,
+                    )
+                }
+                YoutubePlaybackBridge.updateMeta(nextTitle, nextChannel)
+                val key = "${playback.videoUrl}|${playback.audioUrl}|${playback.hlsUrl}|" +
+                    "${_state.value.reloadToken}"
+                YoutubePlaybackBridge.switchTo(playback, key)
+                loadRelatedFor(video.id, nextTitle)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        relatedLoading = false,
+                        error = e.message ?: "Could not load this video",
+                    )
+                }
             }
         }
     }
@@ -649,7 +780,7 @@ class YoutubePlayerViewModel(
         lastSavedAtMs = now
         val durationSeconds = (durationMs / 1000L).toInt()
         val video = YoutubeVideo(
-            id = videoId,
+            id = current.videoId,
             title = info.title.ifBlank { current.title },
             channelId = info.channelId,
             channelName = info.author.ifBlank { current.channelName },

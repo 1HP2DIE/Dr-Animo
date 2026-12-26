@@ -103,6 +103,7 @@ import com.animo.app.R
 import com.animo.app.di.ServiceLocator
 import com.animo.app.player.Media3Factory
 import com.animo.app.player.YoutubeBackgroundService
+import com.animo.app.player.YoutubePlaybackBridge
 import com.animo.app.ui.common.BadgeTone
 import com.animo.app.ui.common.ErrorState
 import com.animo.app.ui.common.LoadingState
@@ -155,6 +156,7 @@ fun YouTubePlayerScreen(
     channel: String,
     startMs: Long = 0L,
     onBack: () -> Unit,
+    onPrevious: () -> Unit = onBack,
     onVerify: () -> Unit,
     onPlayRelated: (YoutubeVideo) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -212,6 +214,9 @@ fun YouTubePlayerScreen(
         },
         onProgress = viewModel::recordProgress,
         onPlayRelated = onPlayRelated,
+        onPrevious = onPrevious,
+        onNextVideo = viewModel::playNextVideo,
+        onPreviousVideo = viewModel::playPreviousVideo,
         onRetryRelated = viewModel::loadRelated,
         backgroundPlay = backgroundPlay,
         onToggleBackgroundPlay = {
@@ -231,6 +236,9 @@ internal fun YouTubePlayerContent(
     onVerify: () -> Unit = {},
     onProgress: (Long, Long, Boolean) -> Unit = { _, _, _ -> },
     onPlayRelated: (YoutubeVideo) -> Unit = {},
+    onPrevious: () -> Unit = onBack,
+    onNextVideo: () -> Unit = {},
+    onPreviousVideo: () -> Boolean = { false },
     onRetryRelated: () -> Unit = {},
     backgroundPlay: Boolean = true,
     onToggleBackgroundPlay: () -> Unit = {},
@@ -254,6 +262,9 @@ internal fun YouTubePlayerContent(
                 onVerify = onVerify,
                 onProgress = onProgress,
                 onPlayRelated = onPlayRelated,
+                onPrevious = onPrevious,
+                onNextVideo = onNextVideo,
+                onPreviousVideo = onPreviousVideo,
                 onRetryRelated = onRetryRelated,
                 backgroundPlay = backgroundPlay,
                 onToggleBackgroundPlay = onToggleBackgroundPlay,
@@ -306,6 +317,9 @@ private fun YouTubeStage(
     onVerify: () -> Unit,
     onProgress: (Long, Long, Boolean) -> Unit,
     onPlayRelated: (YoutubeVideo) -> Unit,
+    onPrevious: () -> Unit,
+    onNextVideo: () -> Unit,
+    onPreviousVideo: () -> Boolean,
     onRetryRelated: () -> Unit,
     backgroundPlay: Boolean,
     onToggleBackgroundPlay: () -> Unit,
@@ -336,7 +350,7 @@ private fun YouTubeStage(
 
     // One player for the whole video: a quality/audio-mode change swaps only the media source
     // so the player view, gesture state and position survive (no reset to 0).
-    val player = remember(state.videoId) {
+    val player = remember {
         Media3Factory.buildYoutubePlayer(
             context = context.applicationContext,
             videoUrl = playback.videoUrl,
@@ -344,11 +358,30 @@ private fun YouTubeStage(
             hlsUrl = playback.hlsUrl,
         )
     }
-    val surfaceState = remember(state.videoId) { PlayerSurfaceState(initialSpeed = speed) }
-    var initialSeekApplied by remember(state.videoId) { mutableStateOf(false) }
-    var appliedSourceKey by remember(state.videoId) { mutableStateOf(sourceKey) }
+    val surfaceState = remember { PlayerSurfaceState(initialSpeed = speed) }
+    var initialSeekApplied by remember { mutableStateOf(false) }
+    var appliedSourceKey by remember { mutableStateOf(sourceKey) }
     val latestSpeed = rememberUpdatedState(speed)
     val latestOnProgress = rememberUpdatedState(onProgress)
+    val latestPrevious = rememberUpdatedState(onPrevious)
+    val latestNextVideo = rememberUpdatedState(onNextVideo)
+    val latestPreviousVideo = rememberUpdatedState(onPreviousVideo)
+
+    DisposableEffect(player) {
+        YoutubePlaybackBridge.attach(
+            context = context.applicationContext,
+            player = player,
+            onNext = { latestNextVideo.value() },
+            onPrevious = {
+                if (!latestPreviousVideo.value()) latestPrevious.value()
+            },
+        )
+        onDispose { YoutubePlaybackBridge.detach(player) }
+    }
+
+    LaunchedEffect(state.title, state.channelName) {
+        YoutubePlaybackBridge.updateMeta(state.title, state.channelName)
+    }
 
     DisposableEffect(player, surfaceState) {
         val listener = object : Player.Listener {
@@ -407,6 +440,10 @@ private fun YouTubeStage(
     // play/pause and speed. The PlayerView keeps the last frame until the new source is ready.
     LaunchedEffect(player, sourceKey) {
         if (sourceKey == appliedSourceKey) return@LaunchedEffect
+        if (YoutubePlaybackBridge.consumeExternalSwitch(sourceKey)) {
+            appliedSourceKey = sourceKey
+            return@LaunchedEffect
+        }
         val resumePosition = player.currentPosition.coerceAtLeast(0L)
         val wasPlaying = player.playWhenReady
         val keepSpeed = latestSpeed.value
@@ -469,7 +506,7 @@ private fun YouTubeStage(
                     }
                     if (wasPlaying) {
                         if (latestBackgroundPlay.value) {
-                            YoutubeBackgroundService.start(context, state.title)
+                            YoutubeBackgroundService.start(context, state.title, state.channelName)
                         } else {
                             player.pause()
                         }
