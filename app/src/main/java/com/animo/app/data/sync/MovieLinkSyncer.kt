@@ -4,10 +4,15 @@ import com.animo.app.data.local.dao.SlugStamp
 import com.animo.app.data.local.entity.AnimeEntity
 import com.animo.app.data.remote.provider.movielink.MovieLinkCard
 import com.animo.app.data.remote.provider.movielink.MovieLinkCatalogue
+import com.animo.app.data.remote.provider.movielink.MovieLinkPage
 import com.animo.app.data.remote.provider.movielink.MovieLinkParser
 import com.animo.app.domain.model.CatalogIds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 
@@ -15,12 +20,24 @@ import kotlinx.coroutines.sync.Mutex
  * Pulls the MovieLink listing into the `anime` table, a bounded number of pages at a time.
  *
  * ## Why bounded, and why a cursor
- * The index is 529 pages of 30 (~15,900 titles). Walking it in one go is ~9 minutes of paced
- * requests on a phone — longer than a worker slot and long enough that the user closes the app
- * mid-run. So one call walks at most [maxPages] pages (25 by default, ~30 s at the site's own 1 s
- * cadence) and stores where it stopped. The next call continues from there; when the walk reaches
- * the last page it wraps to page 1, because the listing is newest-first and the head is what
- * changes. `force` restarts at page 1 (an explicit "sync now"), still bounded by [maxPages].
+ * The index is 529 pages of 30 (~15,900 titles). At the index's own 1 s cadence a full walk is
+ * ~9 minutes of paced requests on a phone — longer than a worker slot and long enough that the user
+ * closes the app mid-run. So one call walks at most [maxPages] pages (180 by default, ~3 minutes)
+ * and stores where it stopped. The next call continues from there; when the walk reaches the last
+ * page it wraps to page 1, because the listing is newest-first and the head is what changes.
+ * `force` restarts at page 1 (an explicit "sync now"), still bounded by [maxPages]. At the default
+ * budget the whole catalogue is three runs (180 + 180 + 169) instead of twenty-two.
+ *
+ * ## Why pages are fetched a small window ahead
+ * Listing pages are independent: nothing parsed from page N is needed to request page N+1, and the
+ * cursor is a single page number. So the walk keeps up to [concurrency] page requests in flight
+ * (4 by default, clamped to [MAX_CONCURRENCY]) and commits their results **strictly in page
+ * order**. That keeps the index's 1 s cadence saturated while a page is being parsed and written,
+ * and it is cursor-safe for one reason: the cursor only moves over contiguous successes. A failed
+ * page stops the walk right there; pages already fetched past it are dropped unwritten, so the
+ * cursor sits on the last committed page and the next run retries the gap. Politeness is still the
+ * provider's — its pace lock spaces request starts at ~1 s however many callers are waiting — and
+ * the batch pause is one more breather between window-sized batches.
  *
  * ## What a page write may touch
  * - **Only its own rows.** Ids come from [CatalogIds.forSlug], which is inside the MovieLink band,
@@ -33,13 +50,19 @@ import kotlinx.coroutines.sync.Mutex
  *   other on every sync.
  *
  * ## Failure shape
- * One request per page, and the provider's own pacing is the only rate limit. A first-page failure
- * is a failed run (nothing was written, the cursor did not move). A later page failure stops the
- * walk and returns **success** with what was written: the cursor sits on the last committed page, so
- * the next run retries exactly the failed page. Cancellation is rethrown untouched — never converted
- * into a failure — and the cursor is never advanced past a page that was not written.
+ * One request per page, and the provider's own pacing is the only rate limit. Pages are written by
+ * the walk coroutine alone, one upsert per page in page order — the prefetched requests never touch
+ * the database. A first-page failure is a failed run (nothing was written, the cursor did not
+ * move). A later page failure stops the walk and returns **success** with what was written: the
+ * cursor sits on the last committed page, so the next run retries exactly the failed page. A
+ * prefetched page already in flight when the walk stops is cancelled where possible and otherwise
+ * discarded, never written. Cancellation is rethrown untouched — never converted into a failure —
+ * and the cursor is never advanced past a page that was not written.
  *
  * @param maxPages pages per call. Clamped to at least 1 and to the catalogue length.
+ * @param concurrency page requests kept in flight. Clamped to `1..MAX_CONCURRENCY`.
+ * @param batchPauseMs breather after every window-sized batch of committed pages; `0` disables.
+ * @param pause the wait itself, injectable so a test can observe the politeness without sleeping.
  * @param now epoch **seconds**, the unit `updatedAtEpoch` carries; injectable for tests.
  * @param log one-line trace sink, no `android.util.Log` so the class runs on the JVM.
  */
@@ -48,6 +71,9 @@ class MovieLinkSyncer(
     private val store: MovieLinkStore,
     private val cursorStore: MovieLinkCursorStore,
     private val maxPages: Int = DEFAULT_PAGES_PER_RUN,
+    private val concurrency: Int = DEFAULT_CONCURRENCY,
+    private val batchPauseMs: Long = DEFAULT_BATCH_PAUSE_MS,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
     private val now: () -> Long = { System.currentTimeMillis() / 1000L },
     private val log: (String) -> Unit = {},
 ) {
@@ -89,24 +115,46 @@ class MovieLinkSyncer(
     private suspend fun walk(
         force: Boolean,
         onProgress: suspend (done: Int, total: Int) -> Unit,
-    ): Result<Int> {
+    ): Result<Int> = coroutineScope {
         val start = if (force) 1 else cursorStore.read().nextPage
         val planned = minOf(maxPages.coerceAtLeast(1), MovieLinkParser.MAX_PAGE - start + 1)
+        val window = concurrency.coerceIn(1, MAX_CONCURRENCY)
+        val end = start + planned
 
         var written = 0
         var done = 0
         var lastPage = start - 1
 
-        for (page in start until start + planned) {
+        // Page order is launch order is commit order: the window is a queue, not a race.
+        val inFlight = ArrayDeque<Pair<Int, Deferred<Result<MovieLinkPage>>>>(window)
+        var nextToFetch = start
+
+        fun refill() {
+            while (inFlight.size < window && nextToFetch < end) {
+                val page = nextToFetch
+                nextToFetch += 1
+                inFlight.addLast(page to async { pageResult(page) })
+            }
+        }
+
+        fun cancelInFlight() {
+            for ((_, request) in inFlight) request.cancel()
+            inFlight.clear()
+        }
+
+        refill()
+        while (inFlight.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
 
-            val parsed = catalogue.cataloguePage(page).getOrElse { error ->
+            val (page, request) = inFlight.removeFirst()
+            val parsed = request.await().getOrElse { error ->
+                cancelInFlight()
                 if (done == 0) {
                     log("movielink page $page failed before anything was written: ${error.message}")
-                    return Result.failure(error)
+                    return@coroutineScope Result.failure(error)
                 }
                 log("movielink page $page failed after $done page(s) — resuming there next run")
-                return Result.success(written)
+                return@coroutineScope Result.success(written)
             }
 
             written += writePage(parsed.cards)
@@ -124,13 +172,36 @@ class MovieLinkSyncer(
             persist(lastPage)
             emit(onProgress, done, planned)
 
-            if (parsed.isEmpty) break
+            if (parsed.isEmpty) {
+                cancelInFlight()
+                break
+            }
             if (!parsed.hasNext) log("movielink page $page offered no next link; continuing this run")
+
+            // The window stays full page by page; the breather only lands between batches.
+            if (batchPauseMs > 0L && done % window == 0 && done < planned) pause(batchPauseMs)
+            refill()
         }
 
         log("movielink sync: $written rows over $done page(s) from page $start")
-        return Result.success(written)
+        Result.success(written)
     }
+
+    /**
+     * One page request that can only fail as a [Result].
+     *
+     * The provider normally reports failures as a failed [Result] already; this also catches a
+     * thrown one so a single bad page cannot tear down the walk's scope and erase the partial
+     * success it has committed. Cancellation is the one exception that is rethrown.
+     */
+    private suspend fun pageResult(page: Int): Result<MovieLinkPage> =
+        try {
+            catalogue.cataloguePage(page)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            Result.failure(error)
+        }
 
     // ------------------------------------------------------------------ writing
 
@@ -261,10 +332,24 @@ class MovieLinkSyncer(
 
     companion object {
         /**
-         * Pages per run. 25 pages × 30 cards ≈ 750 titles ≈ 30 s at the measured 1 s cadence — the
-         * longest walk that still fits a phone's patience; a full catalogue is 22 such runs.
+         * Pages per run. 180 pages × 30 cards ≈ 5,400 titles ≈ 3 minutes at the measured 1 s
+         * cadence — comfortably inside a phone's patience and a worker slot — and the full
+         * 529-page catalogue is three such runs (180 + 180 + 169) instead of twenty-two.
          */
-        const val DEFAULT_PAGES_PER_RUN = 25
+        const val DEFAULT_PAGES_PER_RUN = 180
+
+        /**
+         * Page requests kept in flight. The provider's pace lock still spaces request starts at
+         * ~1 s, so the window pipelines parse and write behind the response cadence; it never
+         * turns into a burst.
+         */
+        const val DEFAULT_CONCURRENCY = 4
+
+        /** Hard ceiling on the window: a caller cannot raise the walk above this. */
+        const val MAX_CONCURRENCY = 6
+
+        /** Breather between window-sized batches of committed pages, in milliseconds. */
+        const val DEFAULT_BATCH_PAUSE_MS = 200L
 
         /** Highest page the walk will ever request; the provider clamps to the same value. */
         val MAX_PAGES: Int get() = MovieLinkParser.MAX_PAGE
