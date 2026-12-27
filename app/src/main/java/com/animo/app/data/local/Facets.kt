@@ -39,16 +39,42 @@ data class FacetRow(
  * being polluted with studio/franchise/language names, and they were showing up as filter chips.
  * A closed vocabulary is the only rule that keeps them out without hardcoding each one.
  */
-private val KnownGenres: Set<String> = setOf(
+internal val KnownGenres: Set<String> = setOf(
     "action", "action & adventure", "adventure", "animation", "avant garde", "award winning",
-    "boys love", "cars", "comedy", "crime", "dementia", "demons", "drama", "ecchi", "erotica",
-    "family", "fantasy", "game", "gourmet", "girls love", "gore", "harem", "hentai", "historical",
-    "horror", "isekai", "iyashikei", "josei", "kids", "magic", "mahou shoujo", "martial arts",
-    "mecha", "military", "music", "mystery", "mythology", "parody", "police", "psychological",
+    "biography", "boys love", "cars", "comedy", "crime", "dementia", "demons", "documentary",
+    "drama", "ecchi", "erotica", "family", "fantasy", "film noir", "game", "game show", "gourmet",
+    "girls love", "gore", "harem", "hentai", "historical", "horror", "isekai", "iyashikei",
+    "josei", "kids", "magic", "mahou shoujo", "martial arts", "mecha", "military", "music",
+    "musical", "mystery", "mythology", "news", "parody", "police", "psychological", "reality",
     "reincarnation", "romance", "samurai", "school", "sci-fi", "sci-fi & fantasy", "seinen",
-    "shoujo", "shoujo ai", "shounen", "shounen ai", "slice of life", "space", "sports", "strategy game",
-    "super power", "supernatural", "survival", "suspense", "thriller", "time travel", "vampire",
+    "short", "shoujo", "shoujo ai", "shounen", "shounen ai", "slice of life", "soap", "space",
+    "sports", "strategy game", "super power", "supernatural", "survival", "suspense", "talk show",
+    "thriller", "time travel", "vampire", "war", "western",
 )
+
+/**
+ * Canonical spelling of one genre token, or `null` when it is not in [KnownGenres].
+ *
+ * The metadata bridges (IMDb/Cinemeta) spell a few genres the way IMDb does — `History`, `Sport`,
+ * `Film-Noir`, `Reality-TV` — while the anime catalogue says `Historical`, `Sports`, `Film Noir`.
+ * Mapping them here keeps one chip per genre instead of two near-duplicates, and every mapping is a
+ * real genre name so nothing outside the closed vocabulary can sneak back in.
+ */
+internal fun canonicalGenre(raw: String): String? {
+    val cleaned = Normalize.cleanText(raw)
+    if (cleaned.isEmpty()) return null
+    val mapped = when (cleaned.lowercase()) {
+        "history" -> "Historical"
+        "sport" -> "Sports"
+        "film-noir", "film noir" -> "Film Noir"
+        "reality-tv" -> "Reality"
+        "talk-show" -> "Talk Show"
+        "game-show" -> "Game Show"
+        "life" -> null
+        else -> cleaned
+    } ?: return null
+    return if (mapped.lowercase() in KnownGenres) mapped else null
+}
 
 fun filterFacetsOf(rows: List<FacetRow>): FilterFacets {
     if (rows.isEmpty()) return FilterFacets()
@@ -63,8 +89,8 @@ fun filterFacetsOf(rows: List<FacetRow>): FilterFacets {
         for (genre in Normalize.splitCsv(row.genres)) {
             // Only the closed vocabulary: the raw column carries studio, franchise and language
             // names next to real genres (see [KnownGenres]).
-            if (genre.lowercase() !in KnownGenres) continue
-            genres.putIfAbsent(genre.lowercase(), genre)
+            val canonical = canonicalGenre(genre) ?: continue
+            genres.putIfAbsent(canonical.lowercase(), canonical)
         }
         row.year?.let(years::add)
         Normalize.normalizeType(row.type)?.let(types::add)
