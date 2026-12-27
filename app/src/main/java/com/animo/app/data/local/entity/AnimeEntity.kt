@@ -119,4 +119,11 @@ data class AnimeEntity(
      * confirmed miss is stamped as well, so the queue drains without a cursor.
      */
     val metaFetchedAt: Long? = null,
+
+    /**
+     * ISO-3166-1 alpha-2 production country code (`"KR"`, `"JP"`, `"IN"`) when known — the origin
+     * of the title, independent of [language] (the audio/dub language). Filled by the metadata
+     * backfill from the same Cinemeta meta that gives genres; `null` when never stated.
+     */
+    val country: String? = null,
 )

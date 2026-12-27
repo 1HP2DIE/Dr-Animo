@@ -91,6 +91,7 @@ fun BrowseScreen(
     initialHindi: Boolean = false,
     initialCategory: String? = null,
     initialLanguage: String? = null,
+    initialCountry: String? = null,
     modifier: Modifier = Modifier,
     onOpenAnime: (Int) -> Unit = {},
 ) {
@@ -121,13 +122,14 @@ fun BrowseScreen(
     val loadedCount by rememberUpdatedState(items.size)
     val canLoadMore by rememberUpdatedState(hasMore)
 
-    LaunchedEffect(initialGenre, initialLetter, initialHindi, initialCategory, initialLanguage) {
+    LaunchedEffect(initialGenre, initialLetter, initialHindi, initialCategory, initialLanguage, initialCountry) {
         viewModel.applyInitial(
             genre = initialGenre,
             letter = initialLetter,
             hindi = initialHindi,
             category = initialCategory,
             language = initialLanguage,
+            country = initialCountry,
         )
     }
 

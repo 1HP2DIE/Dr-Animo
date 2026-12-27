@@ -51,6 +51,7 @@ data class SlugStamp(
     val language: String? = null,
     val description: String = "",
     val metaFetchedAt: Long? = null,
+    val country: String? = null,
 )
 
 /**
@@ -168,6 +169,13 @@ interface AnimeDao {
     )
     suspend fun languagesPresent(): List<String>
 
+    /** Production countries actually stored (ISO-3166 alpha-2); none present is an empty facet. */
+    @Query(
+        "SELECT DISTINCT country FROM anime " +
+            "WHERE country IS NOT NULL AND country != '' ORDER BY country",
+    )
+    suspend fun countriesPresent(): List<String>
+
     /** Rows per owning catalogue, for the provider facet and the provider page. */
     @Query("SELECT providerId, COUNT(*) AS count FROM anime GROUP BY providerId")
     suspend fun countsByProvider(): List<ProviderCount>
@@ -215,7 +223,7 @@ interface AnimeDao {
      * same rule as [stampsFor].
      */
     @Query(
-        "SELECT id, slug, episodeCount, detailFetchedAt, genres, language, description, metaFetchedAt " +
+        "SELECT id, slug, episodeCount, detailFetchedAt, genres, language, description, metaFetchedAt, country " +
             "FROM anime WHERE id IN (:ids)",
     )
     suspend fun slugStampsFor(ids: List<Int>): List<SlugStamp>
@@ -384,7 +392,8 @@ interface AnimeDao {
     @Query(
         "UPDATE anime SET genres = :genres, language = :language, description = :description, " +
             "year = COALESCE(year, :year), imdbId = COALESCE(:imdbId, imdbId), " +
-            "tmdbId = COALESCE(:tmdbId, tmdbId), metaFetchedAt = :fetchedAt WHERE id = :id",
+            "tmdbId = COALESCE(:tmdbId, tmdbId), country = COALESCE(:country, country), " +
+            "metaFetchedAt = :fetchedAt WHERE id = :id",
     )
     suspend fun updateMeta(
         id: Int,
@@ -395,6 +404,7 @@ interface AnimeDao {
         imdbId: String?,
         tmdbId: Int?,
         fetchedAt: Long,
+        country: String? = null,
     )
 
     /** Stamps a row the services do not know, so it leaves the queue without writing metadata. */

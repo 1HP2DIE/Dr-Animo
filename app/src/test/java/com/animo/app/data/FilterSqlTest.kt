@@ -206,6 +206,20 @@ class FilterSqlTest {
     // ---------------------------------------------------------------- hindi
 
     @Test
+    fun `country filter binds upper-case ISO codes in sorted order`() {
+        val query = build(filters = Filters(countries = setOf(" kr ", "JP", "jp", "")))
+
+        assertTrue(query.sql.contains("AND a.country IN (?,?)"))
+        assertEquals(listOf<Any?>("JP", "KR", 40, 0), query.args)
+    }
+
+    @Test
+    fun `empty country set adds no predicate`() {
+        val query = build(filters = Filters(countries = emptySet()))
+        assertFalse(query.sql.contains("a.country"))
+    }
+
+    @Test
     fun `hindiOnly filters on the Hindi id bands, not on the sign`() {
         val query = build(filters = Filters(hindiOnly = true))
 

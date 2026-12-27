@@ -183,8 +183,13 @@ data class Filters(
     val hindiOnly: Boolean = false,
     /** Multi-select catalogue kind. Empty = any. */
     val kinds: Set<ContentKind> = emptySet(),
-    /** Multi-select ISO-639-1 catalogue language. Empty = any. Rows with no language never match. */
+    /** Multi-select ISO-639-1 catalogue/audio language. Empty = any. Rows with no language never match. */
     val languages: Set<String> = emptySet(),
+    /**
+     * Multi-select ISO-3166-1 alpha-2 production country (origin of a title, e.g. `"KR"` for a
+     * Korean drama even when its audio is Hindi). Empty = any; rows with no country never match.
+     */
+    val countries: Set<String> = emptySet(),
     /** Multi-select provider ids. Empty = any. */
     val providers: Set<String> = emptySet(),
     val sort: SortOrder = SortOrder.RECENT,
@@ -201,6 +206,8 @@ data class FilterFacets(
     val letters: List<Char> = emptyList(),
     /** Languages actually present in the catalogue, so a chip can never filter to nothing. */
     val languages: List<String> = emptyList(),
+    /** Production countries actually present (ISO-3166 alpha-2), sorted. */
+    val countries: List<String> = emptyList(),
     /** Providers actually present, ordered as [Providers.ALL]. */
     val providers: List<String> = emptyList(),
 )

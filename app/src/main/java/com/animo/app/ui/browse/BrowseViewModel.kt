@@ -108,6 +108,7 @@ class BrowseViewModel(
     private var hindiApplied = false
     private var appliedCategory: String? = null
     private var appliedLanguage: String? = null
+    private var appliedCountry: String? = null
     private var loadInFlight = false
 
     /** Catalog-derived facet values. An unimplemented/throwing source degrades to "no facets". */
@@ -233,6 +234,7 @@ class BrowseViewModel(
         hindi: Boolean = false,
         category: String? = null,
         language: String? = null,
+        country: String? = null,
     ) {
         // A category preset replaces the filter set (it is a fresh "show me X" jump, not a chip
         // added onto whatever Browse was showing). Re-applied when the category argument changes so
@@ -249,6 +251,13 @@ class BrowseViewModel(
         if (wantedLanguage != null && wantedLanguage != appliedLanguage) {
             appliedLanguage = wantedLanguage
             updateFilters { it.copy(languages = setOf(wantedLanguage)) }
+        }
+        // Origin country is the same kind of jump, on its own facet (`country`, not audio
+        // `language`): a Korean drama dubbed in Hindi sits under KR, not under HI.
+        val wantedCountry = country?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        if (wantedCountry != null && wantedCountry != appliedCountry) {
+            appliedCountry = wantedCountry
+            updateFilters { it.copy(countries = setOf(wantedCountry)) }
         }
         if (hindi && !hindiApplied) {
             hindiApplied = true

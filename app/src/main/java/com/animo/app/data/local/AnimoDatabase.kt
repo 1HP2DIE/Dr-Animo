@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
         SyncCursorEntity::class,
         ProviderPrefEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AnimoDatabase : RoomDatabase() {
@@ -80,6 +80,7 @@ abstract class AnimoDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 .build()
     }

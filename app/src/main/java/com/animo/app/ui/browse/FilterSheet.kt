@@ -134,6 +134,62 @@ internal fun languageLabel(code: String): String = when (code.trim().lowercase()
     else -> code.uppercase()
 }
 
+/** Readable country name for an ISO-3166 alpha-2 code; falls back to the code itself. */
+internal fun countryLabel(code: String): String = when (code.trim().uppercase()) {
+    "KR" -> "South Korea"
+    "JP" -> "Japan"
+    "CN" -> "China"
+    "TW" -> "Taiwan"
+    "HK" -> "Hong Kong"
+    "MO" -> "Macau"
+    "TH" -> "Thailand"
+    "PH" -> "Philippines"
+    "ID" -> "Indonesia"
+    "VN" -> "Vietnam"
+    "MY" -> "Malaysia"
+    "MM" -> "Myanmar"
+    "KH" -> "Cambodia"
+    "MN" -> "Mongolia"
+    "BD" -> "Bangladesh"
+    "LK" -> "Sri Lanka"
+    "NP" -> "Nepal"
+    "PK" -> "Pakistan"
+    "IN" -> "India"
+    "TR" -> "Turkey"
+    "US" -> "United States"
+    "GB" -> "United Kingdom"
+    "CA" -> "Canada"
+    "AU" -> "Australia"
+    "NZ" -> "New Zealand"
+    "IE" -> "Ireland"
+    "ES" -> "Spain"
+    "MX" -> "Mexico"
+    "AR" -> "Argentina"
+    "CO" -> "Colombia"
+    "CL" -> "Chile"
+    "BR" -> "Brazil"
+    "PT" -> "Portugal"
+    "FR" -> "France"
+    "BE" -> "Belgium"
+    "DE" -> "Germany"
+    "AT" -> "Austria"
+    "IT" -> "Italy"
+    "UA" -> "Ukraine"
+    "RU" -> "Russia"
+    "PL" -> "Poland"
+    "NL" -> "Netherlands"
+    "SE" -> "Sweden"
+    "DK" -> "Denmark"
+    "NO" -> "Norway"
+    "FI" -> "Finland"
+    "IL" -> "Israel"
+    "IR" -> "Iran"
+    "SA" -> "Saudi Arabia"
+    "AE" -> "United Arab Emirates"
+    "EG" -> "Egypt"
+    else -> code.uppercase()
+}
+
 /**
  * Filter sheet. Every edit is applied live, so the footer count is the real result count and the
  * grid behind the sheet is already what "Show N results" will reveal.
@@ -353,6 +409,35 @@ internal fun FilterSheetBody(
                                             filters.languages + code
                                         }
                                         onFiltersChange(filters.copy(languages = next))
+                                    },
+                                )
+                            }
+                    }
+                }
+            }
+
+            // Production country is a different question from audio language: a Korean drama
+            // dubbed in Hindi has language=hi and country=KR. Chips come from the catalogue itself,
+            // so a country with no rows is never offered.
+            if (facets.countries.isNotEmpty()) {
+                SheetSection(title = stringResource(R.string.browse_country)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        facets.countries
+                            .sortedBy { countryLabel(it) }
+                            .forEach { code ->
+                                FacetChip(
+                                    label = countryLabel(code),
+                                    selected = code in filters.countries,
+                                    onClick = {
+                                        val next = if (code in filters.countries) {
+                                            filters.countries - code
+                                        } else {
+                                            filters.countries + code
+                                        }
+                                        onFiltersChange(filters.copy(countries = next))
                                     },
                                 )
                             }

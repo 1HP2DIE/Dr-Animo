@@ -41,6 +41,7 @@ const val ARG_LETTER = "letter"
 const val ARG_HINDI = "hindi"
 const val ARG_CATEGORY = "category"
 const val ARG_LANGUAGE = "language"
+const val ARG_COUNTRY = "country"
 const val ARG_CHANNEL_ID = "channelId"
 const val ARG_VIDEO_ID = "videoId"
 const val ARG_TITLE = "title"
@@ -62,7 +63,7 @@ object Routes {
     const val BROWSE_BASE = "browse"
     const val BROWSE =
         "$BROWSE_BASE?$ARG_GENRE={$ARG_GENRE}&$ARG_LETTER={$ARG_LETTER}&$ARG_HINDI={$ARG_HINDI}" +
-            "&$ARG_CATEGORY={$ARG_CATEGORY}&$ARG_LANGUAGE={$ARG_LANGUAGE}"
+            "&$ARG_CATEGORY={$ARG_CATEGORY}&$ARG_LANGUAGE={$ARG_LANGUAGE}&$ARG_COUNTRY={$ARG_COUNTRY}"
 
     const val LIBRARY = "library"
     const val SETTINGS = "settings"
@@ -120,6 +121,7 @@ object Routes {
         hindi: Boolean = false,
         category: com.animo.app.ui.browse.BrowseCategory? = null,
         language: String? = null,
+        country: String? = null,
     ): String {
         val query = buildList {
             if (!genre.isNullOrBlank()) add("$ARG_GENRE=${Uri.encode(genre)}")
@@ -127,6 +129,7 @@ object Routes {
             if (hindi) add("$ARG_HINDI=true")
             if (category != null) add("$ARG_CATEGORY=${Uri.encode(category.key)}")
             if (!language.isNullOrBlank()) add("$ARG_LANGUAGE=${Uri.encode(language)}")
+            if (!country.isNullOrBlank()) add("$ARG_COUNTRY=${Uri.encode(country)}")
         }
         return if (query.isEmpty()) BROWSE_BASE else "$BROWSE_BASE?${query.joinToString("&")}"
     }
@@ -188,6 +191,9 @@ fun AnimoNavHost(
                             onOpenGenre = { genre ->
                                 navController.openTopLevel(Routes.browse(genre = genre))
                             },
+                            onOpenCountry = { code ->
+                                navController.openTopLevel(Routes.browse(country = code))
+                            },
                             onOpenCinemeta = { navController.navigate(Routes.CINEMETA) },
                         )
                     }
@@ -228,6 +234,11 @@ fun AnimoNavHost(
                                 nullable = true
                                 defaultValue = null
                             },
+                            navArgument(ARG_COUNTRY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
                         ),
                     ) { entry ->
                         BrowseScreen(
@@ -236,6 +247,7 @@ fun AnimoNavHost(
                             initialHindi = entry.arguments?.getString(ARG_HINDI) == "true",
                             initialCategory = entry.arguments?.getString(ARG_CATEGORY),
                             initialLanguage = entry.arguments?.getString(ARG_LANGUAGE),
+                            initialCountry = entry.arguments?.getString(ARG_COUNTRY),
                             modifier = Modifier.fillMaxSize(),
                             onOpenAnime = { animeId -> navController.navigate(Routes.detail(animeId)) },
                         )

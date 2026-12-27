@@ -98,6 +98,11 @@ internal object AnivoFlixRows {
             providerId = Providers.ANIVOFLIX,
             contentKind = contentKind.name,
             language = language,
+            // The document's `tmdb_countries` names give the origin (ISO-3166) independent of the
+            // audio language; unknown names stay null instead of being guessed.
+            country = title.countries.asSequence()
+                .mapNotNull { TitleMetaMapping.countryCode(it) }
+                .firstOrNull(),
         )
     }
 

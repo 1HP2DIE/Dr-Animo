@@ -43,6 +43,28 @@ class AnivoFlixMapperTest {
     }
 
     @Test
+    fun `tmdb countries on a document map to an origin country code`() {
+        val title = AnivoFlixTitle(
+            id = "doc_kr_drama",
+            title = "Our First Love",
+            type = "Series",
+            languages = listOf("Hindi"),
+            countries = listOf("South Korea"),
+        )
+        val row = AnivoFlixRows.row(title, previous = null, now = 1_000L)
+        assertEquals("KR", row.country)
+        // Audio language stays the catalogue's own (Hindi dub) — origin is a separate column.
+        assertEquals("hi", row.language)
+
+        val unknown = AnivoFlixRows.row(
+            AnivoFlixTitle(id = "doc_x", title = "X", type = "Movie", countries = listOf("Atlantis")),
+            previous = null,
+            now = 1L,
+        )
+        assertEquals(null, unknown.country)
+    }
+
+    @Test
     fun `existing Cinemeta and Hindi boundaries are unchanged`() {
         // Cinemeta ids are exactly the base formula's (mod CINEMETA_WIDTH from CINEMETA_MAX).
         val key = "movie/tt0137523"

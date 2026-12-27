@@ -7,7 +7,8 @@
 <resources>
 
     <string name="browse_kind">Kind</string>
-    <string name="browse_language">Language</string>
+    <string name="browse_language">Audio language</string>
+    <string name="browse_country">Country</string>
 
     <!-- Screen chrome -->
     <string name="browse_search_hint">Search title, romaji, native</string>

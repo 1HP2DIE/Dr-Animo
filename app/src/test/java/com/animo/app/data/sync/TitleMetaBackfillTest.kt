@@ -124,28 +124,41 @@ class TitleMetaBackfillTest {
     }
 
     @Test
-    fun `a provider default language is replaced by the country's language`() {
-        // MovieLink stamps every row "hi"; a Korean drama should stop claiming to be Hindi.
+    fun `language is the audio language and never overwritten by the origin country`() {
+        // MovieLink stamps "hi" (Hindi dub): a Korean drama stays Hindi-audio; its origin goes in
+        // the separate `country` column (KR).
         assertEquals(
-            "ko",
+            "hi",
             TitleMetaMapping.mergedLanguage(current = "hi", providerDefault = "hi", country = "South Korea"),
         )
-        // A language the title itself named (Telugu) wins over the country's default.
+        // A language the title itself named (Telugu) stays too.
         assertEquals(
             "te",
             TitleMetaMapping.mergedLanguage(current = "te", providerDefault = "hi", country = "India"),
         )
-        // KissKH rows have no language at all and take the country's.
+        // KissKH rows have no audio language at all and take the country's as their original audio.
         assertEquals(
             "ja",
             TitleMetaMapping.mergedLanguage(current = null, providerDefault = null, country = "Japan"),
         )
-        // Unknown country leaves the stored value alone.
-        assertEquals(
-            "hi",
-            TitleMetaMapping.mergedLanguage(current = "hi", providerDefault = "hi", country = ""),
-        )
+        // Unknown country leaves an unstated language unstated instead of guessing.
         assertNull(TitleMetaMapping.mergedLanguage(current = null, providerDefault = null, country = ""))
+    }
+
+    @Test
+    fun `country name maps to an ISO-3166 code`() {
+        assertEquals("KR", TitleMetaMapping.countryCode("South Korea"))
+        assertEquals("JP", TitleMetaMapping.countryCode("Japan"))
+        assertEquals("CN", TitleMetaMapping.countryCode("China"))
+        assertEquals("TW", TitleMetaMapping.countryCode("Taiwan"))
+        assertEquals("HK", TitleMetaMapping.countryCode("Hong Kong"))
+        assertEquals("TH", TitleMetaMapping.countryCode("Thailand"))
+        assertEquals("PH", TitleMetaMapping.countryCode("Philippines"))
+        assertEquals("IN", TitleMetaMapping.countryCode("India"))
+        assertEquals("US", TitleMetaMapping.countryCode("United States"))
+        assertEquals("GB", TitleMetaMapping.countryCode("United Kingdom"))
+        assertNull(TitleMetaMapping.countryCode(""))
+        assertNull(TitleMetaMapping.countryCode("Atlantis"))
     }
 
     @Test
@@ -159,13 +172,15 @@ class TitleMetaBackfillTest {
             language = "ko",
             description = "Housemates.",
             metaFetchedAt = 1_795_000_000L,
+            country = "KR",
         )
-        val fresh = baseEntity().copy(genres = "", language = null, description = "")
+        val fresh = baseEntity().copy(genres = "", language = null, description = "", country = null)
         val preserved = fresh.keepingEnrichment(stored)
         assertEquals("Comedy, Drama, Romance", preserved.genres)
         assertEquals("ko", preserved.language)
         assertEquals("Housemates.", preserved.description)
         assertEquals(1_795_000_000L, preserved.metaFetchedAt)
+        assertEquals("KR", preserved.country)
 
         // Un-enriched previous state changes nothing.
         val untouched = fresh.keepingEnrichment(stored.copy(metaFetchedAt = null))

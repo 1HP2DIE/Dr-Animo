@@ -140,6 +140,27 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
 }
 
 /**
+ * v8 → v9: splits "origin" out of `anime.language` into a dedicated `country` column.
+ *
+ * Before this migration the backfill stored the production country's language in `language` for
+ * rows whose catalogue never stated an audio language — which made a Korean drama stop claiming
+ * "hi" but also erased the fact that a MovieLink row was Hindi-dubbed. From v9 `language` is the
+ * audio/catalogue language and `country` (ISO-3166 alpha-2) is where the title was made.
+ *
+ * Rows the backfill stamped before this migration have no country yet, so their `metaFetchedAt` is
+ * cleared here: the next backfill run re-reads them once and fills both columns correctly.
+ */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `anime` ADD COLUMN `country` TEXT")
+        db.execSQL(
+            "UPDATE `anime` SET `metaFetchedAt` = NULL " +
+                "WHERE `metaFetchedAt` IS NOT NULL AND `country` IS NULL",
+        )
+    }
+}
+
+/**
  * Reads `id, title` first and writes afterwards: executing the `UPDATE` while the cursor is still
  * open on `anime` would reset it. Each write also fires Room's external-content FTS trigger, which
  * re-inserts the indexed columns for that rowid — harmless, and bounded by the catalogue size

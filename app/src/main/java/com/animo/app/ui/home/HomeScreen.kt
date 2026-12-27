@@ -76,6 +76,7 @@ import com.animo.app.ui.LocalAppContainer
 import com.animo.app.ui.UiState
 import com.animo.app.ui.browse.BrowseCategory
 import com.animo.app.ui.browse.DramaGenres
+import com.animo.app.ui.browse.countryLabel
 import com.animo.app.ui.browse.languageLabel
 import com.animo.app.ui.common.AnimeCard
 import com.animo.app.ui.common.BrandHero
@@ -108,6 +109,7 @@ fun HomeScreen(
     onOpenCategory: (BrowseCategory) -> Unit = {},
     onOpenLanguage: (String) -> Unit = {},
     onOpenGenre: (String) -> Unit = {},
+    onOpenCountry: (String) -> Unit = {},
     onOpenCinemeta: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
@@ -129,6 +131,7 @@ fun HomeScreen(
         onOpenCategory = onOpenCategory,
         onOpenLanguage = onOpenLanguage,
         onOpenGenre = onOpenGenre,
+        onOpenCountry = onOpenCountry,
         onOpenCinemeta = onOpenCinemeta,
         modifier = modifier,
     )
@@ -150,6 +153,7 @@ fun HomeScreen(
     onOpenCategory: (BrowseCategory) -> Unit = {},
     onOpenLanguage: (String) -> Unit = {},
     onOpenGenre: (String) -> Unit = {},
+    onOpenCountry: (String) -> Unit = {},
     onOpenCinemeta: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -173,6 +177,7 @@ fun HomeScreen(
     val facets by facetsFlow.collectAsStateWithLifecycle(initialValue = FilterFacets())
     val languages = remember(facets.languages) { facets.languages.sortedBy { languageLabel(it) } }
     val dramaGenres = remember(facets.genres) { DramaGenres.present(facets.genres) }
+    val countries = remember(facets.countries) { facets.countries.sortedBy { countryLabel(it) } }
 
     LaunchedEffect(viewModel, syncFailedTemplate) {
         viewModel.syncFailures.collect { cause ->
@@ -224,6 +229,7 @@ fun HomeScreen(
                     counts = counts,
                     languages = languages,
                     dramaGenres = dramaGenres,
+                    countries = countries,
                     onRefresh = viewModel::refresh,
                     onOpenAnime = onOpenAnime,
                     onOpenSearch = onOpenSearch,
@@ -237,6 +243,7 @@ fun HomeScreen(
                     onOpenCategory = onOpenCategory,
                     onOpenLanguage = onOpenLanguage,
                     onOpenGenre = onOpenGenre,
+                    onOpenCountry = onOpenCountry,
                     onOpenCinemeta = onOpenCinemeta,
                 )
             }
@@ -274,6 +281,7 @@ private fun HomeContent(
     counts: CatalogueCounts,
     languages: List<String> = emptyList(),
     dramaGenres: List<String> = emptyList(),
+    countries: List<String> = emptyList(),
     onRefresh: () -> Unit,
     onOpenAnime: (Int) -> Unit,
     onOpenSearch: () -> Unit,
@@ -287,6 +295,7 @@ private fun HomeContent(
     onOpenCategory: (BrowseCategory) -> Unit = {},
     onOpenLanguage: (String) -> Unit = {},
     onOpenGenre: (String) -> Unit = {},
+    onOpenCountry: (String) -> Unit = {},
     onOpenCinemeta: () -> Unit = {},
 ) {
     val favoritesFlow = remember { ServiceLocator.favorites.observeFavorites() }
@@ -312,6 +321,7 @@ private fun HomeContent(
     val emptyAction = stringResource(R.string.ui_home_empty_action)
     val languagesLabel = stringResource(R.string.ui_category_languages)
     val dramaGenresLabel = stringResource(R.string.ui_category_drama_genres)
+    val countriesLabel = stringResource(R.string.ui_category_countries)
 
     PullToRefreshBox(
         isRefreshing = model.isRefreshing,
@@ -363,6 +373,17 @@ private fun HomeContent(
                         values = dramaGenres,
                         itemLabel = { it },
                         onSelect = onOpenGenre,
+                    )
+                }
+            }
+
+            if (countries.isNotEmpty()) {
+                item(key = "countries", span = { GridItemSpan(maxLineSpan) }, contentType = "countries") {
+                    HomeFacetRow(
+                        label = countriesLabel,
+                        values = countries,
+                        itemLabel = ::countryLabel,
+                        onSelect = onOpenCountry,
                     )
                 }
             }

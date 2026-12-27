@@ -93,6 +93,7 @@ object FilterSql {
         // every value still travels as a bind argument — same rule as the genres above.
         appendInClause(sql, args, "a.contentKind", kindArgs(filters.kinds))
         appendInClause(sql, args, "a.language", languageArgs(filters.languages))
+        appendInClause(sql, args, "a.country", countryArgs(filters.countries))
         appendInClause(sql, args, "a.providerId", providerArgs(filters.providers))
 
         sql.append("\nORDER BY ").append(orderBy(filters.sort))
@@ -133,6 +134,18 @@ object FilterSql {
     fun languageArgs(languages: Set<String>): List<String> =
         languages.asSequence()
             .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+            .toList()
+
+    /**
+     * ISO-3166 alpha-2 country codes (upper-case by contract); trimmed, upper-cased and sorted so
+     * the SQL text — and Room's statement cache — stays stable for `{kr, KR}`.
+     */
+    fun countryArgs(countries: Set<String>): List<String> =
+        countries.asSequence()
+            .map { it.trim().uppercase() }
             .filter { it.isNotEmpty() }
             .distinct()
             .sorted()

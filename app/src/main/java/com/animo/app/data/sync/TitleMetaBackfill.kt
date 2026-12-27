@@ -137,6 +137,7 @@ class TitleMetaBackfill(
                     imdbId = meta.imdbId,
                     tmdbId = meta.tmdbId,
                     fetchedAt = at,
+                    country = TitleMetaMapping.countryCode(meta.country),
                 )
             },
             mark = { id, at -> dao.markMetaFetched(id, at) },
@@ -180,6 +181,7 @@ internal fun com.animo.app.data.local.entity.AnimeEntity.keepingEnrichment(
         language = previous.language ?: language,
         description = previous.description.ifEmpty { description },
         metaFetchedAt = stamp,
+        country = previous.country ?: country,
     )
 }
 
@@ -244,21 +246,81 @@ object TitleMetaMapping {
     }
 
     /**
-     * The language to store for an enriched row.
+     * The audio/catalogue language to store for an enriched row.
      *
-     * A row the catalogue never labelled takes the country's language. A row whose language is
-     * only the provider's **default assumption** (MovieLink stamps "hi" on everything) is replaced
-     * by the country's language too, which is how a Korean drama stops claiming to be Hindi. An
-     * explicitly detected language (a title naming itself `(Telugu)`) is kept as-is.
+     * `language` is the **audio** language, so a value the catalogue already stated always wins —
+     * a Hindi-dubbed Korean drama stays `"hi"` (its origin is recorded separately in `country`).
+     * Only a row no catalogue ever labelled (KissKH publishes none) takes the production
+     * country's language as its original audio language. An empty result stays `null`, never a
+     * guess.
      */
     fun mergedLanguage(current: String?, providerDefault: String?, country: String): String? {
         val existing = current?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        val detected = languageForCountry(country) ?: return existing
-        val fallback = providerDefault?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (existing != null) return existing
+        return languageForCountry(country)
+    }
+
+    /**
+     * ISO-3166-1 alpha-2 country code of a Cinemeta production-country string
+     * (`"South Korea"` → `"KR"`, `"United States"` → `"US"`). Substring matching because the field
+     * carries several spellings; `null` when the name has no confident mapping.
+     */
+    fun countryCode(country: String): String? {
+        val lower = country.trim().lowercase()
+        if (lower.isEmpty()) return null
         return when {
-            existing == null -> detected
-            existing == fallback -> detected
-            else -> existing
+            "korea" in lower -> "KR"
+            "japan" in lower -> "JP"
+            "taiwan" in lower -> "TW"
+            "hong kong" in lower || "hongkong" in lower -> "HK"
+            "macau" in lower || "macao" in lower -> "MO"
+            "china" in lower -> "CN"
+            "thai" in lower -> "TH"
+            "philippin" in lower -> "PH"
+            "indonesia" in lower -> "ID"
+            "vietnam" in lower || "viet nam" in lower -> "VN"
+            "malaysia" in lower -> "MY"
+            "myanmar" in lower || "burma" in lower -> "MM"
+            "cambodia" in lower -> "KH"
+            "mongolia" in lower -> "MN"
+            "bangladesh" in lower -> "BD"
+            "sri lanka" in lower -> "LK"
+            "nepal" in lower -> "NP"
+            "pakistan" in lower -> "PK"
+            "india" in lower -> "IN"
+            "turkey" in lower || "türkiye" in lower -> "TR"
+            "spain" in lower -> "ES"
+            "mexico" in lower -> "MX"
+            "argentina" in lower -> "AR"
+            "colombia" in lower -> "CO"
+            "chile" in lower -> "CL"
+            "brazil" in lower -> "BR"
+            "portugal" in lower -> "PT"
+            "france" in lower -> "FR"
+            "belgium" in lower -> "BE"
+            "germany" in lower -> "DE"
+            "austria" in lower -> "AT"
+            "italy" in lower -> "IT"
+            "ukraine" in lower -> "UA"
+            "russia" in lower || "soviet" in lower -> "RU"
+            "poland" in lower -> "PL"
+            "netherlands" in lower || "dutch" in lower -> "NL"
+            "sweden" in lower -> "SE"
+            "denmark" in lower -> "DK"
+            "norway" in lower -> "NO"
+            "finland" in lower -> "FI"
+            "israel" in lower -> "IL"
+            "iran" in lower -> "IR"
+            "saudi" in lower -> "SA"
+            "egypt" in lower -> "EG"
+            "emirates" in lower -> "AE"
+            "united states" in lower || "usa" in lower -> "US"
+            "united kingdom" in lower || "uk" == lower || "great britain" in lower -> "GB"
+            "canada" in lower -> "CA"
+            "australia" in lower -> "AU"
+            "new zealand" in lower -> "NZ"
+            "ireland" in lower -> "IE"
+            else -> null
         }
     }
 
