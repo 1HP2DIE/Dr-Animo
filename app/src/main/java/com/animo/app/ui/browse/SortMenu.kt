@@ -2,6 +2,7 @@ package com.animo.app.ui.browse
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
@@ -39,6 +40,7 @@ fun SortMenu(
     Box(modifier) {
         AssistChip(
             onClick = { expanded = true },
+            shape = RoundedCornerShape(50),
             label = {
                 Text(
                     text = stringResource(R.string.browse_sort_label, stringResource(selected.labelRes())),

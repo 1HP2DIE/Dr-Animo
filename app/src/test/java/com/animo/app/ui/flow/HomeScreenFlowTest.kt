@@ -115,6 +115,7 @@ class HomeScreenFlowTest {
         assertEquals(com.animo.app.ui.browse.BrowseCategory.DUBBED_EN, openedCategory)
 
         compose.onNodeWithText("Recently updated").assertIsDisplayed()
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Recent Show"))
         compose.onNodeWithText("Recent Show").assertIsDisplayed()
         compose.onNodeWithText("New Hindi dubs").assertIsDisplayed()
         compose.onNodeWithText("Hindi Show").assertIsDisplayed()
@@ -122,7 +123,7 @@ class HomeScreenFlowTest {
         compose.onNodeWithText("Recent Show").performClick()
         assertEquals(listOf(2), opened)
 
-        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Top rated"))
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Top Show"))
         compose.onNodeWithText("Top rated").assertIsDisplayed()
         compose.onNodeWithText("Top Show").assertIsDisplayed()
     }

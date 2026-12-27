@@ -242,6 +242,7 @@ fun AnimoNavHost(
                         ),
                     ) { entry ->
                         BrowseScreen(
+                            onOpenDrawer = openDrawer,
                             initialGenre = entry.arguments?.getString(ARG_GENRE),
                             initialLetter = entry.arguments?.getString(ARG_LETTER),
                             initialHindi = entry.arguments?.getString(ARG_HINDI) == "true",
@@ -255,6 +256,7 @@ fun AnimoNavHost(
 
                     composable(Routes.LIBRARY) {
                         LibraryScreen(
+                            onOpenDrawer = openDrawer,
                             modifier = Modifier.fillMaxSize(),
                             onOpenAnime = { animeId -> navController.navigate(Routes.detail(animeId)) },
                             onResume = { animeId, episodeId, audio ->

@@ -56,6 +56,7 @@ val Filters.activeFilterCount: Int
         (if (hindiOnly) 1 else 0) +
         kinds.size +
         languages.size +
+        countries.size +
         providers.size
 
 val Filters.hasActiveFilters: Boolean

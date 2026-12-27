@@ -5,11 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,20 +22,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -94,6 +93,7 @@ fun BrowseScreen(
     initialCountry: String? = null,
     modifier: Modifier = Modifier,
     onOpenAnime: (Int) -> Unit = {},
+    onOpenDrawer: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val factory = remember(container) {
@@ -116,6 +116,7 @@ fun BrowseScreen(
     val hasAnyFilter = filters.hasActiveFilters ||
         filters.kinds.isNotEmpty() ||
         filters.languages.isNotEmpty() ||
+        filters.countries.isNotEmpty() ||
         filters.providers.isNotEmpty()
 
     val items = results.contentOrNull.orEmpty()
@@ -160,23 +161,19 @@ fun BrowseScreen(
                 .padding(innerPadding)
                 .fillMaxSize(),
         ) {
+            BrowseTopBar(onOpenDrawer = onOpenDrawer)
+
             SearchField(
                 value = query,
                 onValueChange = viewModel::onQueryChange,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
 
-            BrowseFilterBar(
-                activeCount = filters.activeFilterCount,
-                sort = filters.sort,
-                onOpenFilters = { sheetOpen = true },
-                onSortSelect = viewModel::setSort,
-                onClearAll = viewModel::resetFilters,
-            )
-
-            ActiveFilterRow(
+            BrowseFilterRow(
                 filters = filters,
                 onChange = viewModel::applyFilters,
+                onOpenFilters = { sheetOpen = true },
+                onSortSelect = viewModel::setSort,
             )
 
             ResultsSummary(
@@ -250,97 +247,85 @@ fun BrowseScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BrowseFilterBar(
-    activeCount: Int,
-    sort: SortOrder,
-    onOpenFilters: () -> Unit,
-    onSortSelect: (SortOrder) -> Unit,
-    onClearAll: () -> Unit,
+private fun BrowseTopBar(
+    onOpenDrawer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FilterChip(
-            selected = activeCount > 0,
-            onClick = onOpenFilters,
-            shape = RoundedCornerShape(50),
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-            },
-            label = {
-                Text(
-                    text = if (activeCount > 0) {
-                        stringResource(R.string.browse_filters_count, activeCount)
-                    } else {
-                        stringResource(R.string.browse_filters)
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-                containerColor = colors.onSurface.copy(alpha = 0.04f),
-                labelColor = colors.onSurfaceVariant,
-                iconColor = colors.onSurfaceVariant,
-                selectedContainerColor = colors.primary.copy(alpha = 0.16f),
-                selectedLabelColor = colors.primary,
-                selectedLeadingIconColor = colors.primary,
-            ),
-        )
-
-        SortMenu(selected = sort, onSelect = onSortSelect)
-
-        Spacer(Modifier.weight(1f))
-
-        if (activeCount > 0) {
-            TextButton(onClick = onClearAll) {
-                Text(
-                    text = stringResource(R.string.browse_clear_all),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
+        IconButton(onClick = onOpenDrawer) {
+            Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.ui_drawer_open))
         }
+        Text(
+            text = stringResource(R.string.home_browse_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(start = 4.dp),
+        )
     }
 }
 
-/** One removable chip per active filter part; the chip itself is the remove affordance. */
+/**
+ * One scrollable row: the Filters chip, one removable chip per active filter part (the chip itself
+ * is the remove affordance), then Sort.
+ */
 @Composable
-private fun ActiveFilterRow(
+private fun BrowseFilterRow(
     filters: Filters,
     onChange: (Filters) -> Unit,
+    onOpenFilters: () -> Unit,
+    onSortSelect: (SortOrder) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Kinds, languages and providers are counted here as well: a filter part that renders a chip
-    // must not be able to hide the row it lives in.
-    val hasActive = filters.hasActiveFilters ||
-        filters.kinds.isNotEmpty() ||
-        filters.languages.isNotEmpty() ||
-        filters.providers.isNotEmpty()
-
-    if (!hasActive) {
-        Spacer(Modifier.height(4.dp))
-        return
-    }
+    val colors = MaterialTheme.colorScheme
+    val activeCount = filters.activeFilterCount
 
     LazyRow(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp),
+        modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        item(key = "filters", contentType = "filters") {
+            FilterChip(
+                selected = activeCount > 0,
+                onClick = onOpenFilters,
+                shape = RoundedCornerShape(50),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = {
+                    Text(
+                        text = if (activeCount > 0) {
+                            stringResource(R.string.browse_filters_count, activeCount)
+                        } else {
+                            stringResource(R.string.browse_filters)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = colors.onSurface.copy(alpha = 0.04f),
+                    labelColor = colors.onSurfaceVariant,
+                    iconColor = colors.onSurfaceVariant,
+                    selectedContainerColor = colors.primary.copy(alpha = 0.16f),
+                    selectedLabelColor = colors.primary,
+                    selectedLeadingIconColor = colors.primary,
+                ),
+            )
+        }
+
         filters.kinds.sortedBy { it.ordinal }.forEach { kind ->
             item(key = "kind:${kind.name}", contentType = "chip") {
                 RemovableFilterChip(
@@ -402,6 +387,15 @@ private fun ActiveFilterRow(
             }
         }
 
+        filters.countries.sortedBy { countryLabel(it) }.forEach { code ->
+            item(key = "country:$code", contentType = "chip") {
+                RemovableFilterChip(
+                    label = countryLabel(code),
+                    onRemove = { onChange(filters.copy(countries = filters.countries - code)) },
+                )
+            }
+        }
+
         filters.providers.sorted().forEach { id ->
             item(key = "provider:$id", contentType = "chip") {
                 RemovableFilterChip(
@@ -436,6 +430,10 @@ private fun ActiveFilterRow(
                     onRemove = { onChange(filters.copy(hasDub = false)) },
                 )
             }
+        }
+
+        item(key = "sort", contentType = "sort") {
+            SortMenu(selected = filters.sort, onSelect = onSortSelect)
         }
     }
 }

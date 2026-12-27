@@ -8,10 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,19 +20,12 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Theaters
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +39,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -59,27 +53,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.compose.AsyncImage
 import com.animo.app.R
 import com.animo.app.di.ServiceLocator
 import com.animo.app.domain.model.CatalogueCounts
-import com.animo.app.domain.model.FilterFacets
 import com.animo.app.domain.model.SyncProgress
 import com.animo.app.domain.model.SyncState
+import com.animo.app.domain.repo.ContinueWatchingItem
 import com.animo.app.ui.LocalAppContainer
 import com.animo.app.ui.UiState
 import com.animo.app.ui.browse.BrowseCategory
-import com.animo.app.ui.browse.DramaGenres
-import com.animo.app.ui.browse.countryLabel
-import com.animo.app.ui.browse.languageLabel
 import com.animo.app.ui.common.AnimeCard
-import com.animo.app.ui.common.BrandHero
 import com.animo.app.ui.common.ContinueWatchingCard
 import com.animo.app.ui.common.EmptyState
 import com.animo.app.ui.common.ErrorState
@@ -90,9 +84,9 @@ import com.animo.app.ui.theme.AnimoPalette
 
 private val GridColumns = GridCells.Adaptive(minSize = 112.dp)
 private val GridGutter = 16.dp
-private val HeroHeight = 208.dp
-private val PosterRailWidth = 124.dp
+private val PosterRailWidth = 112.dp
 private val ContinueRailWidth = 196.dp
+private val ContinueHeroHeight = 188.dp
 
 @Composable
 fun HomeScreen(
@@ -137,6 +131,7 @@ fun HomeScreen(
     )
 }
 
+@Suppress("UNUSED_PARAMETER") // Language, genre and country are picked in Browse's filter sheet.
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
@@ -162,22 +157,13 @@ fun HomeScreen(
 
     val repository = LocalAppContainer.current.animeRepository
     val syncState = (state as? UiState.Content)?.data?.sync?.state
-    // Split counts, not a single total: the hero states how much of the catalogue is Hindi, and the
-    // empty copy needs to know the original catalogue is still missing.
+    // Catalogue size for the "Browse all" button at the foot of the shelves.
     // Plain state + LaunchedEffect rather than produceState (same reason as before: lint cannot see
     // through the `by` delegate on a single-assignment producer and flags it as a bug).
     var counts by remember { mutableStateOf(CatalogueCounts()) }
     LaunchedEffect(repository, syncState) {
         counts = runCatching { repository.counts() }.getOrDefault(counts)
     }
-
-    // Language-wise and drama-genre shortcuts are derived from the live facet vocabulary, so a
-    // language or genre only appears once the catalogue actually holds rows for it.
-    val facetsFlow = remember(repository) { repository.observeFacets() }
-    val facets by facetsFlow.collectAsStateWithLifecycle(initialValue = FilterFacets())
-    val languages = remember(facets.languages) { facets.languages.sortedBy { languageLabel(it) } }
-    val dramaGenres = remember(facets.genres) { DramaGenres.present(facets.genres) }
-    val countries = remember(facets.countries) { facets.countries.sortedBy { countryLabel(it) } }
 
     LaunchedEffect(viewModel, syncFailedTemplate) {
         viewModel.syncFailures.collect { cause ->
@@ -198,7 +184,6 @@ fun HomeScreen(
             when (val current = state) {
                 UiState.Loading -> HomeSkeleton()
                 UiState.Empty -> HomePlaceholder(
-                    counts = counts,
                     onOpenDrawer = onOpenDrawer,
                     onOpenSearch = onOpenSearch,
                     onOpenDownloads = onOpenDownloads,
@@ -213,7 +198,6 @@ fun HomeScreen(
                     )
                 }
                 is UiState.Error -> HomePlaceholder(
-                    counts = counts,
                     onOpenDrawer = onOpenDrawer,
                     onOpenSearch = onOpenSearch,
                     onOpenDownloads = onOpenDownloads,
@@ -227,9 +211,6 @@ fun HomeScreen(
                 is UiState.Content -> HomeContent(
                     model = current.data,
                     counts = counts,
-                    languages = languages,
-                    dramaGenres = dramaGenres,
-                    countries = countries,
                     onRefresh = viewModel::refresh,
                     onOpenAnime = onOpenAnime,
                     onOpenSearch = onOpenSearch,
@@ -241,9 +222,6 @@ fun HomeScreen(
                     onOpenSchedule = onOpenSchedule,
                     onOpenFavorites = onOpenFavorites,
                     onOpenCategory = onOpenCategory,
-                    onOpenLanguage = onOpenLanguage,
-                    onOpenGenre = onOpenGenre,
-                    onOpenCountry = onOpenCountry,
                     onOpenCinemeta = onOpenCinemeta,
                 )
             }
@@ -251,26 +229,26 @@ fun HomeScreen(
     }
 }
 
-/** Hero stays visible while the body is empty or failed — it is the app's only drawer entry point. */
+/** Top bar stays visible while the body is empty or failed — it is the app's only drawer entry point. */
 @Composable
 private fun HomePlaceholder(
-    counts: CatalogueCounts,
     onOpenDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenDownloads: () -> Unit = {},
     onOpenBrowse: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        HomeHero(
-            counts = counts,
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        HomeTopBar(
             onOpenDrawer = onOpenDrawer,
             onOpenSearch = onOpenSearch,
             onOpenDownloads = onOpenDownloads,
-            onOpenBrowse = onOpenBrowse,
-            modifier = Modifier.padding(start = GridGutter, end = GridGutter),
+            modifier = Modifier.padding(horizontal = 4.dp),
         )
-        content()
+        Box(Modifier.weight(1f)) { content() }
+        TextButton(onClick = onOpenBrowse, modifier = Modifier.padding(bottom = 8.dp)) {
+            Text(stringResource(R.string.ui_home_browse_all))
+        }
     }
 }
 
@@ -279,9 +257,6 @@ private fun HomePlaceholder(
 private fun HomeContent(
     model: HomeUiModel,
     counts: CatalogueCounts,
-    languages: List<String> = emptyList(),
-    dramaGenres: List<String> = emptyList(),
-    countries: List<String> = emptyList(),
     onRefresh: () -> Unit,
     onOpenAnime: (Int) -> Unit,
     onOpenSearch: () -> Unit,
@@ -293,9 +268,6 @@ private fun HomeContent(
     onOpenSchedule: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
     onOpenCategory: (BrowseCategory) -> Unit = {},
-    onOpenLanguage: (String) -> Unit = {},
-    onOpenGenre: (String) -> Unit = {},
-    onOpenCountry: (String) -> Unit = {},
     onOpenCinemeta: () -> Unit = {},
 ) {
     val favoritesFlow = remember { ServiceLocator.favorites.observeFavorites() }
@@ -309,19 +281,12 @@ private fun HomeContent(
     val seeAll = stringResource(R.string.ui_home_see_all)
     val continueLabel = stringResource(R.string.ui_home_continue)
     val hindiLabel = stringResource(R.string.ui_home_hindi)
-    val hindiSubtitle = stringResource(R.string.ui_home_hindi_subtitle)
     val recentLabel = stringResource(R.string.ui_home_recent)
-    val recentCount = stringResource(R.string.ui_home_recent_count, model.recent.size)
     val topRatedLabel = stringResource(R.string.ui_home_top_rated)
-    val topRatedSubtitle = stringResource(R.string.ui_home_top_rated_subtitle)
     val moviesLabel = stringResource(R.string.ui_home_movies)
-    val moviesSubtitle = stringResource(R.string.ui_home_movies_subtitle)
     val emptyTitle = stringResource(R.string.ui_home_empty_title)
     val emptyBody = stringResource(R.string.ui_home_empty_body)
     val emptyAction = stringResource(R.string.ui_home_empty_action)
-    val languagesLabel = stringResource(R.string.ui_category_languages)
-    val dramaGenresLabel = stringResource(R.string.ui_category_drama_genres)
-    val countriesLabel = stringResource(R.string.ui_category_countries)
 
     PullToRefreshBox(
         isRefreshing = model.isRefreshing,
@@ -341,51 +306,16 @@ private fun HomeContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "hero", span = { GridItemSpan(maxLineSpan) }, contentType = "hero") {
-                HomeHero(
-                    counts = counts,
+            item(key = "top-bar", span = { GridItemSpan(maxLineSpan) }, contentType = "top-bar") {
+                HomeTopBar(
                     onOpenDrawer = onOpenDrawer,
                     onOpenSearch = onOpenSearch,
                     onOpenDownloads = onOpenDownloads,
-                    onOpenBrowse = onOpenBrowse,
                 )
             }
 
             item(key = "categories", span = { GridItemSpan(maxLineSpan) }, contentType = "categories") {
                 HomeCategoryRow(onOpenCategory = onOpenCategory)
-            }
-
-            if (languages.isNotEmpty()) {
-                item(key = "languages", span = { GridItemSpan(maxLineSpan) }, contentType = "languages") {
-                    HomeFacetRow(
-                        label = languagesLabel,
-                        values = languages,
-                        itemLabel = ::languageLabel,
-                        onSelect = onOpenLanguage,
-                    )
-                }
-            }
-
-            if (dramaGenres.isNotEmpty()) {
-                item(key = "drama-genres", span = { GridItemSpan(maxLineSpan) }, contentType = "drama-genres") {
-                    HomeFacetRow(
-                        label = dramaGenresLabel,
-                        values = dramaGenres,
-                        itemLabel = { it },
-                        onSelect = onOpenGenre,
-                    )
-                }
-            }
-
-            if (countries.isNotEmpty()) {
-                item(key = "countries", span = { GridItemSpan(maxLineSpan) }, contentType = "countries") {
-                    HomeFacetRow(
-                        label = countriesLabel,
-                        values = countries,
-                        itemLabel = ::countryLabel,
-                        onSelect = onOpenCountry,
-                    )
-                }
             }
 
             if (model.showSyncBanner) {
@@ -401,19 +331,29 @@ private fun HomeContent(
                     actionLabel = seeAll,
                     onAction = onOpenLibrary,
                 )
-                shelfRail(
-                    key = "continue-rail",
-                    items = model.continueWatching,
-                    contentType = "continue",
-                    itemKey = { "continue-${it.anime.id}" },
-                ) { item ->
-                    ContinueWatchingCard(
-                        anime = item.anime,
-                        onClick = rememberAnimeClick(item.anime.id, onOpenAnime),
-                        modifier = Modifier.width(ContinueRailWidth),
-                        episodeNumber = item.episodeNumber,
-                        progress = item.fraction,
+                val latest = model.continueWatching.first()
+                item(key = "continue-latest", span = { GridItemSpan(maxLineSpan) }, contentType = "continue-latest") {
+                    ContinueHeroCard(
+                        item = latest,
+                        onClick = rememberAnimeClick(latest.anime.id, onOpenAnime),
                     )
+                }
+                val earlier = model.continueWatching.drop(1)
+                if (earlier.isNotEmpty()) {
+                    shelfRail(
+                        key = "continue-rail",
+                        items = earlier,
+                        contentType = "continue",
+                        itemKey = { "continue-${it.anime.id}" },
+                    ) { item ->
+                        ContinueWatchingCard(
+                            anime = item.anime,
+                            onClick = rememberAnimeClick(item.anime.id, onOpenAnime),
+                            modifier = Modifier.width(ContinueRailWidth),
+                            episodeNumber = item.episodeNumber,
+                            progress = item.fraction,
+                        )
+                    }
                 }
             }
 
@@ -421,7 +361,6 @@ private fun HomeContent(
                 shelfHeader(
                     key = "airing-header",
                     title = airingTodayLabel,
-                    subtitle = today.size.toString(),
                     actionLabel = weekLabel,
                     onAction = onOpenSchedule,
                 )
@@ -465,7 +404,6 @@ private fun HomeContent(
                 shelfHeader(
                     key = "hindi-header",
                     title = hindiLabel,
-                    subtitle = hindiSubtitle,
                     actionLabel = seeAll,
                     onAction = onOpenHindi,
                 )
@@ -479,7 +417,7 @@ private fun HomeContent(
                         anime = anime,
                         onClick = rememberAnimeClick(anime.id, onOpenAnime),
                         modifier = Modifier.width(PosterRailWidth),
-                        titleLines = 3,
+                        titleLines = 2,
                     )
                 }
             }
@@ -488,7 +426,6 @@ private fun HomeContent(
                 shelfHeader(
                     key = "movies-header",
                     title = moviesLabel,
-                    subtitle = moviesSubtitle,
                     actionLabel = seeAll,
                     onAction = onOpenCinemeta,
                 )
@@ -502,7 +439,7 @@ private fun HomeContent(
                         anime = anime,
                         onClick = rememberAnimeClick(anime.id, onOpenAnime),
                         modifier = Modifier.width(PosterRailWidth),
-                        titleLines = 3,
+                        titleLines = 2,
                     )
                 }
             }
@@ -511,7 +448,6 @@ private fun HomeContent(
                 shelfHeader(
                     key = "recent-header",
                     title = recentLabel,
-                    subtitle = recentCount,
                     actionLabel = seeAll,
                     onAction = onOpenBrowse,
                 )
@@ -525,7 +461,7 @@ private fun HomeContent(
                         anime = anime,
                         onClick = rememberAnimeClick(anime.id, onOpenAnime),
                         modifier = Modifier.width(PosterRailWidth),
-                        titleLines = 3,
+                        titleLines = 2,
                     )
                 }
             }
@@ -534,7 +470,6 @@ private fun HomeContent(
                 shelfHeader(
                     key = "rating-header",
                     title = topRatedLabel,
-                    subtitle = topRatedSubtitle,
                 )
                 shelfRail(
                     key = "rating-rail",
@@ -546,7 +481,7 @@ private fun HomeContent(
                         anime = anime,
                         onClick = rememberAnimeClick(anime.id, onOpenAnime),
                         modifier = Modifier.width(PosterRailWidth),
-                        titleLines = 3,
+                        titleLines = 2,
                     )
                 }
             }
@@ -573,9 +508,8 @@ private fun HomeContent(
 // ---------------------------------------------------------------- categories
 
 /**
- * The six category shortcuts under the hero: Anime, Dubbed [EN], Hindi [Anime], Movies, Movies [HI]
- * and Categories. Each is a live preset over the local catalogue; the last opens Browse's filter
- * sheet (the genre/category chooser).
+ * The category shortcuts under the top bar, as one row of chips. Each is a live preset over the local
+ * catalogue; Categories opens Browse's filter sheet (the genre/category chooser).
  */
 @Composable
 private fun HomeCategoryRow(
@@ -587,101 +521,30 @@ private fun HomeCategoryRow(
     LazyRow(
         modifier = modifier.semantics { contentDescription = rowLabel },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(vertical = 2.dp),
     ) {
         items(categories, key = { it.key }, contentType = { "category" }) { category ->
-            CategoryTile(category = category, onClick = { onOpenCategory(category) })
+            CategoryChip(category = category, onClick = { onOpenCategory(category) })
         }
     }
 }
 
 @Composable
-private fun CategoryTile(
+private fun CategoryChip(
     category: BrowseCategory,
     onClick: () -> Unit,
 ) {
-    val icon = when (category) {
-        BrowseCategory.ANIME -> Icons.Rounded.Tv
-        BrowseCategory.DUBBED_EN -> Icons.Rounded.Translate
-        BrowseCategory.HINDI_ANIME -> Icons.Rounded.Language
-        BrowseCategory.MOVIES -> Icons.Rounded.Movie
-        BrowseCategory.MOVIES_HI -> Icons.Rounded.Theaters
-        BrowseCategory.DRAMAS -> Icons.Rounded.AutoStories
-        BrowseCategory.CATEGORIES -> Icons.Rounded.Category
-    }
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f), shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(17.dp),
-        )
-        Text(
-            text = stringResource(category.labelRes),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
-    }
-}
-
-// ---------------------------------------------------------------- language & genre shortcuts
-
-/**
- * One horizontal shortcut row (languages or drama genres). Values are already filtered to what the
- * catalogue holds, so every tile opens a non-empty Browse result; the row is hidden when empty.
- */
-@Composable
-private fun HomeFacetRow(
-    label: String,
-    values: List<String>,
-    itemLabel: (String) -> String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 2.dp),
-        )
-        LazyRow(
-            modifier = Modifier.semantics { contentDescription = label },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 2.dp),
-        ) {
-            items(values, key = { it }, contentType = { "facet" }) { value ->
-                FacetTile(text = itemLabel(value), onClick = { onSelect(value) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun FacetTile(text: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(50)
     Box(
         modifier = Modifier
+            .heightIn(min = 36.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f), shape)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = text,
+            text = stringResource(category.labelRes),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -738,7 +601,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.shelfHeader(
             subtitle = subtitle,
             actionLabel = actionLabel,
             onAction = onAction,
-            modifier = Modifier.padding(top = 12.dp),
+            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }
@@ -766,129 +629,129 @@ private fun <T> androidx.compose.foundation.lazy.grid.LazyGridScope.shelfRail(
     }
 }
 
-// ---------------------------------------------------------------- hero
+// ---------------------------------------------------------------- top bar
 
-/**
- * Top-anchored billboard: the card is flush with the status bar and carries the only two entry
- * points that are not in the bottom bar (drawer, search).
- *
- * The artwork is dark in every theme, so all copy here is [AnimoPalette.onHero] rather than a
- * colour-scheme role — that pair is what keeps light mode legible.
- */
+/** Carries the entry points that are not in the bottom bar: drawer, search and downloads. */
 @Composable
-private fun HomeHero(
-    counts: CatalogueCounts,
+private fun HomeTopBar(
     onOpenDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenDownloads: () -> Unit = {},
-    onOpenBrowse: () -> Unit,
+    onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(HeroHeight)
-            .clip(shape)
-            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), shape),
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        BrandHero(
-            modifier = Modifier.fillMaxWidth(),
-            height = HeroHeight,
-            cornerRadius = 0.dp,
+        IconButton(onClick = onOpenDrawer) {
+            Icon(Icons.Rounded.Menu, contentDescription = stringResource(R.string.ui_drawer_open))
+        }
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 4.dp),
         )
-        Box(Modifier.matchParentSize().background(AnimoPalette.heroScrim))
-        Column(
-            modifier = Modifier
-                .matchParentSize()
-                .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HeroIconButton(onClick = onOpenDrawer, icon = Icons.Rounded.Menu, label = stringResource(R.string.ui_drawer_open))
-                Spacer(Modifier.weight(1f))
-                HeroIconButton(onClick = onOpenDownloads, icon = Icons.Rounded.Download, label = stringResource(R.string.ui_downloads_title))
-                HeroIconButton(onClick = onOpenSearch, icon = Icons.Rounded.Search, label = stringResource(R.string.ui_home_search))
-            }
-            Spacer(Modifier.weight(1f))
-            Column(Modifier.padding(start = 10.dp)) {
-                Text(
-                    text = stringResource(R.string.ui_home_hero_eyebrow),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AnimoPalette.accent,
-                )
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.displaySmall,
-                    color = AnimoPalette.onHero,
-                )
-                Text(
-                    text = if (counts.total > 0) {
-                        stringResource(
-                            R.string.ui_home_hero_counts,
-                            formatCount(counts.original),
-                            formatCount(counts.hindi),
-                        )
-                    } else {
-                        stringResource(R.string.app_tagline)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AnimoPalette.onHeroSecondary,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                HeroBrowsePill(
-                    label = stringResource(R.string.ui_home_browse_all),
-                    onClick = onOpenBrowse,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            }
+        IconButton(onClick = onOpenSearch) {
+            Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.ui_home_search))
+        }
+        IconButton(onClick = onOpenDownloads) {
+            Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.ui_downloads_title))
         }
     }
 }
 
-@Composable
-private fun HeroIconButton(
-    onClick: () -> Unit,
-    icon: ImageVector,
-    label: String,
-) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(AnimoPalette.posterBadgeBg),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = AnimoPalette.onHero,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
+// ---------------------------------------------------------------- continue watching
 
+/**
+ * The most recent title as a large card with its progress and a Resume button.
+ *
+ * The copy sits on artwork, so it uses the theme-independent on-poster colours.
+ */
 @Composable
-private fun HeroBrowsePill(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
+private fun ContinueHeroCard(
+    item: ContinueWatchingItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    val art = item.anime.background.ifBlank { item.anime.poster }
+    val fraction = item.fraction
+    val episode = if (item.episodeNumber > 0) {
+        stringResource(R.string.home_continue_episode, item.episodeNumber)
+    } else {
+        null
+    }
+    val timeLeft = if (fraction != null) {
+        val minutes = ((item.durationMs - item.positionMs) / 60_000L).coerceAtLeast(1L).toInt()
+        stringResource(R.string.home_continue_left, minutes)
+    } else {
+        null
+    }
+    val meta = listOfNotNull(episode, timeLeft).joinToString(" · ")
+
+    Box(
         modifier = modifier
-            .clip(CircleShape)
-            .background(AnimoPalette.accent.copy(alpha = 0.92f))
-            .border(1.dp, AnimoPalette.onHero.copy(alpha = 0.14f), CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .fillMaxWidth()
+            .heightIn(min = ContinueHeroHeight)
+            .clip(shape)
+            .background(AnimoPalette.posterPlaceholder)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.BottomStart,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = AnimoPalette.onAccent,
-        )
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = AnimoPalette.onAccent,
-            modifier = Modifier.size(16.dp),
-        )
+        if (art.isNotBlank()) {
+            AsyncImage(
+                model = art,
+                contentDescription = stringResource(R.string.ui_content_desc_backdrop, item.anime.title),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.45f)))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = item.anime.title,
+                style = MaterialTheme.typography.titleLarge,
+                color = AnimoPalette.onPoster,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (meta.isNotEmpty()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AnimoPalette.onPoster,
+                    maxLines = 1,
+                )
+            }
+            if (fraction != null) {
+                LinearProgressIndicator(
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = AnimoPalette.onPoster.copy(alpha = 0.25f),
+                )
+            }
+            Button(onClick = onClick) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.action_resume),
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+        }
     }
 }
 
@@ -970,6 +833,8 @@ private fun SyncBanner(progress: SyncProgress) {
                 )
             }
             LinearProgressIndicator(
+                gapSize = 0.dp,
+                drawStopIndicator = {},
                 progress = { fraction },
                 modifier = Modifier
                     .fillMaxWidth()

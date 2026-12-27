@@ -22,13 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
 /**
- * First-paint skeleton with the same geometry as [HomeScreen]: flush hero, three shelf headers and
- * a poster rail under each. Nothing is tappable, so the shimmer is the only motion on screen.
+ * First-paint skeleton with the same geometry as [HomeScreen]: top bar, chip row, the large
+ * continue-watching card, then shelf headers with a poster rail under each. Nothing is tappable, so the shimmer is the only motion on screen.
  */
 @Composable
 fun HomeSkeleton(modifier: Modifier = Modifier) {
@@ -49,15 +50,39 @@ fun HomeSkeleton(modifier: Modifier = Modifier) {
         userScrollEnabled = false,
     ) {
         item {
+            Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
+                Box(
+                    Modifier
+                        .width(96.dp)
+                        .height(24.dp)
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .background(tileColor),
+                )
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(4) {
+                    Box(
+                        Modifier
+                            .width(76.dp)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(tileColor),
+                    )
+                }
+            }
+        }
+        item {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(208.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .height(188.dp)
+                    .clip(RoundedCornerShape(20.dp))
                     .background(tileColor),
             )
         }
-        items(count = 3) {
+        items(count = 2) {
             androidx.compose.foundation.layout.Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -74,7 +99,7 @@ fun HomeSkeleton(modifier: Modifier = Modifier) {
                     repeat(3) {
                         Box(
                             Modifier
-                                .width(116.dp)
+                                .width(112.dp)
                                 .aspectRatio(2f / 3f)
                                 .clip(MaterialTheme.shapes.medium)
                                 .background(tileColor),

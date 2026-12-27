@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,9 @@ import com.animo.app.ui.theme.AnimoTheme
 
 private const val MIN_YEAR = 1900
 private const val MAX_YEAR = 2100
+
+/** How many values a long facet list shows before "More". */
+private const val COLLAPSED_CHIPS = 6
 
 /**
  * Decade chips map onto the same two bounds the numeric inputs write:
@@ -276,7 +280,7 @@ internal fun FilterSheetBody(
         ) {
             // Catalogue kind comes first: it is the only axis every provider can be mapped onto,
             // so "movies" or "series" is a narrower question than any genre.
-            SheetSection(title = stringResource(R.string.browse_kind)) {
+            SheetSection(title = stringResource(R.string.home_filter_type)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -292,172 +296,6 @@ internal fun FilterSheetBody(
                                     filters.kinds + kind
                                 }
                                 onFiltersChange(filters.copy(kinds = next))
-                            },
-                        )
-                    }
-                }
-            }
-
-            SheetSection(title = stringResource(R.string.browse_genre)) {
-                if (facets.genres.isEmpty()) {
-                    FacetHint()
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        facets.genres.forEach { genre ->
-                            FacetChip(
-                                label = genre,
-                                selected = genre in filters.genres,
-                                onClick = {
-                                    val next = if (genre in filters.genres) {
-                                        filters.genres - genre
-                                    } else {
-                                        filters.genres + genre
-                                    }
-                                    onFiltersChange(filters.copy(genres = next))
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            SheetSection(title = stringResource(R.string.browse_year)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Decades.forEach { decade ->
-                        val active = filters.yearFrom == decade.from && filters.yearTo == decade.to
-                        FacetChip(
-                            label = stringResource(decade.labelRes),
-                            selected = active,
-                            onClick = {
-                                onFiltersChange(
-                                    if (active) {
-                                        filters.copy(yearFrom = null, yearTo = null)
-                                    } else {
-                                        filters.copy(yearFrom = decade.from, yearTo = decade.to)
-                                    },
-                                )
-                            },
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    YearInput(
-                        label = stringResource(R.string.browse_year_from),
-                        value = filters.yearFrom,
-                        onChange = { onFiltersChange(filters.copy(yearFrom = it)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    YearInput(
-                        label = stringResource(R.string.browse_year_to),
-                        value = filters.yearTo,
-                        onChange = { onFiltersChange(filters.copy(yearTo = it)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            SheetSection(title = stringResource(R.string.browse_type)) {
-                if (facets.types.isEmpty()) {
-                    FacetHint()
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        facets.types.forEach { type ->
-                            FacetChip(
-                                label = type,
-                                selected = filters.type == type,
-                                onClick = {
-                                    onFiltersChange(
-                                        filters.copy(type = if (filters.type == type) null else type),
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Language is a catalogue axis, not an audio-track one, so it sits next to the format
-            // chips. Hidden entirely when the catalogue states none — an empty chip row would read
-            // as a broken control rather than "no data".
-            if (facets.languages.isNotEmpty()) {
-                SheetSection(title = stringResource(R.string.browse_language)) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        // Sorted by the rendered label, so the row order is stable whatever order
-                        // the DAO emitted the codes in.
-                        facets.languages
-                            .sortedBy { languageLabel(it) }
-                            .forEach { code ->
-                                FacetChip(
-                                    label = languageLabel(code),
-                                    selected = code in filters.languages,
-                                    onClick = {
-                                        val next = if (code in filters.languages) {
-                                            filters.languages - code
-                                        } else {
-                                            filters.languages + code
-                                        }
-                                        onFiltersChange(filters.copy(languages = next))
-                                    },
-                                )
-                            }
-                    }
-                }
-            }
-
-            // Production country is a different question from audio language: a Korean drama
-            // dubbed in Hindi has language=hi and country=KR. Chips come from the catalogue itself,
-            // so a country with no rows is never offered.
-            if (facets.countries.isNotEmpty()) {
-                SheetSection(title = stringResource(R.string.browse_country)) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        facets.countries
-                            .sortedBy { countryLabel(it) }
-                            .forEach { code ->
-                                FacetChip(
-                                    label = countryLabel(code),
-                                    selected = code in filters.countries,
-                                    onClick = {
-                                        val next = if (code in filters.countries) {
-                                            filters.countries - code
-                                        } else {
-                                            filters.countries + code
-                                        }
-                                        onFiltersChange(filters.copy(countries = next))
-                                    },
-                                )
-                            }
-                    }
-                }
-            }
-
-            SheetSection(title = stringResource(R.string.browse_status)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    BROWSE_STATUS_VALUES.forEach { status ->
-                        FacetChip(
-                            label = statusLabel(status),
-                            selected = filters.status == status,
-                            onClick = {
-                                onFiltersChange(
-                                    filters.copy(status = if (filters.status == status) null else status),
-                                )
                             },
                         )
                     }
@@ -507,6 +345,131 @@ internal fun FilterSheetBody(
                         checked = filters.hindiOnly,
                         onCheckedChange = { onFiltersChange(filters.copy(hindiOnly = it)) },
                     )
+                }
+            }
+
+            // Hidden entirely when the catalogue states no language — an empty chip row would read
+            // as a broken control rather than "no data".
+            if (facets.languages.isNotEmpty()) {
+                SheetSection(title = stringResource(R.string.home_filter_language)) {
+                    CollapsibleChips(
+                        // Sorted by the rendered label, so the row order is stable whatever order
+                        // the DAO emitted the codes in.
+                        values = facets.languages.sortedBy { languageLabel(it) },
+                        selected = filters.languages,
+                        itemLabel = ::languageLabel,
+                        moreLabel = stringResource(R.string.home_filter_more),
+                        onSelectionChange = { onFiltersChange(filters.copy(languages = it)) },
+                    )
+                }
+            }
+
+            SheetSection(title = stringResource(R.string.browse_genre)) {
+                if (facets.genres.isEmpty()) {
+                    FacetHint()
+                } else {
+                    CollapsibleChips(
+                        values = facets.genres,
+                        selected = filters.genres,
+                        itemLabel = { it },
+                        moreLabel = stringResource(R.string.home_filter_more),
+                        onSelectionChange = { onFiltersChange(filters.copy(genres = it)) },
+                    )
+                }
+            }
+
+            // Production country is a different question from audio language: a Korean drama
+            // dubbed in Hindi has language=hi and country=KR. Chips come from the catalogue itself,
+            // so a country with no rows is never offered.
+            if (facets.countries.isNotEmpty()) {
+                SheetSection(title = stringResource(R.string.browse_country)) {
+                    CollapsibleChips(
+                        values = facets.countries.sortedBy { countryLabel(it) },
+                        selected = filters.countries,
+                        itemLabel = ::countryLabel,
+                        moreLabel = stringResource(R.string.home_filter_all_countries),
+                        onSelectionChange = { onFiltersChange(filters.copy(countries = it)) },
+                    )
+                }
+            }
+
+            SheetSection(title = stringResource(R.string.browse_year)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Decades.forEach { decade ->
+                        val active = filters.yearFrom == decade.from && filters.yearTo == decade.to
+                        FacetChip(
+                            label = stringResource(decade.labelRes),
+                            selected = active,
+                            onClick = {
+                                onFiltersChange(
+                                    if (active) {
+                                        filters.copy(yearFrom = null, yearTo = null)
+                                    } else {
+                                        filters.copy(yearFrom = decade.from, yearTo = decade.to)
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    YearInput(
+                        label = stringResource(R.string.browse_year_from),
+                        value = filters.yearFrom,
+                        onChange = { onFiltersChange(filters.copy(yearFrom = it)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    YearInput(
+                        label = stringResource(R.string.browse_year_to),
+                        value = filters.yearTo,
+                        onChange = { onFiltersChange(filters.copy(yearTo = it)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            SheetSection(title = stringResource(R.string.home_filter_format)) {
+                if (facets.types.isEmpty()) {
+                    FacetHint()
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        facets.types.forEach { type ->
+                            FacetChip(
+                                label = type,
+                                selected = filters.type == type,
+                                onClick = {
+                                    onFiltersChange(
+                                        filters.copy(type = if (filters.type == type) null else type),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            SheetSection(title = stringResource(R.string.browse_status)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BROWSE_STATUS_VALUES.forEach { status ->
+                        FacetChip(
+                            label = statusLabel(status),
+                            selected = filters.status == status,
+                            onClick = {
+                                onFiltersChange(
+                                    filters.copy(status = if (filters.status == status) null else status),
+                                )
+                            },
+                        )
+                    }
                 }
             }
 
@@ -593,6 +556,48 @@ private fun SheetSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         content()
+    }
+}
+
+/**
+ * Multi-select chips that start with the first few values (plus anything already selected, so an
+ * active filter is never hidden) and expand to the full list on demand.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CollapsibleChips(
+    values: List<String>,
+    selected: Set<String>,
+    itemLabel: (String) -> String,
+    moreLabel: String,
+    onSelectionChange: (Set<String>) -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val visible = if (expanded) {
+        values
+    } else {
+        values.filterIndexed { index, value -> index < COLLAPSED_CHIPS || value in selected }
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        visible.forEach { value ->
+            FacetChip(
+                label = itemLabel(value),
+                selected = value in selected,
+                onClick = {
+                    onSelectionChange(if (value in selected) selected - value else selected + value)
+                },
+            )
+        }
+        if (values.size > COLLAPSED_CHIPS) {
+            FacetChip(
+                label = if (expanded) stringResource(R.string.home_filter_less) else moreLabel,
+                selected = false,
+                onClick = { expanded = !expanded },
+            )
+        }
     }
 }
 

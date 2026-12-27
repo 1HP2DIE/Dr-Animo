@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copy for the simplified Home and Browse screens, including the filter sheet. -->
+<resources>
+    <string name="home_continue_episode">Episode %1$d</string>
+    <string name="home_continue_left">%1$d min left</string>
+
+    <string name="home_browse_title">Browse</string>
+
+    <string name="home_filter_type">Type</string>
+    <string name="home_filter_language">Language</string>
+    <string name="home_filter_format">Format</string>
+    <string name="home_filter_more">More</string>
+    <string name="home_filter_less">Less</string>
+    <string name="home_filter_all_countries">All countries</string>
+</resources>
