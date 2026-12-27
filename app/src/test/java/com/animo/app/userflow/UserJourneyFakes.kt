@@ -395,6 +395,22 @@ class InMemoryCatalogue : AnimeRepository {
         }
     }
 
+    override suspend fun setWatched(animeId: Int, episodeIds: List<Long>, watched: Boolean) {
+        synchronized(gate) {
+            val ids = episodeIds.toSet()
+            val durations = _progress.value.filter { it.episodeId in ids }.associate { it.episodeId to it.durationMs }
+            val kept = _progress.value.filterNot { it.episodeId in ids }
+            _progress.value = if (!watched) {
+                kept
+            } else {
+                kept + episodeIds.map { id ->
+                    val duration = durations[id]?.takeIf { it > 0L } ?: 1L
+                    ProgressEntity(id, animeId, duration, duration, clock.incrementAndGet())
+                }
+            }
+        }
+    }
+
     override suspend fun progressFor(episodeId: Long): Long =
         _progress.value.firstOrNull { it.episodeId == episodeId }?.positionMs ?: 0L
 

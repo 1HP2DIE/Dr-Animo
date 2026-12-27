@@ -65,6 +65,17 @@ interface ProgressDao {
     @Upsert
     suspend fun upsert(entity: ProgressEntity)
 
+    @Upsert
+    suspend fun upsertAll(entities: List<ProgressEntity>)
+
+    /** Callers chunk [episodeIds]: SQLite limits the number of bound variables per statement. */
+    @Query("SELECT * FROM progress WHERE episodeId IN (:episodeIds)")
+    suspend fun rowsFor(episodeIds: List<Long>): List<ProgressEntity>
+
+    /** Callers chunk [episodeIds], as for [rowsFor]. */
+    @Query("DELETE FROM progress WHERE episodeId IN (:episodeIds)")
+    suspend fun clearEpisodes(episodeIds: List<Long>)
+
     @Query("SELECT positionMs FROM progress WHERE episodeId = :episodeId")
     suspend fun positionFor(episodeId: Long): Long?
 

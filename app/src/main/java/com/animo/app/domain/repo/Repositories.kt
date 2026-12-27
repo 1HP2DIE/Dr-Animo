@@ -58,6 +58,13 @@ interface AnimeRepository {
     suspend fun progressFor(episodeId: Long): Long
 
     /**
+     * Marks episodes of [animeId] by hand. Watched rows sit at 100% (keeping a known duration) and
+     * get an `updatedAt` that increases in list order, so pass [episodeIds] in ascending episode
+     * order. Unwatched deletes the progress rows.
+     */
+    suspend fun setWatched(animeId: Int, episodeIds: List<Long>, watched: Boolean)
+
+    /**
      * The progress row with the newest `updatedAt` for [animeId], or `null` when nothing was watched.
      *
      * Resume must follow the most recently watched episode, not the highest-numbered one with any

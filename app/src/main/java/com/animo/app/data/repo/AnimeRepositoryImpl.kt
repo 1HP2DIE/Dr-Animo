@@ -508,6 +508,34 @@ class AnimeRepositoryImpl(
     override suspend fun progressFor(episodeId: Long): Long =
         progressDao.positionFor(episodeId) ?: 0L
 
+    override suspend fun setWatched(animeId: Int, episodeIds: List<Long>, watched: Boolean) {
+        if (episodeIds.isEmpty()) return
+        // One transaction, so the progress flows emit once for the whole batch.
+        db.withTransaction {
+            val chunks = episodeIds.chunked(SQL_VARIABLE_CHUNK)
+            if (!watched) {
+                chunks.forEach { progressDao.clearEpisodes(it) }
+                return@withTransaction
+            }
+            val durations = chunks.flatMap { progressDao.rowsFor(it) }.associate { it.episodeId to it.durationMs }
+            // Ends at "now", so nothing is stamped in the future.
+            val base = System.currentTimeMillis() - (episodeIds.size - 1)
+            progressDao.upsertAll(
+                episodeIds.mapIndexed { index, episodeId ->
+                    // An unknown length becomes 1 ms: position = duration still reads as finished.
+                    val duration = durations[episodeId]?.takeIf { it > 0L } ?: 1L
+                    ProgressEntity(
+                        episodeId = episodeId,
+                        animeId = animeId,
+                        positionMs = duration,
+                        durationMs = duration,
+                        updatedAt = base + index,
+                    )
+                },
+            )
+        }
+    }
+
     /**
      * One indexed lookup (`progress` is indexed on `animeId`, ordered by `updatedAt DESC LIMIT 1`),
      * matching the continue-watching query's idea of "last touched".
@@ -522,5 +550,10 @@ class AnimeRepositoryImpl(
     /** Wipes the catalog (settings "clear cache"). Progress rows survive in their own table. */
     suspend fun clearCatalog() {
         db.withTransaction { animeDao.deleteAll() }
+    }
+
+    private companion object {
+        /** Under SQLite's 999 bound-variable limit on older Android. */
+        const val SQL_VARIABLE_CHUNK = 900
     }
 }

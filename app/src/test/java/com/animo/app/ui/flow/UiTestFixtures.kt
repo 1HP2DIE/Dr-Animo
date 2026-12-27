@@ -192,6 +192,15 @@ class FakeAnimeRepository(
     override suspend fun progressFor(episodeId: Long): Long =
         progressByAnime.values.flatMap { it.entries }.firstOrNull { it.key == episodeId }?.value?.positionMs ?: 0L
 
+    override suspend fun setWatched(animeId: Int, episodeIds: List<Long>, watched: Boolean) {
+        val current = progressByAnime[animeId].orEmpty()
+        progressByAnime[animeId] = if (watched) {
+            current + episodeIds.associateWith { EpisodeProgress(positionMs = 1L, durationMs = 1L) }
+        } else {
+            current - episodeIds.toSet()
+        }
+    }
+
     private fun applyFilters(rows: List<Anime>, query: String, filters: Filters): List<Anime> {
         val needle = query.trim().lowercase(Locale.US)
         val filtered = rows.filter { anime ->

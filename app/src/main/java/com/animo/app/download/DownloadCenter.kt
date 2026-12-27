@@ -53,7 +53,7 @@ class DownloadCenter(
 ) {
     private val store = DownloadStore(File(context.filesDir, "downloads.json"))
 
-    /** Lifetime of the app, for upkeep that no screen owns. */
+    /** Lifetime of the app, for upkeep and batch queueing that no screen owns. */
     private val maintenance = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + Dispatchers.IO,
     )
@@ -178,6 +178,31 @@ class DownloadCenter(
             ),
         )
         schedule(id)
+        }
+    }
+
+    /**
+     * Queues [episodes] one after another with the automatic server and subtitle choice, in
+     * [preferredAudio] when the episode offers it. Runs on the app-lifetime scope, so leaving the
+     * screen does not stop it. Episodes already downloaded, queued or running are skipped, and one
+     * that fails does not stop the rest.
+     */
+    fun enqueueMany(anime: Anime, episodes: List<Episode>, preferredAudio: AudioTrack, targetHeight: Int) {
+        maintenance.launch {
+            episodes.forEach { episode ->
+                try {
+                    if (entriesFor(episode.id).any { it.status != DownloadStatus.FAILED }) return@forEach
+                    val languages = languages(anime.id, episode)
+                    val language = languages.firstOrNull { it.key == preferredAudio.name }
+                        ?: languages.firstOrNull()
+                        ?: return@forEach
+                    enqueue(anime, episode, DownloadRequest(language, language.sources.first(), targetHeight, null))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    AppLog.w("could not queue episode ${episode.id}", error)
+                }
+            }
         }
     }
 
