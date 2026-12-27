@@ -24,6 +24,8 @@ import com.animo.app.domain.model.Providers
  * ## What is carried forward
  * [previous] is the stored row's state. `detailFetchedAt` and a larger known `episodeCount` belong
  * to the detail pass and must survive a listing upsert — the same rule the other catalogues follow.
+ * Genres, language and description are written later by the title-metadata backfill (IMDb +
+ * Cinemeta) and also ride through [keepingEnrichment], so a re-listing never erases them.
  */
 internal object KisskhRows {
 

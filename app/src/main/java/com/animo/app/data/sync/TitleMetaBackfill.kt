@@ -111,8 +111,8 @@ class TitleMetaBackfill(
     }
 
     companion object {
-        /** One run's ceiling; two small requests per row keep a full batch around a minute. */
-        const val DEFAULT_LIMIT = 60
+        /** One run's ceiling; two small requests per row put a full batch around two minutes. */
+        const val DEFAULT_LIMIT = 120
 
         const val DEFAULT_ROW_PAUSE_MS = 120L
 

@@ -16,18 +16,21 @@ import com.animo.app.domain.model.Providers
  * against the real fixture without a database, a coroutine or a network.
  *
  * ## What a card can and cannot fill
- * A listing card carries a page path, a title, sometimes a year, a poster and an `[Action,Thriller]`
- * tag block. It carries **no** storyline, status, score or episode count. Every absent column is
- * written as absent (`""`, `null`, `0`) instead of a plausible default: `statusNorm =
- * "finished_airing"` for a title that is still running is a lie the filter sheet would then offer,
- * and a guessed year poisons the year facet. `description` stays empty until a detail refresh — the
- * syncer is deliberately one request per listing page, never one per title.
+ * A listing card carries a page path, a title, sometimes a year, a poster and a `[bracketed]` note
+ * that reads like release-print text (`ORG Hindi`, `Ep 01-16 Completed`) rather than genres — no
+ * card measured from the live index carried a real genre there. So `genres` is written as `""`
+ * and filled later by the title-metadata backfill (IMDb + Cinemeta), which also owns `language`
+ * and `description`. The card carries **no** storyline, status, score or episode count; every
+ * absent column is written as absent (`""`, `null`, `0`) instead of a plausible default: a
+ * guessed year poisons the year facet. The syncer is deliberately one request per listing page,
+ * never one per title.
  *
  * ## What is carried forward
  * [previous] is the stored row's state. `detailFetchedAt` and `episodeCount` are the detail pass's
  * property (it is what [com.animo.app.data.local.dao.AnimeDao.updateDetailMeta] writes), so a
- * listing upsert — which rewrites the whole row — must not reset them. Same rule the original
- * ingest and the Hindi catalogues follow.
+ * listing upsert — which rewrites the whole row — must not reset them. Enriched metadata
+ * (genres/language/description stamped by the backfill) rides through
+ * [keepingEnrichment] for the same reason.
  */
 internal object MovieLinkRows {
 
