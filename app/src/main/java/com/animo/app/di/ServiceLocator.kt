@@ -534,6 +534,31 @@ object ServiceLocator {
         limit: Int = com.animo.app.data.sync.AnimeTmdbBackfill.DEFAULT_LIMIT,
     ): Int = animeTmdbBackfill.backfill(limit)
 
+    /** Keyless title metadata resolver: IMDb suggestion → Cinemeta meta (genres, country). */
+    private val titleMetaResolver: com.animo.app.player.tmdb.TitleMetaResolver by lazy {
+        com.animo.app.player.tmdb.TitleMetaResolver(client = httpClient, log = AppLog::d)
+    }
+
+    /** Fills genres/language/description onto drama rows (MovieLink, KissKH); budgeted per call. */
+    val titleMetaBackfill: com.animo.app.data.sync.TitleMetaBackfill by lazy {
+        com.animo.app.data.sync.TitleMetaBackfill.fromDao(
+            dao = animeDao,
+            lookup = { target ->
+                titleMetaResolver.resolve(
+                    titles = listOf(target.title),
+                    year = target.year,
+                    isSeries = target.isSeries,
+                )
+            },
+            log = AppLog::d,
+        )
+    }
+
+    /** On-demand metadata backfill for drama rows; returns how many rows were enriched. */
+    suspend fun backfillTitleMeta(
+        limit: Int = com.animo.app.data.sync.TitleMetaBackfill.DEFAULT_LIMIT,
+    ): Int = titleMetaBackfill.backfill(limit)
+
     /**
      * Recovers a working poster for a row whose catalogue image 404s: looks the title up on IMDb's
      * keyless suggestion endpoint and writes the image URL back onto the row, so the card reloads.

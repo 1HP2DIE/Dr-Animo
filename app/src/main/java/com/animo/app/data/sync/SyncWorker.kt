@@ -78,6 +78,11 @@ class SyncWorker(
             return retryOrFail()
         }
 
+        // Drama catalogues publish no genres and (KissKH) no country at all, so a bounded batch is
+        // enriched from the keyless IMDb → Cinemeta bridge. Empty queue = one cheap query.
+        val enriched = runCatching { ServiceLocator.backfillTitleMeta() }.getOrDefault(0)
+        if (enriched > 0) AppLog.i("nightly sync: title metadata enriched for $enriched drama rows")
+
         if (Providers.ORIGINAL !in synced) {
             AppLog.i(
                 "nightly sync finished: ${synced.size}/${providerIds.size} providers synced, " +

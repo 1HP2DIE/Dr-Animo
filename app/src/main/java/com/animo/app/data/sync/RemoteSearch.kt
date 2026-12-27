@@ -103,7 +103,7 @@ class RemoteSearch(
             row.copy(
                 episodeCount = maxOf(row.episodeCount, existing?.episodeCount ?: 0),
                 detailFetchedAt = existing?.detailFetchedAt ?: row.detailFetchedAt,
-            )
+            ).keepingEnrichment(existing)
         }
         if (accepted.isEmpty()) return 0
         return try {

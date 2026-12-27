@@ -126,6 +126,20 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
 }
 
 /**
+ * v7 → v8: adds `anime.metaFetchedAt`, the queue stamp of the drama metadata backfill.
+ *
+ * Additive and nullable: every existing row starts un-attempted (`NULL`), so the next backfill run
+ * enriches the titles that are already on the device instead of waiting for a resync. Nothing else
+ * changes — the enriched data itself lands in the existing `genres`, `language`, `description`,
+ * `imdbId` and `tmdbId` columns.
+ */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `anime` ADD COLUMN `metaFetchedAt` INTEGER")
+    }
+}
+
+/**
  * Reads `id, title` first and writes afterwards: executing the `UPDATE` while the cursor is still
  * open on `anime` would reset it. Each write also fires Room's external-content FTS trigger, which
  * re-inserts the indexed columns for that rowid — harmless, and bounded by the catalogue size

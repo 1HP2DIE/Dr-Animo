@@ -105,7 +105,10 @@ internal object MovieLinkRows {
             source = SOURCE,
             sId = 0L,
             backgroundImage = "",
-            genres = Normalize.joinCsv(card.tags),
+            // The listing's `[brackets]` are release stamps ("ORG Hindi", "Ep 01-16 Completed",
+            // "The Best Quality"), not genres — every real genre chip measured from them was noise.
+            // Genres come from the metadata backfill (IMDb + Cinemeta), which also owns language.
+            genres = "",
             studios = "",
             producers = "",
             type = Normalize.normalizeType(kind) ?: kind,
@@ -125,6 +128,6 @@ internal object MovieLinkRows {
             // is the bulk of the catalogue; the Tamil/Telugu exceptions say so in the title.
             language = Providers.languageFromTitle(card.title)
                 ?: Providers.MOVIE_LINK_SPEC.defaultLanguage,
-        )
+        ).keepingEnrichment(previous)
     }
 }

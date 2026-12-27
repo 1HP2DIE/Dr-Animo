@@ -112,4 +112,11 @@ data class AnimeEntity(
 
     /** IMDb id (`tt…`) when the catalogue knows it; carried alongside [tmdbId]. */
     val imdbId: String? = null,
+
+    /**
+     * Epoch seconds of the title-metadata backfill attempt (genres/language/description enriched
+     * from IMDb + Cinemeta). `null` means "not attempted yet" and is the queue predicate; a
+     * confirmed miss is stamped as well, so the queue drains without a cursor.
+     */
+    val metaFetchedAt: Long? = null,
 )

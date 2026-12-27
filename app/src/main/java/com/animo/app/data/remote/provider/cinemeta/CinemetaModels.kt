@@ -44,6 +44,11 @@ data class CinemetaMeta(
     val tmdbId: Int?,
     val slug: String,
     val videos: List<CinemetaVideo>,
+    /**
+     * Production country(s) as published (`"South Korea"`, `"Japan"`, `"India"`). Empty when the
+     * meta does not state one; used to derive the language of origin for drama rows.
+     */
+    val country: String = "",
 ) {
     val isSeries: Boolean get() = type.equals("series", ignoreCase = true)
 

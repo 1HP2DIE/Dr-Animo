@@ -109,9 +109,10 @@ internal object KisskhRows {
             originUrl = originOf(card),
             providerId = Providers.KISSKH,
             contentKind = contentKind.name,
-            // The catalogue spans several countries and does not state a per-row language, so null
-            // keeps it out of language filters instead of guessing one.
+            // The catalogue spans several countries and does not state a per-row language. The
+            // metadata backfill fills language (from the production country) and genres later; a
+            // null here simply means "not stated yet", never a guess.
             language = null,
-        )
+        ).keepingEnrichment(previous)
     }
 }

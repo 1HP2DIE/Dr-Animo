@@ -43,6 +43,28 @@ data class SlugStamp(
     val slug: String,
     val episodeCount: Int,
     val detailFetchedAt: Long?,
+    /**
+     * Enriched metadata written by `TitleMetaBackfill`. A catalogue page upsert rewrites the whole
+     * row, so these travel with the stamp and `keepingEnrichment` puts them back.
+     */
+    val genres: String = "",
+    val language: String? = null,
+    val description: String = "",
+    val metaFetchedAt: Long? = null,
+)
+
+/**
+ * One drama-catalogue row the title-metadata backfill may enrich. [contentKind] is the stored
+ * enum name; [language] is the current value so the backfill can tell a provider default from an
+ * explicitly detected language.
+ */
+data class MetaTargetRow(
+    val id: Int,
+    val title: String,
+    val year: Int?,
+    val contentKind: String,
+    val providerId: String,
+    val language: String?,
 )
 
 /**
@@ -192,7 +214,10 @@ interface AnimeDao {
      * [SlugStamp]s for the ids a hash-derived writer is about to upsert. Empty [ids] → empty list,
      * same rule as [stampsFor].
      */
-    @Query("SELECT id, slug, episodeCount, detailFetchedAt FROM anime WHERE id IN (:ids)")
+    @Query(
+        "SELECT id, slug, episodeCount, detailFetchedAt, genres, language, description, metaFetchedAt " +
+            "FROM anime WHERE id IN (:ids)",
+    )
     suspend fun slugStampsFor(ids: List<Int>): List<SlugStamp>
 
     @Query("SELECT updatedAtEpoch FROM anime WHERE id = :id")
@@ -336,4 +361,43 @@ interface AnimeDao {
     /** Writes the mapped external ids onto one anime row; a null IMDb id leaves any stored one. */
     @Query("UPDATE anime SET tmdbId = :tmdbId, imdbId = COALESCE(:imdbId, imdbId) WHERE id = :id")
     suspend fun updateTmdb(id: Int, tmdbId: Int, imdbId: String?)
+
+    // ---------------------------------------------------------------- title metadata backfill
+
+    /**
+     * Drama-catalogue rows the metadata backfill has not attempted yet. `metaFetchedAt IS NULL` is
+     * the whole queue: a saved row is stamped, a confirmed miss is stamped too, so the pass always
+     * moves forward without a cursor.
+     */
+    @Query(
+        "SELECT id, title, year, contentKind, providerId, language FROM anime " +
+            "WHERE providerId IN ('movielink', 'kisskh') AND metaFetchedAt IS NULL " +
+            "ORDER BY updatedAtEpoch DESC, id DESC LIMIT :limit",
+    )
+    suspend fun rowsAwaitingMeta(limit: Int): List<MetaTargetRow>
+
+    /**
+     * Writes one enriched row. Genres and description are overwritten (the listing values are
+     * empty or release-print noise); `year` only fills a blank; the external ids never erase a
+     * stored one.
+     */
+    @Query(
+        "UPDATE anime SET genres = :genres, language = :language, description = :description, " +
+            "year = COALESCE(year, :year), imdbId = COALESCE(:imdbId, imdbId), " +
+            "tmdbId = COALESCE(:tmdbId, tmdbId), metaFetchedAt = :fetchedAt WHERE id = :id",
+    )
+    suspend fun updateMeta(
+        id: Int,
+        genres: String,
+        language: String?,
+        description: String,
+        year: Int?,
+        imdbId: String?,
+        tmdbId: Int?,
+        fetchedAt: Long,
+    )
+
+    /** Stamps a row the services do not know, so it leaves the queue without writing metadata. */
+    @Query("UPDATE anime SET metaFetchedAt = :fetchedAt WHERE id = :id")
+    suspend fun markMetaFetched(id: Int, fetchedAt: Long)
 }

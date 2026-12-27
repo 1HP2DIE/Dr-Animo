@@ -126,6 +126,13 @@ class ProvidersViewModel : ViewModel() {
                     update(providerId) { it.copy(done = done, total = total) }
                 }
             }.fold(onSuccess = { it }, onFailure = { Result.failure<Int>(it) })
+            // Drama rows publish no genres and (KissKH) no country; a finished catalogue sync is
+            // the natural moment to enrich the first bounded batch so genre and language
+            // shortcuts fill in without waiting for the nightly tick. Swallowed: the sync result
+            // above is what the row reports.
+            if (result.isSuccess && providerId in DRAMA_PROVIDERS) {
+                runCatching { ServiceLocator.backfillTitleMeta() }
+            }
             // A finished sync is the only moment the row count is known to be current.
             val count = runCatching { wire.countFor(providerId) }.getOrNull()
             update(providerId) {
@@ -179,6 +186,9 @@ class ProvidersViewModel : ViewModel() {
 }
 
 private const val UNAVAILABLE_MESSAGE = "Sync is unavailable in this build."
+
+/** Catalogues whose rows the title-metadata backfill enriches (genres, language, description). */
+private val DRAMA_PROVIDERS = setOf(Providers.MOVIE_LINK, Providers.KISSKH)
 
 private fun wireOrNull(): ProviderSync? = runCatching { ServiceLocator.providerSync }.getOrNull()
 

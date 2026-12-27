@@ -90,6 +90,7 @@ object CinemetaWire {
             tmdbId = obj.int("moviedb_id"),
             slug = obj.str("slug") ?: "",
             videos = videos,
+            country = obj.strings("country").joinToString(", "),
         )
     }
 
