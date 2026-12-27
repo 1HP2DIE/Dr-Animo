@@ -30,6 +30,9 @@ enum class BrowseCategory(val key: String, @StringRes val labelRes: Int) {
     /** Films tagged Hindi. */
     MOVIES_HI("movies_hi", R.string.ui_category_movies_hi),
 
+    /** Drama series across every drama catalogue (Asian dramas, Hindi dramas, anime dramas). */
+    DRAMAS("dramas", R.string.ui_category_dramas),
+
     /** No preset: tapping this opens Browse's filter sheet so genres/categories can be picked. */
     CATEGORIES("categories", R.string.ui_category_categories);
 
@@ -50,6 +53,9 @@ enum class BrowseCategory(val key: String, @StringRes val labelRes: Int) {
         )
         MOVIES -> Filters(kinds = setOf(ContentKind.MOVIE))
         MOVIES_HI -> Filters(kinds = setOf(ContentKind.MOVIE), languages = setOf("hi"))
+        // Drama series only: the drama catalogues' rows are series (KissKH publishes nothing else),
+        // and the genre token travels as a bind argument exactly like a chip selection.
+        DRAMAS -> Filters(kinds = setOf(ContentKind.SERIES), genres = setOf("Drama"))
         CATEGORIES -> null
     }
 

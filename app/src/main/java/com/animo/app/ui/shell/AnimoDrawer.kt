@@ -50,12 +50,14 @@ private val DrawerWidth = 316.dp
 
 /**
  * Chips in the drawer are a shortcut, not the genre list. Fixed order, so the drawer always offers
- * the same ten household genres instead of whatever sorts first alphabetically ("Action & Adventure,
- * Ancient Magus, …").
+ * the same household genres instead of whatever sorts first alphabetically ("Action & Adventure,
+ * Ancient Magus, …"). Thriller/Crime/Historical are the drama-side additions: they only render once
+ * the metadata backfill has written them onto drama rows.
  */
 private val PopularGenres = listOf(
     "Action", "Adventure", "Comedy", "Fantasy", "Romance",
-    "Sci-Fi", "Drama", "Slice of Life", "Supernatural", "Mystery",
+    "Sci-Fi", "Drama", "Thriller", "Crime", "Historical",
+    "Mystery", "Slice of Life", "Supernatural",
 )
 
 /**

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Language
@@ -68,11 +69,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.animo.app.R
 import com.animo.app.di.ServiceLocator
 import com.animo.app.domain.model.CatalogueCounts
+import com.animo.app.domain.model.FilterFacets
 import com.animo.app.domain.model.SyncProgress
 import com.animo.app.domain.model.SyncState
 import com.animo.app.ui.LocalAppContainer
 import com.animo.app.ui.UiState
 import com.animo.app.ui.browse.BrowseCategory
+import com.animo.app.ui.browse.DramaGenres
+import com.animo.app.ui.browse.languageLabel
 import com.animo.app.ui.common.AnimeCard
 import com.animo.app.ui.common.BrandHero
 import com.animo.app.ui.common.ContinueWatchingCard
@@ -102,6 +106,8 @@ fun HomeScreen(
     onOpenSchedule: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
     onOpenCategory: (BrowseCategory) -> Unit = {},
+    onOpenLanguage: (String) -> Unit = {},
+    onOpenGenre: (String) -> Unit = {},
     onOpenCinemeta: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
@@ -121,6 +127,8 @@ fun HomeScreen(
         onOpenSchedule = onOpenSchedule,
         onOpenFavorites = onOpenFavorites,
         onOpenCategory = onOpenCategory,
+        onOpenLanguage = onOpenLanguage,
+        onOpenGenre = onOpenGenre,
         onOpenCinemeta = onOpenCinemeta,
         modifier = modifier,
     )
@@ -140,6 +148,8 @@ fun HomeScreen(
     onOpenSchedule: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
     onOpenCategory: (BrowseCategory) -> Unit = {},
+    onOpenLanguage: (String) -> Unit = {},
+    onOpenGenre: (String) -> Unit = {},
     onOpenCinemeta: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -156,6 +166,13 @@ fun HomeScreen(
     LaunchedEffect(repository, syncState) {
         counts = runCatching { repository.counts() }.getOrDefault(counts)
     }
+
+    // Language-wise and drama-genre shortcuts are derived from the live facet vocabulary, so a
+    // language or genre only appears once the catalogue actually holds rows for it.
+    val facetsFlow = remember(repository) { repository.observeFacets() }
+    val facets by facetsFlow.collectAsStateWithLifecycle(initialValue = FilterFacets())
+    val languages = remember(facets.languages) { facets.languages.sortedBy { languageLabel(it) } }
+    val dramaGenres = remember(facets.genres) { DramaGenres.present(facets.genres) }
 
     LaunchedEffect(viewModel, syncFailedTemplate) {
         viewModel.syncFailures.collect { cause ->
@@ -205,6 +222,8 @@ fun HomeScreen(
                 is UiState.Content -> HomeContent(
                     model = current.data,
                     counts = counts,
+                    languages = languages,
+                    dramaGenres = dramaGenres,
                     onRefresh = viewModel::refresh,
                     onOpenAnime = onOpenAnime,
                     onOpenSearch = onOpenSearch,
@@ -216,6 +235,8 @@ fun HomeScreen(
                     onOpenSchedule = onOpenSchedule,
                     onOpenFavorites = onOpenFavorites,
                     onOpenCategory = onOpenCategory,
+                    onOpenLanguage = onOpenLanguage,
+                    onOpenGenre = onOpenGenre,
                     onOpenCinemeta = onOpenCinemeta,
                 )
             }
@@ -251,6 +272,8 @@ private fun HomePlaceholder(
 private fun HomeContent(
     model: HomeUiModel,
     counts: CatalogueCounts,
+    languages: List<String> = emptyList(),
+    dramaGenres: List<String> = emptyList(),
     onRefresh: () -> Unit,
     onOpenAnime: (Int) -> Unit,
     onOpenSearch: () -> Unit,
@@ -262,6 +285,8 @@ private fun HomeContent(
     onOpenSchedule: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
     onOpenCategory: (BrowseCategory) -> Unit = {},
+    onOpenLanguage: (String) -> Unit = {},
+    onOpenGenre: (String) -> Unit = {},
     onOpenCinemeta: () -> Unit = {},
 ) {
     val favoritesFlow = remember { ServiceLocator.favorites.observeFavorites() }
@@ -285,6 +310,8 @@ private fun HomeContent(
     val emptyTitle = stringResource(R.string.ui_home_empty_title)
     val emptyBody = stringResource(R.string.ui_home_empty_body)
     val emptyAction = stringResource(R.string.ui_home_empty_action)
+    val languagesLabel = stringResource(R.string.ui_category_languages)
+    val dramaGenresLabel = stringResource(R.string.ui_category_drama_genres)
 
     PullToRefreshBox(
         isRefreshing = model.isRefreshing,
@@ -316,6 +343,28 @@ private fun HomeContent(
 
             item(key = "categories", span = { GridItemSpan(maxLineSpan) }, contentType = "categories") {
                 HomeCategoryRow(onOpenCategory = onOpenCategory)
+            }
+
+            if (languages.isNotEmpty()) {
+                item(key = "languages", span = { GridItemSpan(maxLineSpan) }, contentType = "languages") {
+                    HomeFacetRow(
+                        label = languagesLabel,
+                        values = languages,
+                        itemLabel = ::languageLabel,
+                        onSelect = onOpenLanguage,
+                    )
+                }
+            }
+
+            if (dramaGenres.isNotEmpty()) {
+                item(key = "drama-genres", span = { GridItemSpan(maxLineSpan) }, contentType = "drama-genres") {
+                    HomeFacetRow(
+                        label = dramaGenresLabel,
+                        values = dramaGenres,
+                        itemLabel = { it },
+                        onSelect = onOpenGenre,
+                    )
+                }
             }
 
             if (model.showSyncBanner) {
@@ -536,6 +585,7 @@ private fun CategoryTile(
         BrowseCategory.HINDI_ANIME -> Icons.Rounded.Language
         BrowseCategory.MOVIES -> Icons.Rounded.Movie
         BrowseCategory.MOVIES_HI -> Icons.Rounded.Theaters
+        BrowseCategory.DRAMAS -> Icons.Rounded.AutoStories
         BrowseCategory.CATEGORIES -> Icons.Rounded.Category
     }
     val shape = RoundedCornerShape(14.dp)
@@ -557,6 +607,60 @@ private fun CategoryTile(
         )
         Text(
             text = stringResource(category.labelRes),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+// ---------------------------------------------------------------- language & genre shortcuts
+
+/**
+ * One horizontal shortcut row (languages or drama genres). Values are already filtered to what the
+ * catalogue holds, so every tile opens a non-empty Browse result; the row is hidden when empty.
+ */
+@Composable
+private fun HomeFacetRow(
+    label: String,
+    values: List<String>,
+    itemLabel: (String) -> String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 2.dp),
+        )
+        LazyRow(
+            modifier = Modifier.semantics { contentDescription = label },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp),
+        ) {
+            items(values, key = { it }, contentType = { "facet" }) { value ->
+                FacetTile(text = itemLabel(value), onClick = { onSelect(value) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun FacetTile(text: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,

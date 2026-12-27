@@ -107,6 +107,7 @@ class BrowseViewModel(
     private var initialApplied = false
     private var hindiApplied = false
     private var appliedCategory: String? = null
+    private var appliedLanguage: String? = null
     private var loadInFlight = false
 
     /** Catalog-derived facet values. An unimplemented/throwing source degrades to "no facets". */
@@ -231,6 +232,7 @@ class BrowseViewModel(
         letter: String?,
         hindi: Boolean = false,
         category: String? = null,
+        language: String? = null,
     ) {
         // A category preset replaces the filter set (it is a fresh "show me X" jump, not a chip
         // added onto whatever Browse was showing). Re-applied when the category argument changes so
@@ -240,6 +242,13 @@ class BrowseViewModel(
             BrowseCategory.fromKey(category)?.presetFilters()?.let { preset ->
                 updateFilters { preset }
             }
+        }
+        // A language-wise category is the same kind of jump: it replaces the language facet (not
+        // stacked on top of a previous pick), and re-arms when the tapped language changes.
+        val wantedLanguage = language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (wantedLanguage != null && wantedLanguage != appliedLanguage) {
+            appliedLanguage = wantedLanguage
+            updateFilters { it.copy(languages = setOf(wantedLanguage)) }
         }
         if (hindi && !hindiApplied) {
             hindiApplied = true

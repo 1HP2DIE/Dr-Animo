@@ -129,8 +129,11 @@
     <string name="ui_category_hindi_anime">Hindi [Anime]</string>
     <string name="ui_category_movies">Movies</string>
     <string name="ui_category_movies_hi">Movies [HI]</string>
+    <string name="ui_category_dramas">Dramas</string>
     <string name="ui_category_categories">Categories</string>
     <string name="ui_category_row_label">Browse categories</string>
+    <string name="ui_category_languages">Browse by language</string>
+    <string name="ui_category_drama_genres">Drama genres</string>
 
     <!-- Continue-watching cards (Home rail + Library) -->
     <string name="ui_card_progress_episode">E%1$d · %2$d%%</string>

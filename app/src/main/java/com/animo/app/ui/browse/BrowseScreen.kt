@@ -90,6 +90,7 @@ fun BrowseScreen(
     initialLetter: String? = null,
     initialHindi: Boolean = false,
     initialCategory: String? = null,
+    initialLanguage: String? = null,
     modifier: Modifier = Modifier,
     onOpenAnime: (Int) -> Unit = {},
 ) {
@@ -120,8 +121,14 @@ fun BrowseScreen(
     val loadedCount by rememberUpdatedState(items.size)
     val canLoadMore by rememberUpdatedState(hasMore)
 
-    LaunchedEffect(initialGenre, initialLetter, initialHindi, initialCategory) {
-        viewModel.applyInitial(initialGenre, initialLetter, initialHindi, initialCategory)
+    LaunchedEffect(initialGenre, initialLetter, initialHindi, initialCategory, initialLanguage) {
+        viewModel.applyInitial(
+            genre = initialGenre,
+            letter = initialLetter,
+            hindi = initialHindi,
+            category = initialCategory,
+            language = initialLanguage,
+        )
     }
 
     // The "Categories" Home tile lands here with no preset: open the filter sheet immediately so
