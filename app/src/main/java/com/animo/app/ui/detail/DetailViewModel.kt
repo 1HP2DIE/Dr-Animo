@@ -159,6 +159,11 @@ class DetailViewModel(
         }
     }
 
+    /** [episodeIds] in ascending episode order; see [AnimeRepository.setWatched]. */
+    fun setWatched(episodeIds: List<Long>, watched: Boolean) {
+        viewModelScope.launch { repository.setWatched(animeId, episodeIds, watched) }
+    }
+
     /** Opening the page: budgeted on-open backfill, no completion signal for the UI. */
     private fun backfillEpisodes() {
         if (syncFlags.value.refreshing) return

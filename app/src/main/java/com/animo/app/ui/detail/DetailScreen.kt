@@ -13,7 +13,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,28 +33,23 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +62,7 @@ import androidx.compose.material3.TextButton
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -99,9 +93,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,49 +106,45 @@ import com.animo.app.R
 import com.animo.app.domain.model.Anime
 import com.animo.app.domain.model.AudioTrack
 import com.animo.app.domain.model.Episode
+import com.animo.app.domain.model.Providers
 import com.animo.app.domain.repo.EpisodeProgress
 import com.animo.app.ui.LocalAppContainer
 import com.animo.app.ui.UiState
-import com.animo.app.ui.common.BadgeTone
 import com.animo.app.ui.common.EmptyState
 import com.animo.app.ui.common.ErrorState
 import com.animo.app.ui.common.LoadingState
-import com.animo.app.ui.common.PreviewData
-import com.animo.app.ui.common.SectionHeader
-import com.animo.app.ui.common.displayTitle
 import com.animo.app.ui.common.formatClock
 import com.animo.app.ui.common.formatScore
-import com.animo.app.ui.common.initials
 import com.animo.app.ui.common.isPlayable
 import com.animo.app.ui.common.pickAudio
 import com.animo.app.ui.common.supportsAudio
 import com.animo.app.ui.settings.SettingsPreferences
 import com.animo.app.ui.theme.AnimoPalette
-import com.animo.app.ui.theme.AnimoTheme
-import com.animo.app.ui.theme.LocalIsDarkTheme
-import kotlin.math.roundToInt
+import java.util.Locale
 import kotlinx.coroutines.launch
 
-private val FullSpan: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+private val HeroHeight = 300.dp
+private val TopBarHeight = 57.dp
+private val ChipShape = RoundedCornerShape(50)
+private val PrimaryButtonShape = RoundedCornerShape(14.dp)
 
-private val HeroShape = RoundedCornerShape(18.dp)
-private val ResumeCardShape = RoundedCornerShape(14.dp)
-private val PrimaryButtonShape = RoundedCornerShape(12.dp)
+/** Side inset for everything but the full-bleed hero. */
+private val PageInset = Modifier.padding(horizontal = 16.dp)
 
 /**
- * Top padding for the detail grid.
+ * Top padding for the detail list.
  *
- * The inline player above owns the top status-bar inset, so the grid drops its own while a video
- * is up. Kept as a padding *value* (not a modifier swap): swapping left the grid stuck with the
+ * The inline player above owns the top status-bar inset, so the list drops its own while a video
+ * is up. Kept as a padding *value* (not a modifier swap): swapping left the list stuck with the
  * old inset after playback started, costing a whole status bar of dead space under the player.
  */
 internal fun detailGridTopInset(playerActive: Boolean, statusBarTop: Dp): Dp =
     if (playerActive) 0.dp else statusBarTop
 
 /**
- * One grid cell's worth of state, resolved before the grid is built.
+ * One episode row's worth of state, resolved before the list is built.
  *
- * The map lookups happen once per (episode list, progress) pair instead of once per cell per
+ * The map lookups happen once per (episode list, progress) pair instead of once per row per
  * recomposition, so scrolling a 1,000-episode season stays a pure draw of already-computed values.
  */
 private data class EpisodeCell(
@@ -194,7 +182,7 @@ fun DetailScreen(
 
     // What the page is playing: (episode id, audio name). Saveable, so a rotation or process death
     // brings the video back instead of dropping the viewer onto the bare page.
-    // The SUB/DUB choice belongs to this screen, not to the grid below it: the inline player lives
+    // The SUB/DUB choice belongs to this screen, not to the page below it: the inline player lives
     // here, and it is the player that knows when an episode only has one of the two tracks.
     var pickedAudio by rememberSaveable(animeId) { mutableStateOf<AudioTrack?>(null) }
     // A chip tap while the video is already up has to change what is on screen — the player is the
@@ -310,6 +298,7 @@ fun DetailScreen(
             onPlayEpisode = play,
             playerActive = playing != null,
             playingEpisodeId = playing?.first,
+            coveredByPlayer = fullscreen && playing != null,
             onOpenDownloads = onOpenDownloads,
             onOpenGenre = onOpenGenre,
             pickedAudio = pickedAudio,
@@ -333,6 +322,8 @@ fun DetailScreen(
     /** Chosen SUB/DUB, owned by the screen that also owns the player. `null` = follow the default. */
     pickedAudio: AudioTrack? = null,
     onPickAudio: (AudioTrack) -> Unit = {},
+    /** A full-screen video hides the page, so Back belongs to the player, not to selection mode. */
+    coveredByPlayer: Boolean = false,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Lives outside the Content model so Loading/Empty/Error still know a refresh is running.
@@ -368,6 +359,8 @@ fun DetailScreen(
                 onOpenGenre = onOpenGenre,
                 pickedAudio = pickedAudio,
                 onPickAudio = onPickAudio,
+                coveredByPlayer = coveredByPlayer,
+                onSetWatched = viewModel::setWatched,
             )
         }
 
@@ -401,12 +394,14 @@ private fun DetailContent(
     onOpenGenre: (String) -> Unit = {},
     pickedAudio: AudioTrack? = null,
     onPickAudio: (AudioTrack) -> Unit = {},
+    coveredByPlayer: Boolean = false,
+    onSetWatched: (List<Long>, Boolean) -> Unit = { _, _ -> },
 ) {
     val anime = model.anime
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val noSourceMessage = stringResource(R.string.ui_detail_no_source)
-    val gridState: LazyGridState = rememberLazyGridState()
+    val listState: LazyListState = rememberLazyListState()
 
     // Two remembered flags instead of one nullable value: `rememberSaveable` can only store bundle
     // types, and a null supplier would throw on the first configuration change.
@@ -414,7 +409,7 @@ private fun DetailContent(
 
     val collapsed by remember {
         derivedStateOf {
-            gridState.firstVisibleItemIndex > 1 || gridState.firstVisibleItemScrollOffset > 180
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 180
         }
     }
     val titleAlpha by animateFloatAsState(
@@ -449,7 +444,6 @@ private fun DetailContent(
         )
     }
     val resumeEpisode = sortedEpisodes.firstOrNull { it.id == playingEpisodeId } ?: model.resume?.episode
-    val headerTarget = resumeEpisode ?: sortedEpisodes.firstOrNull()
     // Availability is a fact about one episode, not about the series: a show can ship a dub for its
     // first five episodes and nothing after, and the chips have to say so instead of offering a
     // track the current episode cannot start.
@@ -469,7 +463,7 @@ private fun DetailContent(
         }
     }
 
-    // Derived once per emission, never per cell: the grid only reads these values.
+    // Derived once per emission, never per row: the list only reads these values.
     val episodeCells = remember(sortedEpisodes, model.progress, resumeEpisode) {
         sortedEpisodes.map { episode ->
             EpisodeCell(
@@ -480,7 +474,72 @@ private fun DetailContent(
         }
     }
 
-    // Single stable handler for every episode cell — one allocation for the whole grid.
+    // ---- ranges, sort and jump ----
+    val ranges = remember(sortedEpisodes) { episodeRanges(sortedEpisodes) }
+    val ranged = ranges.size > 1
+    var newestFirst by rememberSaveable(anime.id) { mutableStateOf(false) }
+    // `null` follows the resume / playing episode; a tapped range stays until playback moves on.
+    var pickedRange by rememberSaveable(anime.id) { mutableStateOf<Int?>(null) }
+    var followedPlayingId by rememberSaveable(anime.id) { mutableStateOf(playingEpisodeId) }
+    LaunchedEffect(playingEpisodeId) {
+        if (playingEpisodeId == followedPlayingId) return@LaunchedEffect
+        followedPlayingId = playingEpisodeId
+        if (playingEpisodeId != null) pickedRange = null
+    }
+    val focusIndex = remember(sortedEpisodes, resumeEpisode) {
+        sortedEpisodes.indexOfFirst { it.id == resumeEpisode?.id }
+    }
+    val currentRange = (
+        pickedRange
+            ?: if (focusIndex >= 0) focusIndex / EPISODE_RANGE_SIZE else if (newestFirst) ranges.lastIndex else 0
+        ).coerceIn(0, ranges.lastIndex.coerceAtLeast(0))
+    val visibleCells = remember(episodeCells, ranges, currentRange, newestFirst) {
+        val range = ranges.getOrNull(currentRange)
+        val slice = if (range == null) emptyList() else episodeCells.subList(range.start, range.end)
+        if (newestFirst) slice.asReversed() else slice
+    }
+    /** Row (within the visible range) a jump still has to scroll to. */
+    var pendingJump by remember { mutableStateOf<Int?>(null) }
+
+    // ---- selection ----
+    // `null` = not selecting.
+    var selection by rememberSaveable(anime.id) { mutableStateOf<LongArray?>(null) }
+    val selecting = selection != null
+    val selectedIds = remember(selection) { selection?.toHashSet() ?: emptySet<Long>() }
+    var actionsEpisodeId by remember { mutableStateOf<Long?>(null) }
+    BackHandler(enabled = selecting && !coveredByPlayer) { selection = null }
+
+    /** Episodes that already have a download, finished or on its way. */
+    val takenIds = remember(downloadEntries) {
+        downloadEntries.filter { it.status != DownloadStatus.FAILED }.mapTo(HashSet()) { it.episodeId }
+    }
+    val selectedEpisodes = remember(sortedEpisodes, selectedIds) {
+        sortedEpisodes.filter { it.id in selectedIds }
+    }
+    val selectedDownloads = remember(selectedEpisodes, takenIds) {
+        selectedEpisodes.filter { it.isPlayable() && it.id !in takenIds }
+    }
+    // Marking moves the resume point, which must not pull the list to another range.
+    val mark: (List<Episode>, Boolean) -> Unit = { episodes, watched ->
+        pickedRange = currentRange
+        onSetWatched(episodes.map { it.id }, watched)
+    }
+    val requestNotifications: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    val queueMany: (List<Episode>) -> Unit = { episodes ->
+        requestNotifications()
+        ServiceLocator.downloads.enqueueMany(anime, episodes, selectedAudio, defaultDownloadQuality.targetHeight)
+        val message = context.resources.getQuantityString(R.plurals.ui_detail_queued, episodes.size, episodes.size)
+        scope.launch { snackbarHostState.showSnackbar(message) }
+    }
+
+    // Single stable handler for every episode row — one allocation for the whole list.
     val onEpisodeTap: (Episode) -> Unit = remember(
         selectedAudio,
         onPlayEpisode,
@@ -497,121 +556,238 @@ private fun DetailContent(
         }
     }
 
+    val hasSynopsis = anime.description.isNotBlank()
+    val hasGenres = anime.genres.isNotEmpty()
+    val hasControls = episodeCells.isNotEmpty() && (!selecting || ranged)
+    // Items above the first episode row, for jumping to one.
+    val leadingItems = if (selecting) {
+        if (hasControls) 1 else 0
+    } else {
+        listOf(!playerActive, true, hasSynopsis, hasGenres, true, hasControls).count { it }
+    }
+    // The floating top bar covers the top of the list, so a jump stops below it.
+    val jumpOffset = if (playerActive || selecting) 0 else with(LocalDensity.current) { TopBarHeight.roundToPx() }
+    LaunchedEffect(pendingJump) {
+        val row = pendingJump ?: return@LaunchedEffect
+        listState.scrollToItem(leadingItems + row, -jumpOffset)
+        pendingJump = null
+    }
+    // While the inline player runs, the playing episode sits right under it, so the next one is
+    // in reach without scrolling. Keyed on playback only: the viewer's own scrolling is left alone.
+    LaunchedEffect(playerActive, playingEpisodeId, sortedEpisodes.isNotEmpty()) {
+        if (!playerActive || selecting || sortedEpisodes.size <= EPISODE_FOLLOW_THRESHOLD) return@LaunchedEffect
+        val playing = sortedEpisodes.firstOrNull { it.id == playingEpisodeId } ?: return@LaunchedEffect
+        val jump = findEpisodeJump(sortedEpisodes, playing.number, newestFirst) ?: return@LaunchedEffect
+        pickedRange = jump.range
+        // Newest first puts the next episode above the playing one, so keep that row visible too.
+        pendingJump = if (newestFirst) (jump.row - 1).coerceAtLeast(0) else jump.row
+    }
+
+    val subLabel = audioChipLabel(anime, AudioTrack.SUB)
+    val dubLabel = audioChipLabel(anime, AudioTrack.DUB)
+    val episodeCount = stringResource(R.string.label_episodes_count, model.episodes.size)
+    val listSummary = when {
+        model.episodes.isEmpty() -> null
+        !canSub && !canDub -> episodeCount
+        else -> stringResource(
+            R.string.ui_detail_list_summary,
+            episodeCount,
+            if (selectedAudio == AudioTrack.DUB) dubLabel else subLabel,
+        )
+    }
+    /** Space between page sections; episode rows sit closer together. */
+    val sectionGap = Modifier.padding(top = 10.dp)
+
     Box(Modifier.fillMaxSize()) {
         val gridTopInset = detailGridTopInset(
             playerActive = playerActive,
             statusBarTop = WindowInsets.statusBars.asPaddingValues(LocalDensity.current).calculateTopPadding(),
         )
-        LazyVerticalGrid(
-            // 160dp, not 104dp: the tile now carries a big number, a real title and up to three
-            // audio badges, and three of those on a 393dp phone was the cramped grid this replaced.
-            // Two columns on a phone, more on a tablet.
-            columns = GridCells.Adaptive(minSize = 160.dp),
-            state = gridState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = gridTopInset)
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // While the inline player is up, the title, back arrow and heart live on the player's own
-            // top row — repeating them here would push the meta chips a row further down.
-            if (!playerActive) {
-                item(key = "hero", span = FullSpan, contentType = "hero") {
-                    DetailHero(anime = anime)
-                }
-            }
-
-            item(key = "meta", span = FullSpan, contentType = "meta") {
-                MetaSection(
-                    model = model,
-                    canSub = canSub,
-                    canDub = canDub,
-                    selectedAudio = selectedAudio,
-                    onSelectAudio = onPickAudio,
-                    onPlayEpisode = onEpisodeTap,
-                    onOpenGenre = onOpenGenre,
+        // The selection bars are siblings of the list, not overlays, so they never cover a row.
+        Column(Modifier.fillMaxSize()) {
+            if (selecting) {
+                SelectionTopBar(
+                    count = selectedIds.size,
+                    onCancel = { selection = null },
+                    onSelectAll = {
+                        selection = (selectedIds + visibleCells.map { it.episode.id }).toLongArray()
+                    },
+                    modifier = if (playerActive) Modifier else Modifier.statusBarsPadding(),
                 )
             }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(top = if (selecting) 0.dp else gridTopInset)
+                    .then(if (selecting) Modifier else Modifier.navigationBarsPadding()),
+                contentPadding = PaddingValues(top = if (playerActive) 12.dp else 0.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                // Selecting is about the rows alone, so the page above them steps aside.
+                if (!selecting) {
+                    // While the inline player is up, the title, back arrow and heart live on the player's
+                    // own top row — repeating them here would push the actions a row further down.
+                    if (!playerActive) {
+                        item(key = "hero", contentType = "hero") {
+                            DetailHero(anime = anime, meta = metaLine(model))
+                        }
+                    }
 
-            if (anime.description.isNotBlank()) {
-                item(key = "synopsis", span = FullSpan, contentType = "synopsis") {
-                    SynopsisSection(
-                        description = anime.description,
-                        expanded = synopsisExpanded,
-                        onToggle = { synopsisExpanded = !synopsisExpanded },
-                    )
+                    item(key = "meta", contentType = "meta") {
+                        MetaSection(
+                            model = model,
+                            showMetaLine = playerActive,
+                            canSub = canSub,
+                            canDub = canDub,
+                            selectedAudio = selectedAudio,
+                            onSelectAudio = onPickAudio,
+                            onPlayEpisode = onEpisodeTap,
+                            modifier = sectionGap.then(PageInset),
+                        )
+                    }
+
+                    if (hasSynopsis) {
+                        item(key = "synopsis", contentType = "synopsis") {
+                            SynopsisSection(
+                                description = anime.description,
+                                expanded = synopsisExpanded,
+                                onToggle = { synopsisExpanded = !synopsisExpanded },
+                                modifier = sectionGap.then(PageInset),
+                            )
+                        }
+                    }
+
+                    if (hasGenres) {
+                        item(key = "genres", contentType = "genres") {
+                            GenreSection(
+                                genres = anime.genres,
+                                onOpenGenre = onOpenGenre,
+                                modifier = sectionGap.then(PageInset),
+                            )
+                        }
+                    }
+
+                    item(key = "episodes-header", contentType = "header") {
+                        EpisodesHeader(
+                            summary = listSummary,
+                            refreshing = model.isRefreshingEpisodes,
+                            error = model.episodesError,
+                            onRefresh = onRefreshEpisodes,
+                            onSelect = if (episodeCells.isEmpty()) {
+                                null
+                            } else {
+                                {
+                                    pickedRange = currentRange
+                                    selection = LongArray(0)
+                                }
+                            },
+                            newestFirst = newestFirst,
+                            onToggleSort = if (ranges.size > 1 || episodeCells.isEmpty()) {
+                                null
+                            } else {
+                                { newestFirst = !newestFirst }
+                            },
+                            modifier = sectionGap.then(PageInset),
+                        )
+                    }
+                }
+
+                if (hasControls) {
+                    item(key = "episode-controls", contentType = "controls") {
+                        EpisodeControls(
+                            ranges = ranges,
+                            selectedRange = currentRange,
+                            newestFirst = newestFirst,
+                            showJumpAndSort = !selecting,
+                            onSelectRange = { pickedRange = it },
+                            onToggleSort = { newestFirst = !newestFirst },
+                            onJump = { number ->
+                                val jump = findEpisodeJump(sortedEpisodes, number, newestFirst)
+                                if (jump != null) {
+                                    pickedRange = jump.range
+                                    pendingJump = jump.row
+                                }
+                                jump != null
+                            },
+                        )
+                    }
+                }
+
+                if (episodeCells.isEmpty()) {
+                    item(key = "episodes-empty", contentType = "empty") {
+                        Box(sectionGap.then(PageInset)) {
+                            EmptyState(
+                                title = stringResource(R.string.ui_detail_no_episodes_title),
+                                body = stringResource(R.string.ui_detail_no_episodes_body),
+                                icon = Icons.Rounded.SearchOff,
+                                actionLabel = stringResource(R.string.ui_detail_no_episodes_action),
+                                onAction = onRefreshEpisodes,
+                                actionBusy = model.isRefreshingEpisodes,
+                                actionBusyLabel = stringResource(R.string.ui_detail_checking),
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = visibleCells,
+                        key = { cell -> cell.episode.id },
+                        contentType = { "episode" },
+                    ) { cell ->
+                        val id = cell.episode.id
+                        val onClick = remember(cell.episode, onEpisodeTap) { { onEpisodeTap(cell.episode) } }
+                        val audio = cell.episode.pickAudio(selectedAudio)
+                        // The picked audio's download first; otherwise any language of this episode.
+                        val entry = downloadsById[DownloadEntry.idOf(id, audio.name)]
+                            ?: downloadEntries.firstOrNull { it.episodeId == id }
+                        EpisodeRow(
+                            modifier = Modifier.animateItem().padding(horizontal = 8.dp),
+                            episode = cell.episode,
+                            progress = cell.progress,
+                            isCurrent = cell.isCurrent,
+                            // Only said when this row will not start with the track named in the header.
+                            otherAudioLabel = if (audio != selectedAudio && cell.episode.supportsAudio(audio)) {
+                                if (audio == AudioTrack.DUB) dubLabel else subLabel
+                            } else {
+                                null
+                            },
+                            selected = if (selecting) id in selectedIds else null,
+                            onClick = if (selecting) {
+                                {
+                                    selection = (if (id in selectedIds) selectedIds - id else selectedIds + id)
+                                        .toLongArray()
+                                }
+                            } else {
+                                onClick
+                            },
+                            onLongClick = { actionsEpisodeId = id },
+                            download = entry,
+                            onDownload = {
+                                // Always the sheet: a finished SUB still leaves DUB, Hindi… to download.
+                                downloadEpisode = cell.episode
+                            },
+                        )
+                    }
                 }
             }
-
-            model.resume?.let { resume ->
-                item(key = "resume", span = FullSpan, contentType = "resume") {
-                    ContinueWatchingSection(
-                        episode = resume.episode,
-                        progress = model.progress[resume.episode.id],
-                        positionMs = resume.positionMs,
-                        onClick = { onEpisodeTap(resume.episode) },
-                    )
-                }
-            }
-
-            item(key = "episodes-header", span = FullSpan, contentType = "header") {
-                EpisodesHeader(
-                    episodeCount = sortedEpisodes.size,
-                    target = headerTarget,
-                    isResume = resumeEpisode != null,
-                    refreshing = model.isRefreshingEpisodes,
-                    error = model.episodesError,
-                    onPlayTarget = onEpisodeTap,
-                    onRefresh = onRefreshEpisodes,
+            if (selecting) {
+                SelectionBottomBar(
+                    watchedEnabled = selectedEpisodes.isNotEmpty(),
+                    downloadCount = selectedDownloads.size,
+                    onMarkWatched = {
+                        mark(selectedEpisodes, true)
+                        selection = null
+                    },
+                    onDownload = {
+                        queueMany(selectedDownloads)
+                        selection = null
+                    },
                 )
-            }
-
-            if (episodeCells.isEmpty()) {
-                item(key = "episodes-empty", span = FullSpan, contentType = "empty") {
-                    EmptyState(
-                        title = stringResource(R.string.ui_detail_no_episodes_title),
-                        body = stringResource(R.string.ui_detail_no_episodes_body),
-                        icon = Icons.Rounded.SearchOff,
-                        actionLabel = stringResource(R.string.ui_detail_no_episodes_action),
-                        onAction = onRefreshEpisodes,
-                        actionBusy = model.isRefreshingEpisodes,
-                        actionBusyLabel = stringResource(R.string.ui_detail_checking),
-                    )
-                }
-            } else {
-                items(
-                    items = episodeCells,
-                    key = { cell -> cell.episode.id },
-                    contentType = { "episode" },
-                ) { cell ->
-                    val onClick = remember(cell.episode, onEpisodeTap) { { onEpisodeTap(cell.episode) } }
-                    val audio = cell.episode.pickAudio(selectedAudio)
-                    // The picked audio's download first; otherwise any language of this episode.
-                    val entry = downloadsById[DownloadEntry.idOf(cell.episode.id, audio.name)]
-                        ?: downloadEntries.firstOrNull { it.episodeId == cell.episode.id }
-                    EpisodeTile(
-                        modifier = Modifier.animateItem(),
-                        episode = cell.episode,
-                        progress = cell.progress,
-                        isCurrent = cell.isCurrent,
-                        showHindi = anime.isHindi,
-                        // Which track this row will really start with, after any fallback.
-                        playingAudio = audio,
-                        onClick = onClick,
-                        download = entry,
-                        onDownload = {
-                            // Always the sheet: a finished SUB still leaves DUB, Hindi… to download.
-                            downloadEpisode = cell.episode
-                        },
-                    )
-                }
             }
         }
 
-        if (!playerActive) {
+        if (!playerActive && !selecting) {
             DetailTopBar(
                 title = anime.title,
                 titleAlpha = titleAlpha,
@@ -620,6 +796,33 @@ private fun DetailContent(
                 refreshing = model.isRefreshingEpisodes,
                 onBack = onBack,
                 onOpenDownloads = onOpenDownloads,
+            )
+        }
+
+        actionsEpisodeId?.let { id ->
+            val index = sortedEpisodes.indexOfFirst { it.id == id }
+            if (index < 0) return@let
+            val episode = sortedEpisodes[index]
+            val watched = model.progress[id]?.isWatched == true
+            val next = nextToDownload(sortedEpisodes, index, takenIds)
+            EpisodeActionsSheet(
+                episode = episode,
+                watched = watched,
+                canDownloadNext = next.isNotEmpty(),
+                onToggleWatched = { mark(listOf(episode), !watched) },
+                onMarkUpTo = {
+                    // Already watched ones keep their own place in the history.
+                    mark(
+                        sortedEpisodes.subList(0, index + 1).filter { model.progress[it.id]?.isWatched != true },
+                        true,
+                    )
+                },
+                onDownloadNext = { queueMany(next) },
+                onSelect = {
+                    pickedRange = currentRange
+                    selection = (selectedIds + id).toLongArray()
+                },
+                onDismiss = { actionsEpisodeId = null },
             )
         }
 
@@ -636,12 +839,7 @@ private fun DetailContent(
                     .toSet(),
                 onDownload = { requests ->
                     downloadEpisode = null
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
+                    requestNotifications()
                     scope.launch {
                         requests.forEach { ServiceLocator.downloads.enqueue(anime, episode, it) }
                         snackbarHostState.showSnackbar(startedMessage)
@@ -661,7 +859,7 @@ private fun DetailContent(
 }
 
 /**
- * Floating header over the detail grid: back, action icons, and the title that fades in once the
+ * Floating header over the detail list: back, action icons, and the title that fades in once the
  * hero has scrolled away.
  *
  * Over the artwork the icons wear [AnimoPalette.onPoster] (the hero scrim is dark in both themes),
@@ -689,6 +887,15 @@ private fun DetailTopBar(
         animationSpec = tween(180),
         label = "detail-topbar-bg",
     )
+    // Dark discs keep the icons legible over any artwork; they fade out once the solid bar is there.
+    val discColor by animateColorAsState(
+        targetValue = Color.Black.copy(alpha = if (collapsed) 0f else 0.55f),
+        animationSpec = tween(180),
+        label = "detail-topbar-disc",
+    )
+    val disc = Modifier
+        .padding(horizontal = 2.dp)
+        .background(discColor, CircleShape)
     val refreshLabel = stringResource(R.string.ui_action_refresh)
     Column(
         Modifier
@@ -699,10 +906,10 @@ private fun DetailTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = disc) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = stringResource(R.string.ui_action_back),
@@ -720,8 +927,8 @@ private fun DetailTopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            com.animo.app.ui.common.FavoriteButton(animeId = animeId, tint = iconTint)
-            IconButton(onClick = onOpenDownloads) {
+            com.animo.app.ui.common.FavoriteButton(animeId = animeId, modifier = disc, tint = iconTint)
+            IconButton(onClick = onOpenDownloads, modifier = disc) {
                 Icon(
                     imageVector = Icons.Rounded.Download,
                     contentDescription = stringResource(R.string.ui_downloads_title),
@@ -748,64 +955,56 @@ private fun DetailTopBar(
     }
 }
 
-/**
- * "Episodes / N episodes" plus the two things the section can do: jump straight back into the series
- * and re-fetch the list.
- *
- * `SectionHeader` carries exactly one action, so the resume button sits beside it instead of inside
- * it — the header keeps its own tick/title hierarchy and the buttons stay a single tap target each.
- */
+/** "Episodes" heading with its count and audio, Select, re-fetch, and why a fetch failed. */
 @Composable
 private fun EpisodesHeader(
-    episodeCount: Int,
-    target: Episode?,
-    isResume: Boolean,
+    summary: String?,
     refreshing: Boolean,
     error: String?,
-    onPlayTarget: (Episode) -> Unit,
     onRefresh: () -> Unit,
+    onSelect: (() -> Unit)?,
+    newestFirst: Boolean,
+    /** `null` when the sort toggle sits with the range controls instead. */
+    onToggleSort: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val refreshLabel = stringResource(R.string.ui_action_refresh)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp),
-    ) {
+    Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            SectionHeader(
-                title = stringResource(R.string.ui_detail_episodes),
-                subtitle = if (episodeCount == 0) {
-                    null
-                } else {
-                    stringResource(R.string.label_episodes_count, episodeCount)
-                },
-                modifier = Modifier.weight(1f),
-            )
-            if (target != null) {
-                FilledTonalButton(
-                    onClick = { onPlayTarget(target) },
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.ui_detail_episodes),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.onSurface,
+                )
+                if (summary != null) {
                     Text(
-                        text = if (isResume) {
-                            stringResource(R.string.ui_detail_resume, target.number)
-                        } else {
-                            stringResource(R.string.ui_detail_episodes_play, target.number)
-                        },
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            if (onSelect != null) {
+                TextButton(onClick = onSelect) {
+                    Text(
+                        text = stringResource(R.string.ui_detail_select),
                         style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
+                    )
+                }
+            }
+            if (onToggleSort != null) {
+                IconButton(onClick = onToggleSort) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapVert,
+                        contentDescription = stringResource(
+                            if (newestFirst) R.string.ui_detail_sort_newest else R.string.ui_detail_sort_oldest,
+                        ),
+                        tint = if (newestFirst) colors.primary else colors.onSurfaceVariant,
                     )
                 }
             }
@@ -839,306 +1038,27 @@ private fun EpisodesHeader(
     }
 }
 
-/**
- * Continue-watching card: a real play affordance, the episode name, how far in the viewer is and a
- * 4 dp progress track, all on one tap target.
- */
+/** "★ 9.03 · 2024 · TV · 28 episodes", skipping whatever the row does not know. */
 @Composable
-private fun ContinueWatchingSection(
-    episode: Episode,
-    progress: EpisodeProgress?,
-    positionMs: Long,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val fraction = (progress?.fraction ?: 0f).coerceIn(0f, 1f)
-    val percent = (fraction * 100f).roundToInt()
-    val state = stringResource(R.string.ui_card_progress_state_episode, episode.number, percent)
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        SectionHeader(title = stringResource(R.string.ui_home_continue))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(ResumeCardShape)
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.primary.copy(alpha = 0.35f), ResumeCardShape)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics { stateDescription = state }
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = colors.onPrimary,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-            Column(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                if (episode.title.isNotBlank()) {
-                    Text(
-                        text = episode.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = stringResource(
-                        R.string.ui_detail_resume_meta,
-                        episode.number,
-                        formatClock(positionMs),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(colors.onSurface.copy(alpha = 0.12f)),
-                ) {
-                    if (fraction > 0f) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(fraction)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(colors.primary),
-                        )
-                    }
-                }
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
+private fun metaLine(model: DetailUiModel): String {
+    val anime = model.anime
+    val episodes = stringResource(R.string.label_episodes_count, model.episodes.size)
+    return listOfNotNull(
+        formatScore(anime.score)?.let { "★ $it" },
+        anime.year?.toString(),
+        anime.type.takeIf { it.isNotBlank() },
+        episodes.takeIf { model.episodes.isNotEmpty() },
+    ).joinToString(" · ")
 }
 
-/**
- * Compact episode cell: number, title (only when it says something the number does not), audio
- * badges, and how far the viewer got.
- *
- * Deliberately not a fixed-height tile: the old 96 dp cell reserved a weighted spacer between the
- * badges and the progress line, which read as a hole at the bottom of every episode. Here the
- * content defines the height and the progress line is the last 2 dp of the card.
- *
- * The DUB badge is rendered **only** when `episode.dubUrl != null` — `is_dub` on the parent anime is
- * an episode *count* and is absent on 73.7% of rows, so it can never be used to infer this. HINDI is
- * a title-level fact (the negative id space), which is why it is passed in rather than derived.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** Full-bleed backdrop fading into the page, with the title and meta line on its lower edge. */
 @Composable
-private fun EpisodeTile(
-    episode: Episode,
-    progress: EpisodeProgress?,
-    isCurrent: Boolean,
-    showHindi: Boolean,
-    onClick: () -> Unit,
-    /** The track this row plays. The other badge stays muted so the list shows the choice. */
-    playingAudio: AudioTrack = AudioTrack.SUB,
-    modifier: Modifier = Modifier,
-    download: DownloadEntry? = null,
-    onDownload: (() -> Unit)? = null,
-) {
+private fun DetailHero(anime: Anime, meta: String) {
     val colors = MaterialTheme.colorScheme
-    val playable = episode.isPlayable()
-    val shape = MaterialTheme.shapes.medium
-    val fraction = progress?.fraction
-    val watched = progress?.isWatched == true
-    val title = episode.displayTitle()
-    val hasBadges = !episode.subUrl.isNullOrBlank() || episode.dubUrl != null || showHindi
-    val stateText = when {
-        watched -> stringResource(R.string.ui_detail_episodes_state_watched, episode.number)
-        fraction != null -> stringResource(
-            R.string.ui_detail_episodes_state_progress,
-            episode.number,
-            (fraction * 100f).roundToInt(),
-        )
-        else -> stringResource(R.string.ui_detail_episodes_state_unplayed, episode.number)
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (isCurrent) colors.primary.copy(alpha = 0.10f) else colors.surfaceContainer)
-            .border(
-                width = 1.dp,
-                color = if (isCurrent) colors.primary.copy(alpha = 0.55f) else colors.outline.copy(alpha = 0.5f),
-                shape = shape,
-            )
-            .clickable(enabled = playable, onClick = onClick)
-            .semantics { stateDescription = stateText }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = episode.number.toString(),
-                // Tabular figures keep "9" and "11" the same width, so a column of numbers reads as a
-                // column instead of a ragged edge.
-                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                color = when {
-                    !playable -> colors.onSurfaceVariant.copy(alpha = 0.45f)
-                    isCurrent -> colors.primary
-                    else -> colors.onSurface
-                },
-                maxLines = 1,
-            )
-            Spacer(Modifier.weight(1f))
-            if (watched) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            if (playable && onDownload != null) {
-                EpisodeDownloadButton(
-                    episodeNumber = episode.number,
-                    entry = download,
-                    onClick = onDownload,
-                    modifier = Modifier.padding(start = 2.dp),
-                )
-            }
-        }
-
-        if (episode.title.isNotBlank()) {
-            // `displayTitle()` fabricates "Episode N" for the 5+ blank/duplicate rows in the
-            // catalogue; when that is all a row has, the big number above already says it.
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (playable) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.55f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        if (hasBadges) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (!episode.subUrl.isNullOrBlank()) {
-                    DetailBadge(
-                        text = stringResource(R.string.label_sub),
-                        tone = if (playingAudio == AudioTrack.SUB) BadgeTone.Accent else BadgeTone.Muted,
-                    )
-                }
-                if (episode.dubUrl != null) {
-                    DetailBadge(
-                        text = stringResource(R.string.label_dub),
-                        tone = if (playingAudio == AudioTrack.DUB) BadgeTone.Accent else BadgeTone.Muted,
-                    )
-                }
-                if (showHindi) {
-                    DetailBadge(text = stringResource(R.string.ui_detail_episodes_hindi), tone = BadgeTone.Amber)
-                }
-            }
-        }
-
-        // Always 3 dp tall so every cell in a row has the same height whether or not it was started.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(3.dp),
-        ) {
-            if (!watched) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(colors.onSurface.copy(alpha = 0.10f)),
-                ) {
-                    val safe = (fraction ?: 0f).coerceIn(0f, 1f)
-                    if (safe > 0f) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(safe)
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(colors.primary),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Compact detail-page badge: one step larger than the shared PillBadge so tile and meta labels stay legible. */
-@Composable
-private fun DetailBadge(
-    text: String,
-    tone: BadgeTone,
-    modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
-) {
-    val colors = MaterialTheme.colorScheme
-    val background = when (tone) {
-        BadgeTone.Accent -> colors.primary.copy(alpha = 0.16f)
-        BadgeTone.Muted -> colors.onSurface.copy(alpha = 0.07f)
-        BadgeTone.Outlined -> Color.Transparent
-        BadgeTone.Danger -> colors.error.copy(alpha = 0.16f)
-        BadgeTone.Amber -> colors.tertiary.copy(alpha = 0.16f)
-    }
-    val content = when (tone) {
-        BadgeTone.Accent -> colors.primary
-        BadgeTone.Muted -> colors.onSurfaceVariant
-        BadgeTone.Outlined -> colors.onSurfaceVariant
-        BadgeTone.Danger -> colors.error
-        BadgeTone.Amber -> colors.tertiary
-    }
-    val shape = RoundedCornerShape(6.dp)
-    var box = modifier
-        .clip(shape)
-        .background(background)
-    if (tone == BadgeTone.Outlined) {
-        box = box.border(1.dp, colors.outline, shape)
-    }
-    Text(
-        text = text,
-        modifier = box.padding(contentPadding),
-        style = MaterialTheme.typography.labelMedium,
-        color = content,
-        maxLines = 1,
-    )
-}
-
-@Composable
-private fun DetailHero(anime: Anime) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(252.dp)
-            .clip(HeroShape)
+            .height(HeroHeight)
             .background(AnimoPalette.posterPlaceholder),
     ) {
         val art = anime.background.ifBlank { anime.poster }
@@ -1150,87 +1070,126 @@ private fun DetailHero(anime: Anime) {
                 modifier = Modifier.matchParentSize(),
             )
         }
-        Box(Modifier.matchParentSize().background(AnimoPalette.backdropScrim))
-
-        Row(
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to colors.background.copy(alpha = 0.15f),
+                        0.55f to colors.background.copy(alpha = 0.55f),
+                        1f to colors.background,
+                    ),
+                ),
+        )
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(16.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(
-                Modifier
-                    .width(96.dp)
-                    .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (LocalIsDarkTheme.current) {
-                            AnimoPalette.posterPlaceholder
-                        } else {
-                            Brush.linearGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    MaterialTheme.colorScheme.surfaceContainerHighest,
-                                ),
-                            )
-                        },
-                    )
-                    // Artwork is dark in both themes, so its edge has to be light in both too.
-                    .border(
-                        1.dp,
-                        AnimoPalette.onPoster.copy(alpha = 0.14f),
-                        RoundedCornerShape(12.dp),
-                    ),
-            ) {
+            Text(
+                text = anime.title,
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (meta.isNotEmpty()) {
                 Text(
-                    text = anime.initials(),
-                    modifier = Modifier.align(Alignment.Center),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = if (LocalIsDarkTheme.current) {
-                        AnimoPalette.onPosterSecondary.copy(alpha = 0.5f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    },
+                    text = meta,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface,
                 )
-                if (anime.poster.isNotBlank()) {
-                    AsyncImage(
-                        model = anime.poster,
-                        contentDescription = stringResource(R.string.ui_content_desc_poster, anime.title),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize(),
-                    )
-                }
             }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(bottom = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
+        }
+    }
+}
+
+/** The primary Play/Resume button with the audio choices under it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MetaSection(
+    model: DetailUiModel,
+    /** The hero is hidden under an inline player, so the meta line moves down here. */
+    showMetaLine: Boolean,
+    canSub: Boolean,
+    canDub: Boolean,
+    selectedAudio: AudioTrack,
+    onSelectAudio: (AudioTrack) -> Unit,
+    onPlayEpisode: (Episode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (showMetaLine) {
+            val meta = metaLine(model)
+            if (meta.isNotEmpty()) {
                 Text(
-                    text = anime.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = AnimoPalette.onPoster,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
+                    text = meta,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (anime.native.isNotBlank()) {
-                    Text(
-                        text = anime.native,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AnimoPalette.onPosterSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            }
+        }
+
+        val resume = model.resume
+        val first = model.firstEpisode
+        val playLabel = if (resume != null) {
+            stringResource(
+                R.string.ui_detail_resume_position,
+                resume.episode.number,
+                formatClock(resume.positionMs),
+            )
+        } else {
+            stringResource(R.string.ui_detail_play)
+        }
+        Button(
+            onClick = {
+                if (resume != null) onPlayEpisode(resume.episode) else first?.let(onPlayEpisode)
+            },
+            enabled = resume != null || first != null,
+            shape = PrimaryButtonShape,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = playLabel,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        // Only what this episode can actually start: a chip that cannot be honoured is worse than
+        // no chip at all.
+        if (canSub || canDub) {
+            FlowRow(
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (canSub) {
+                    AudioChip(
+                        label = audioChipLabel(model.anime, AudioTrack.SUB),
+                        selected = selectedAudio == AudioTrack.SUB,
+                        onClick = { onSelectAudio(AudioTrack.SUB) },
                     )
                 }
-                if (anime.alternative.isNotBlank()) {
-                    Text(
-                        text = anime.alternative,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AnimoPalette.onPosterSecondary.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (canDub) {
+                    AudioChip(
+                        label = audioChipLabel(model.anime, AudioTrack.DUB),
+                        selected = selectedAudio == AudioTrack.DUB,
+                        onClick = { onSelectAudio(AudioTrack.DUB) },
                     )
                 }
             }
@@ -1238,108 +1197,66 @@ private fun DetailHero(anime: Anime) {
     }
 }
 
+/**
+ * Spelled-out name of a track. Only the original catalogue is known to mean "Japanese with
+ * subtitles" and "English dub"; elsewhere the single stream is named by the row's own language, and
+ * by plain Sub / Dub when the catalogue does not say.
+ */
+@Composable
+private fun audioChipLabel(anime: Anime, track: AudioTrack): String {
+    val original = anime.providerId.ifBlank { Providers.idFor(anime.id) } == Providers.ORIGINAL
+    if (track == AudioTrack.DUB) {
+        return stringResource(if (original) R.string.ui_detail_audio_english_dub else R.string.ui_detail_audio_dub)
+    }
+    if (original) return stringResource(R.string.ui_detail_audio_japanese_sub)
+    if (anime.isHindi) return stringResource(R.string.ui_detail_audio_hindi)
+    val language = anime.language
+        ?.takeIf { it.isNotBlank() }
+        ?.let { Locale.forLanguageTag(it).displayLanguage }
+    return language ?: stringResource(R.string.ui_detail_audio_sub)
+}
+
+@Composable
+private fun AudioChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .height(40.dp)
+            .clip(ChipShape)
+            .background(if (selected) colors.primary else Color.Transparent)
+            .border(1.dp, if (selected) colors.primary else colors.outline, ChipShape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) colors.onPrimary else colors.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MetaSection(
-    model: DetailUiModel,
-    canSub: Boolean,
-    canDub: Boolean,
-    selectedAudio: AudioTrack,
-    onSelectAudio: (AudioTrack) -> Unit,
-    onPlayEpisode: (Episode) -> Unit,
-    onOpenGenre: (String) -> Unit = {},
+private fun GenreSection(
+    genres: List<String>,
+    onOpenGenre: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val anime = model.anime
-    val episodesLabel = stringResource(R.string.label_episodes_count, model.episodes.size)
-    val metaChips = buildList {
-        formatScore(anime.score)?.let { add("★ $it" to BadgeTone.Amber) }
-        anime.year?.let { add(it.toString() to BadgeTone.Muted) }
-        anime.type.takeIf { it.isNotBlank() }?.let { add(it to BadgeTone.Muted) }
-        anime.status.takeIf { it.isNotBlank() }?.let { add(it to BadgeTone.Muted) }
-        anime.rating
-            .takeIf { it.isNotBlank() && !it.equals("None", true) && !it.equals("N/A", true) }
-            ?.let { add(it to BadgeTone.Outlined) }
-        if (model.episodes.isNotEmpty()) add(episodesLabel to BadgeTone.Accent)
-    }
-    val genres = remember(anime.genres) { anime.genres.distinct() }
-
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    val distinct = remember(genres) { genres.distinct() }
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (metaChips.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                metaChips.forEach { (label, tone) ->
-                    DetailBadge(
-                        text = label,
-                        tone = tone,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-            }
-        }
-
-        if (genres.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                genres.forEach { genre ->
-                    GenreChip(label = genre, onClick = { onOpenGenre(genre) })
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val resume = model.resume
-            val first = model.firstEpisode
-            val playLabel = if (resume != null) {
-                stringResource(R.string.ui_detail_resume, resume.episode.number)
-            } else {
-                stringResource(R.string.ui_detail_play)
-            }
-            Button(
-                onClick = {
-                    if (resume != null) onPlayEpisode(resume.episode) else first?.let(onPlayEpisode)
-                },
-                enabled = resume != null || first != null,
-                shape = PrimaryButtonShape,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = playLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            // Only what this episode can actually start: a chip that cannot be honoured is worse
-            // than no chip at all.
-            if (canSub || canDub) {
-                AudioSwitch(
-                    canSub = canSub,
-                    canDub = canDub,
-                    selected = selectedAudio,
-                    onSelect = onSelectAudio,
-                )
-            }
+        distinct.forEach { genre ->
+            GenreChip(label = genre, onClick = { onOpenGenre(genre) })
         }
     }
 }
@@ -1369,93 +1286,32 @@ private fun GenreChip(
     )
 }
 
-/** SUB / DUB segmented control: one 48 dp-tall pill, selected track filled with the accent tint. */
-@Composable
-private fun AudioSwitch(
-    canSub: Boolean,
-    canDub: Boolean,
-    selected: AudioTrack,
-    onSelect: (AudioTrack) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier = Modifier
-            .height(48.dp)
-            .clip(shape)
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.outline, shape)
-            .selectableGroup(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (canSub) {
-            AudioSegment(
-                label = stringResource(R.string.label_sub),
-                selected = selected == AudioTrack.SUB,
-                onClick = { onSelect(AudioTrack.SUB) },
-            )
-        }
-        if (canDub) {
-            AudioSegment(
-                label = stringResource(R.string.label_dub),
-                selected = selected == AudioTrack.DUB,
-                onClick = { onSelect(AudioTrack.DUB) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun AudioSegment(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) colors.primary.copy(alpha = 0.18f) else Color.Transparent)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.primary else colors.onSurfaceVariant,
-            maxLines = 1,
-        )
-    }
-}
-
 @Composable
 private fun SynopsisSection(
     description: String,
     expanded: Boolean,
     onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val canExpand = description.length > 220
-    Column(Modifier.fillMaxWidth()) {
-        SectionHeader(title = stringResource(R.string.ui_detail_synopsis))
-        Spacer(Modifier.height(6.dp))
+    // Measured, not guessed from the length: only offer "Read more" when lines were really cut.
+    var overflowed by remember(description) { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth()) {
         Text(
             text = description,
             modifier = Modifier.animateContentSize(
                 animationSpec = tween(durationMillis = 200),
                 alignment = Alignment.TopStart,
             ),
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (expanded) Int.MAX_VALUE else 4,
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!expanded) overflowed = it.hasVisualOverflow },
         )
-        if (canExpand) {
+        if (overflowed || expanded) {
             TextButton(
                 onClick = onToggle,
                 contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
-                modifier = Modifier.padding(top = 2.dp),
             ) {
                 Text(
                     text = stringResource(
@@ -1464,42 +1320,6 @@ private fun SynopsisSection(
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
-        }
-    }
-}
-
-/**
- * Preview only — every value is a literal, so it composes without a container, a ViewModel or Room.
- */
-@Preview(name = "EpisodeTile", showBackground = true, backgroundColor = 0xFF0D1113, widthDp = 240)
-@Composable
-private fun EpisodeTilePreview() {
-    AnimoTheme {
-        Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            EpisodeTile(
-                episode = PreviewData.episode,
-                progress = EpisodeProgress(positionMs = 320_000L, durationMs = 1_440_000L),
-                isCurrent = true,
-                showHindi = false,
-                onClick = {},
-            )
-            EpisodeTile(
-                episode = PreviewData.episode.copy(id = 7L, number = 13, title = ""),
-                progress = EpisodeProgress(positionMs = 1_410_000L, durationMs = 1_440_000L),
-                isCurrent = false,
-                showHindi = false,
-                onClick = {},
-            )
-            EpisodeTile(
-                episode = PreviewData.episode.copy(id = 8L, number = 1042, subUrl = null, dubUrl = "dub"),
-                progress = null,
-                isCurrent = false,
-                showHindi = true,
-                onClick = {},
-            )
         }
     }
 }

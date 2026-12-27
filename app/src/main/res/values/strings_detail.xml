@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Title page and schedule copy added with the redesign. -->
+<resources>
+
+    <string name="ui_detail_resume_position">Resume E%1$d · %2$s</string>
+
+    <!-- Audio choices, spelled out. -->
+    <string name="ui_detail_audio_japanese_sub">Japanese · Sub</string>
+    <string name="ui_detail_audio_english_dub">English · Dub</string>
+    <string name="ui_detail_audio_hindi">Hindi</string>
+    <string name="ui_detail_audio_sub">Sub</string>
+    <string name="ui_detail_audio_dub">Dub</string>
+
+    <!-- Episode list: header, ranges, jump and sort. -->
+    <string name="ui_detail_list_summary">%1$s · %2$s</string>
+    <string name="ui_detail_select">Select</string>
+    <string name="ui_detail_range">%1$d–%2$d</string>
+    <string name="ui_detail_jump_hint">Go to episode…</string>
+    <string name="ui_detail_jump_label">Go to episode number</string>
+    <string name="ui_detail_jump_not_found">No episode %1$s</string>
+    <string name="ui_detail_sort_oldest">Sorted oldest first. Show newest first</string>
+    <string name="ui_detail_sort_newest">Sorted newest first. Show oldest first</string>
+    <string name="ui_detail_minutes_left">%1$d min left</string>
+
+    <!-- Long-press menu and selection. -->
+    <string name="ui_detail_actions_label">Episode actions</string>
+    <string name="ui_detail_actions_title">E%1$d · %2$s</string>
+    <string name="ui_detail_mark_watched">Mark as watched</string>
+    <string name="ui_detail_mark_unwatched">Mark as unwatched</string>
+    <string name="ui_detail_mark_up_to">Mark all up to here as watched</string>
+    <string name="ui_detail_download_next">Download the next 5</string>
+    <string name="ui_detail_select_episodes">Select episodes</string>
+    <string name="ui_detail_selection_cancel">Cancel selection</string>
+    <string name="ui_detail_selected">%1$d selected</string>
+    <string name="ui_detail_select_all">Select all</string>
+    <string name="ui_detail_selection_watched">Mark watched</string>
+    <string name="ui_detail_selection_download">Download %1$d</string>
+    <plurals name="ui_detail_queued">
+        <item quantity="one">Queued %1$d episode</item>
+        <item quantity="other">Queued %1$d episodes</item>
+    </plurals>
+
+    <!-- Schedule groups, countdown and row action. -->
+    <string name="ui_schedule_group_aired">AIRED</string>
+    <string name="ui_schedule_group_up_next">UP NEXT</string>
+    <string name="ui_schedule_in_minutes">in %1$dm</string>
+    <string name="ui_schedule_in_hours">in %1$dh %2$dm</string>
+    <string name="ui_schedule_in_days">in %1$dd %2$dh</string>
+    <string name="ui_schedule_play">Play %1$s</string>
+
+</resources>

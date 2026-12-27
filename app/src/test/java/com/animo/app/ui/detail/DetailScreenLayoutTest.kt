@@ -4,7 +4,11 @@ import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -13,6 +17,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.animo.app.di.ServiceLocator
@@ -74,7 +79,7 @@ class DetailScreenLayoutTest {
     }
 
     @Test
-    fun `idle page shows hero meta resume card and episode actions`() {
+    fun `idle page shows hero meta resume button and episode actions`() {
         val viewModel = DetailViewModel(animeId = 1, repository = seededRepository())
         val openedGenres = mutableListOf<String>()
         var playedEpisode: Long? = null
@@ -96,18 +101,14 @@ class DetailScreenLayoutTest {
         // Hero title plus the collapsed-bar title (faded out, still composed).
         assertEquals(2, compose.onAllNodesWithText("Frieren").fetchSemanticsNodes().size)
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
-        compose.onNodeWithText("★ 9.03").assertIsDisplayed()
-        compose.onNodeWithText("Adventure").assertIsDisplayed().performClick()
-        assertEquals(listOf("Adventure"), openedGenres)
-        compose.onNodeWithText("Continue watching").assertIsDisplayed()
-        compose.onNodeWithText("Episode 1 · 10:00 watched").assertIsDisplayed()
-        // Meta chip + episodes-header subtitle.
-        assertEquals(2, compose.onAllNodesWithText("2 episodes").fetchSemanticsNodes().size)
-        compose.onAllNodesWithText("2 episodes").onFirst().assertIsDisplayed()
-        // Primary CTA and the episodes-header action both point at the resume episode.
-        assertEquals(2, compose.onAllNodesWithText("Resume E1").fetchSemanticsNodes().size)
-        compose.onAllNodesWithText("Resume E1").onFirst().performClick()
+        compose.onNodeWithText("★ 9.03", substring = true).assertIsDisplayed()
+        // The hero's meta line and the list header both count the episodes.
+        compose.onAllNodesWithText("2 episodes", substring = true).onFirst().assertIsDisplayed()
+        // The full-width button is the only resume entry point.
+        compose.onNodeWithText("Resume E1", substring = true).assertIsDisplayed().performClick()
         assertEquals(1_001L, playedEpisode)
+        compose.onNodeWithText("Adventure").performScrollTo().performClick()
+        assertEquals(listOf("Adventure"), openedGenres)
     }
 
     @Test
@@ -134,9 +135,34 @@ class DetailScreenLayoutTest {
         assertTrue(
             compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty(),
         )
-        // The SUB/DUB switch stays available while the video is up.
-        compose.onNode(hasText("DUB") and isSelectable()).assertIsDisplayed()
+        // The audio switch stays available while the video is up.
+        compose.onNode(hasText("English · Dub") and isSelectable()).assertIsDisplayed()
         compose.onNodeWithText("Episodes").assertIsDisplayed()
+    }
+
+    @Test
+    fun `long press opens the menu and selecting from it shows the selection bars`() {
+        val viewModel = DetailViewModel(animeId = 1, repository = seededRepository())
+        compose.setContent {
+            AnimoTheme {
+                DetailScreen(viewModel = viewModel, onBack = {}, onPlayEpisode = { _, _ -> })
+            }
+        }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Episodes").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Second Step"))
+        compose.onNodeWithText("Second Step").performTouchInput { longClick() }
+        compose.onNodeWithText("Mark all up to here as watched").assertExists()
+        compose.onNodeWithText("Select episodes").performClick()
+
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+        compose.onNodeWithText("Download 1").assertIsDisplayed()
+        compose.onNodeWithText("Select all").performClick()
+        compose.onNodeWithText("2 selected").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Cancel selection").performClick()
+        compose.onNodeWithText("2 selected").assertDoesNotExist()
     }
 
     @Test
@@ -159,8 +185,8 @@ class DetailScreenLayoutTest {
             compose.onAllNodesWithText("Episodes").fetchSemanticsNodes().isNotEmpty()
         }
 
-        compose.onNode(hasText("SUB") and isSelectable()).assertIsSelected()
-        compose.onNode(hasText("DUB") and isSelectable()).performClick()
+        compose.onNode(hasText("Japanese · Sub") and isSelectable()).assertIsSelected()
+        compose.onNode(hasText("English · Dub") and isSelectable()).performClick()
         assertEquals(AudioTrack.DUB, picked)
     }
 
