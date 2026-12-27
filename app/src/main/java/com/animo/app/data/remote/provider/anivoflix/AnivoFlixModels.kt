@@ -21,6 +21,8 @@ data class AnivoFlixTitle(
     val videoUrl: String = "",
     val downloadUrl: String = "",
     val telegramUrl: String = "",
+    /** Production country names the document copied from TMDB (`tmdb_countries`), e.g. South Korea. */
+    val countries: List<String> = emptyList(),
 ) {
     /** The catalogue's own link, when it published one. */
     val link: String get() = videoUrl.ifBlank { downloadUrl }
@@ -28,6 +30,40 @@ data class AnivoFlixTitle(
     /** True when the document names a film rather than an episodic title. */
     val isMovie: Boolean get() = type.trim().equals("movie", ignoreCase = true) ||
         type.trim().equals("film", ignoreCase = true)
+}
+
+/** One `movies/{id}/seasons/{sid}` document. */
+data class AnivoFlixSeason(
+    val id: String,
+    /** `season_number` as an integer when numeric; `null` otherwise. */
+    val number: Int? = null,
+    val title: String = "",
+)
+
+/**
+ * One `movies/{id}/seasons/{sid}/episodes/{eid}` document.
+ *
+ * [label] is the raw `episode_number` text — series carry integers (`"6"`), single-file movies
+ * carry a quality label (`"1080p"`). [playUrl] is the provider's embed link (`url` as published,
+ * falling back to `download_url`), e.g. `https://…/embed/<key>`; resolving it to a stream is the
+ * playback layer's job, never the syncer's.
+ */
+data class AnivoFlixEpisode(
+    val id: String,
+    val number: Int? = null,
+    val label: String = "",
+    val title: String = "",
+    val url: String = "",
+    val downloadUrl: String = "",
+) {
+    /** The embed/player link this episode publishes; blank when it has none. */
+    val playUrl: String get() = url.ifBlank { downloadUrl }
+}
+
+/** Subcollection reads needed to list and resolve episodes of one Firestore movie document. */
+interface AnivoFlixMediaSource {
+    suspend fun seasons(docId: String): Result<List<AnivoFlixSeason>>
+    suspend fun episodes(docId: String, seasonId: String): Result<List<AnivoFlixEpisode>>
 }
 
 /**

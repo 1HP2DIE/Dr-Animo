@@ -15,7 +15,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * Firestore WebChannel client for AnivoFlix's public `movies` collection.
+ * Firestore WebChannel client for AnivoFlix's public `movies` collection and its episode
+ * subcollections.
  *
  * The REST API's quota is not available to this project, so the client speaks the browser SDK's
  * `Listen/channel` protocol directly:
@@ -31,9 +32,17 @@ import okhttp3.RequestBody.Companion.toRequestBody
  *   -> length-prefixed or plain WebChannel ListenResponse frames until a CURRENT targetChange
  * ```
  *
- * One call reads one structured-query page (`limit`/`offset` over `movies` ordered by `__name__`)
- * and closes the back channel as soon as the snapshot is complete. Plain JVM (`okhttp3`,
- * coroutines, no `android.*`), so the page loop is unit-testable with an OkHttp interceptor.
+ * One call reads one structured-query page and closes the back channel as soon as the snapshot is
+ * complete. The same primitive serves three queries:
+ *
+ * ```
+ * movies                                        → catalogue rows
+ * movies/{id}/seasons                           → season list
+ * movies/{id}/seasons/{sid}/episodes            → episode list (each with its embed link)
+ * ```
+ *
+ * Plain JVM (`okhttp3`, coroutines, no `android.*`), so the page loop is unit-testable with an
+ * OkHttp interceptor.
  *
  * @param project Firestore project id, read from the vault by the caller.
  * @param apiKey public Firebase web API key, read from the vault.
@@ -51,7 +60,7 @@ class AnivoFlixClient(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val maxStreamBytes: Int = MAX_STREAM_BYTES,
     private val log: (String) -> Unit = {},
-) : AnivoFlixCatalogue {
+) : AnivoFlixCatalogue, AnivoFlixMediaSource {
 
     override val isConfigured: Boolean
         get() = project().trim().isNotEmpty() && apiKey().trim().isNotEmpty()
@@ -60,22 +69,122 @@ class AnivoFlixClient(
         if (!isConfigured) {
             return Result.failure(AnivoFlixException("AnivoFlix Firestore project or API key is not configured"))
         }
+        val safeOffset = offset.coerceAtLeast(0)
+        val safeLimit = limit.coerceIn(1, 1_000)
         return try {
-            fetchPage(offset.coerceAtLeast(0), limit.coerceIn(1, 1_000))
+            val titles = listen(
+                collectionId = AnivoFlixCatalogue.COLLECTION,
+                parentDocument = null,
+                offset = safeOffset,
+                limit = safeLimit,
+                parseFrame = { frame ->
+                    val batch = AnivoFlixWire.parseChannelFrame(frame)
+                    AnivoFlixDocBatch(
+                        sid = batch.sid,
+                        docs = batch.titles,
+                        complete = batch.complete,
+                        error = batch.error,
+                    )
+                },
+            )
+            val unique = titles.associateBy { it.id }.values.toList()
+            log("anivoflix page offset=$safeOffset got=${unique.size} complete=true")
+            Result.success(
+                AnivoFlixPage(
+                    offset = safeOffset,
+                    titles = unique,
+                    hasMore = unique.size >= safeLimit,
+                ),
+            )
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Throwable) {
-            log("anivoflix page $offset failed: ${error.javaClass.simpleName}")
+            log("anivoflix page $safeOffset failed: ${error.javaClass.simpleName}")
             Result.failure(error)
         }
     }
 
-    private suspend fun fetchPage(offset: Int, limit: Int): Result<AnivoFlixPage> {
+    /**
+     * Seasons of one title: `movies/{docId}/seasons`.
+     *
+     * The Firestore documents are read fresh on every call — they are tiny and the provider adds a
+     * season without touching the catalogue row.
+     */
+    override suspend fun seasons(docId: String): Result<List<AnivoFlixSeason>> {
+        val id = docId.trim().trim('/')
+        if (!isConfigured) {
+            return Result.failure(AnivoFlixException("AnivoFlix Firestore project or API key is not configured"))
+        }
+        if (id.isEmpty() || id.contains('/')) {
+            return Result.failure(AnivoFlixException("AnivoFlix title id is invalid"))
+        }
+        return try {
+            val seasons = listen(
+                collectionId = COLLECTION_SEASONS,
+                parentDocument = "${AnivoFlixCatalogue.COLLECTION}/$id",
+                offset = 0,
+                limit = SUBCOLLECTION_LIMIT,
+                parseFrame = AnivoFlixWire::parseSeasonsFrame,
+            )
+            val unique = seasons.associateBy { it.id }.values.toList()
+            log("anivoflix seasons doc=$id got=${unique.size}")
+            Result.success(unique)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            log("anivoflix seasons doc=$id failed: ${error.javaClass.simpleName}")
+            Result.failure(error)
+        }
+    }
+
+    /** Episodes of one season: `movies/{docId}/seasons/{seasonId}/episodes`. */
+    override suspend fun episodes(docId: String, seasonId: String): Result<List<AnivoFlixEpisode>> {
+        val id = docId.trim().trim('/')
+        val season = seasonId.trim().trim('/')
+        if (!isConfigured) {
+            return Result.failure(AnivoFlixException("AnivoFlix Firestore project or API key is not configured"))
+        }
+        if (id.isEmpty() || id.contains('/') || season.isEmpty() || season.contains('/')) {
+            return Result.failure(AnivoFlixException("AnivoFlix season id is invalid"))
+        }
+        return try {
+            val episodes = listen(
+                collectionId = COLLECTION_EPISODES,
+                parentDocument = "${AnivoFlixCatalogue.COLLECTION}/$id/$COLLECTION_SEASONS/$season",
+                offset = 0,
+                limit = SUBCOLLECTION_LIMIT,
+                parseFrame = AnivoFlixWire::parseEpisodesFrame,
+            )
+            val unique = episodes.associateBy { it.id }.values.toList()
+            log("anivoflix episodes doc=$id season=$season got=${unique.size}")
+            Result.success(unique)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            log("anivoflix episodes doc=$id season=$season failed: ${error.javaClass.simpleName}")
+            Result.failure(error)
+        }
+    }
+
+    // ------------------------------------------------------------------ WebChannel transport
+
+    /**
+     * Runs one Listen snapshot for [collectionId] under [parentDocument] (a document path relative
+     * to `documents/`, or `null` for a top-level collection) and returns the mapped documents of
+     * the completed snapshot. Throws on transport/protocol failure; callers wrap into a `Result`.
+     */
+    private suspend fun <T> listen(
+        collectionId: String,
+        parentDocument: String?,
+        offset: Int,
+        limit: Int,
+        parseFrame: (String) -> AnivoFlixDocBatch<T>,
+    ): List<T> {
         val projectId = project().trim()
         val key = apiKey().trim()
         val database = "projects/$projectId/databases/(default)"
         val base = endpoint.toHttpUrlOrNull()
-            ?: return Result.failure(AnivoFlixException("AnivoFlix Firestore endpoint is invalid"))
+            ?: throw AnivoFlixException("AnivoFlix Firestore endpoint is invalid")
 
         val handshakeUrl = base.newBuilder()
             .addQueryParameter("VER", "8")
@@ -86,7 +195,13 @@ class AnivoFlixClient(
             .apply { if (key.isNotEmpty()) addQueryParameter("key", key) }
             .build()
 
-        val listenJson = AnivoFlixWire.listenRequest(database, offset, limit)
+        val listenJson = AnivoFlixWire.listenRequest(
+            database = database,
+            offset = offset,
+            limit = limit,
+            collectionId = collectionId,
+            parentDocument = parentDocument,
+        )
         val formBody = buildString {
             append("count=1&ofs=0&req0___data__=")
             append(URLEncoder.encode(listenJson, "UTF-8"))
@@ -139,9 +254,11 @@ class AnivoFlixClient(
             .apply { if (key.isNotEmpty()) header("X-Goog-Api-Key", key) }
             .build()
 
-        val titles = ArrayList<AnivoFlixTitle>(limit.coerceAtMost(256))
+        val docs = ArrayList<T>(INITIAL_DOCS)
         var complete = false
         var streamError: String? = null
+        var frames = 0
+        var seenChars = 0
 
         val response = withContext(dispatcher) { client.newCall(backchannel).awaitResponse() }
         withContext(dispatcher) {
@@ -161,11 +278,13 @@ class AnivoFlixClient(
                     if (read < 0) break
                     if (read == 0) continue
                     seen += read
+                    seenChars += read
                     parser.feed(String(chars, 0, read).toByteArray(Charsets.UTF_8))
                     for (frame in parser.drainFrames()) {
-                        val batch = AnivoFlixWire.parseChannelFrame(frame)
+                        frames++
+                        val batch = parseFrame(frame)
                         if (batch.error != null && streamError == null) streamError = batch.error
-                        titles += batch.titles
+                        docs += batch.docs
                         if (batch.complete) {
                             complete = true
                             break
@@ -175,22 +294,12 @@ class AnivoFlixClient(
             }
         }
 
-        streamError?.let { return Result.failure(AnivoFlixException(it)) }
+        log("anivoflix listen $collectionId: frames=$frames chars=$seenChars docs=${docs.size} complete=$complete")
+        streamError?.let { throw AnivoFlixException(it) }
         if (!complete) {
-            return Result.failure(
-                AnivoFlixException("Firestore listen stream ended before the snapshot completed"),
-            )
+            throw AnivoFlixException("Firestore listen stream ended before the snapshot completed")
         }
-
-        val unique = titles.associateBy { it.id }.values.toList()
-        log("anivoflix page offset=$offset got=${unique.size} complete=$complete")
-        return Result.success(
-            AnivoFlixPage(
-                offset = offset,
-                titles = unique,
-                hasMore = unique.size >= limit,
-            ),
-        )
+        return docs
     }
 
     private companion object {
@@ -200,6 +309,10 @@ class AnivoFlixClient(
         const val FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
         const val MAX_STREAM_BYTES = 4_000_000
         const val READ_CHARS = 4096
+        const val INITIAL_DOCS = 128
+        const val SUBCOLLECTION_LIMIT = 200
+        const val COLLECTION_SEASONS = "seasons"
+        const val COLLECTION_EPISODES = "episodes"
         val FORM_MEDIA_TYPE = FORM_CONTENT_TYPE.toMediaType()
     }
 }

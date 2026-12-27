@@ -97,6 +97,74 @@ class AnivoFlixClientTest {
     }
 
     @Test
+    fun `seasons and episodes queries carry the parent document path`() {
+        var lastListen = ""
+        val requests = mutableListOf<Request>()
+        val seasonFrame = """[[3,[{"documentChange":{"document":{"name":"projects/anivoflix/databases/(default)/documents/movies/doc1/seasons/s1","fields":{"title":{"stringValue":"Season 1"},"season_number":{"integerValue":"1"}}},"targetIds":[2]}}]]]
+[[4,[{"targetChange":{"targetChangeType":"CURRENT","targetIds":[2]}}]]]"""
+        val episodeFrame = """[[3,[{"documentChange":{"document":{"name":"projects/anivoflix/databases/(default)/documents/movies/doc1/seasons/s1/episodes/e1","fields":{"episode_number":{"integerValue":"1"},"title":{"stringValue":"Episode 1"},"url":{"stringValue":"https://toxcloud.info/embed/AAA"}}},"targetIds":[2]}}]]]
+[[4,[{"targetChange":{"targetChangeType":"CURRENT","targetIds":[2]}}]]]"""
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                requests += request
+                if (request.method == "POST") {
+                    val buffer = Buffer()
+                    request.body?.writeTo(buffer)
+                    lastListen = buffer.readUtf8()
+                    response(request, fixture("handshake.txt"), mapOf("gsessionid" to "gs"))
+                } else {
+                    response(request, if (lastListen.contains("episodes")) episodeFrame else seasonFrame)
+                }
+            }
+            .build()
+        val anivo = AnivoFlixClient(
+            client = client,
+            project = { "anivoflix" },
+            apiKey = { "test-key" },
+            dispatcher = Dispatchers.Unconfined,
+        )
+
+        val seasons = runBlocking { anivo.seasons("doc1").getOrThrow() }
+        assertEquals(1, seasons.size)
+        assertEquals("s1", seasons[0].id)
+        assertEquals(1, seasons[0].number)
+        val seasonBody = java.net.URLDecoder.decode(lastListen.substringAfter("req0___data__="), "UTF-8")
+        assertTrue(seasonBody.contains("\"collectionId\":\"seasons\""))
+        assertTrue(seasonBody.contains("\"parent\":\"projects/anivoflix/databases/(default)/documents/movies/doc1\""))
+
+        val episodes = runBlocking { anivo.episodes("doc1", "s1").getOrThrow() }
+        assertEquals(1, episodes.size)
+        assertEquals("e1", episodes[0].id)
+        assertEquals("https://toxcloud.info/embed/AAA", episodes[0].playUrl)
+        val episodeBody = java.net.URLDecoder.decode(lastListen.substringAfter("req0___data__="), "UTF-8")
+        assertTrue(episodeBody.contains("\"collectionId\":\"episodes\""))
+        assertTrue(
+            episodeBody.contains(
+                "\"parent\":\"projects/anivoflix/databases/(default)/documents/movies/doc1/seasons/s1\"",
+            ),
+        )
+        assertEquals(4, requests.size)
+    }
+
+    @Test
+    fun `malformed subcollection ids fail without a request`() {
+        var called = false
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                called = true
+                chain.proceed(chain.request())
+            }
+            .build()
+        val anivo = AnivoFlixClient(client, { "anivoflix" }, { "test-key" }, dispatcher = Dispatchers.Unconfined)
+
+        assertTrue(runBlocking { anivo.seasons("a/b") }.isFailure)
+        assertTrue(runBlocking { anivo.episodes("doc1", "") }.isFailure)
+        assertTrue(runBlocking { anivo.episodes("doc1", "x/y") }.isFailure)
+        assertFalse(called)
+    }
+
+    @Test
     fun `missing configuration fails without a request`() {
         var called = false
         val client = OkHttpClient.Builder()

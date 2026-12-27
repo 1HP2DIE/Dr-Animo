@@ -195,11 +195,11 @@ object Providers {
         languages = setOf("hi"),
         kinds = setOf(ContentKind.MOVIE, ContentKind.SERIES),
         servers = mapOf(
-            ContentKind.MOVIE to listOf(ProviderServer("catalogue", "Catalogue only")),
-            ContentKind.SERIES to listOf(ProviderServer("catalogue", "Catalogue only")),
+            ContentKind.MOVIE to listOf(ProviderServer("primary", "Server 1")),
+            ContentKind.SERIES to listOf(ProviderServer("primary", "Server 1")),
         ),
         defaultSyncMode = SyncMode.AUTO,
-        summary = "Hindi movies and dramas. Catalogue only for now.",
+        summary = "Hindi movies and dramas with episode playback.",
         defaultLanguage = "hi",
     )
 

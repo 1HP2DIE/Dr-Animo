@@ -94,9 +94,10 @@ class AnimoApp : Application() {
             client = KisskhClient(client = ServiceLocator.httpClient, log = AppLog::d),
         )
 
-        // Fourth catalogue: AnivoFlix (Hindi movies/dramas). Firestore WebChannel read only; no
-        // playback resolver is wired in this build. Both vault slots are optional, so a build
-        // without them simply has no AnivoFlix syncer instead of crashing at startup.
+        // Fifth catalogue: AnivoFlix (Hindi movies/dramas). Catalogue, seasons and episodes come
+        // from the Firestore WebChannel; playback resolves each episode's embed link through its
+        // player session. Both vault slots are optional, so a build without them simply has no
+        // AnivoFlix catalogue instead of crashing at startup.
         val anivoFlixProject = ProviderVault.optionalUrl(ProviderKey.ANIVOFLIX_PROJECT)?.trim().orEmpty()
         val anivoFlixKey = ProviderVault.optionalUrl(ProviderKey.ANIVOFLIX_API_KEY)?.trim().orEmpty()
         if (anivoFlixProject.isNotEmpty() && anivoFlixKey.isNotEmpty()) {

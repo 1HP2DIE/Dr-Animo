@@ -198,6 +198,7 @@ object ServiceLocator {
             movieLinkStream = { movieLinkRef.get()?.stream },
             cinemetaStream = { cinemetaRef.get()?.stream },
             kisskhStream = { kisskhRef.get()?.stream },
+            anivoFlixStream = { anivoFlixRef.get()?.stream },
             recordSynced = { epochMs ->
                 com.animo.app.ui.settings.SettingsPreferences(requireContext()).recordSync(epochMs)
             },
@@ -299,6 +300,7 @@ object ServiceLocator {
             movieLink = { movieLinkRef.get()?.stream },
             cinemeta = { cinemetaRef.get()?.stream },
             kisskh = { kisskhRef.get()?.stream },
+            anivoFlix = { anivoFlixRef.get()?.stream },
         )
     }
 
@@ -471,29 +473,49 @@ object ServiceLocator {
         AppLog.i("kisskh catalogue registered")
     }
 
-    // ---------------------------------------------------------------- fourth catalogue (AnivoFlix)
+    // ---------------------------------------------------------------- fifth catalogue (AnivoFlix)
 
-    private val anivoFlixRef = java.util.concurrent.atomic.AtomicReference<com.animo.app.data.sync.AnivoFlixSyncer?>(null)
+    /** What the container keeps once the AnivoFlix Firestore catalogue is registered. */
+    private class AnivoFlixBundle(
+        val syncer: com.animo.app.data.sync.AnivoFlixSyncer,
+        val stream: com.animo.app.data.repo.AnivoFlixStreamRepository,
+        val client: com.animo.app.data.remote.provider.anivoflix.AnivoFlixClient,
+    )
+
+    private val anivoFlixRef = java.util.concurrent.atomic.AtomicReference<AnivoFlixBundle?>(null)
 
     /** Provider page / worker sync entry; `null` when the Firestore slots are not provisioned. */
-    val anivoFlixSyncer: com.animo.app.data.sync.AnivoFlixSyncer? get() = anivoFlixRef.get()
+    val anivoFlixSyncer: com.animo.app.data.sync.AnivoFlixSyncer? get() = anivoFlixRef.get()?.syncer
+
+    /** Read by the episode/stream routing for ids in the AnivoFlix band. */
+    val anivoFlixStream: com.animo.app.data.repo.AnivoFlixStreamRepository? get() = anivoFlixRef.get()?.stream
 
     /** Rows the AnivoFlix catalogue has written. Cheap: one indexed count on the id band. */
     suspend fun anivoFlixCount(): Int =
         animeDao.countInBand(CatalogIds.ANIVOFLIX_MIN, CatalogIds.ANIVOFLIX_MAX)
 
     /**
-     * Registers the AnivoFlix Firestore catalogue walker. Called from [AnimoApp] only when both
-     * vault slots (`anivoflix_project`, `anivoflix_api_key`) are provisioned.
+     * Registers the AnivoFlix Firestore catalogue walker and its playback repository. Called from
+     * [AnimoApp] only when both vault slots (`anivoflix_project`, `anivoflix_api_key`) are
+     * provisioned.
      */
-    fun registerAnivoFlix(client: com.animo.app.data.remote.provider.anivoflix.AnivoFlixCatalogue) {
+    fun registerAnivoFlix(client: com.animo.app.data.remote.provider.anivoflix.AnivoFlixClient) {
         val syncer = com.animo.app.data.sync.AnivoFlixSyncer(
             catalogue = client,
             store = com.animo.app.data.sync.RoomAnivoFlixStore(animeDao),
             cursorStore = com.animo.app.data.sync.RoomAnivoFlixCursorStore(database.syncCursorDao()),
             log = AppLog::d,
         )
-        anivoFlixRef.set(syncer)
+        val stream = com.animo.app.data.repo.AnivoFlixStreamRepository(
+            media = client,
+            playback = com.animo.app.player.anivoflix.AnivoFlixPlayback(
+                client = httpClient,
+                log = AppLog::d,
+            ),
+            originOf = { id -> animeDao.findById(id)?.originUrl },
+            log = AppLog::d,
+        )
+        anivoFlixRef.set(AnivoFlixBundle(syncer = syncer, stream = stream, client = client))
         AppLog.i("anivoflix catalogue registered")
     }
 

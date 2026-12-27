@@ -76,6 +76,11 @@ class AnimeRepositoryImpl(
      */
     private val kisskhStream: () -> KisskhStreamRepository? = { null },
     /**
+     * The AnivoFlix catalogue: Firestore episodes + the embed-chain playback resolver. Lazy like
+     * the others — the repository is built before the Firestore-backed catalogue is registered.
+     */
+    private val anivoFlixStream: () -> AnivoFlixStreamRepository? = { null },
+    /**
      * Stamps "Last sync" after a catalogue walk that actually finished.
      *
      * Kept as a lambda instead of a settings dependency: the repository has no Context, and the UI
@@ -148,6 +153,7 @@ class AnimeRepositoryImpl(
             .map { rows ->
                 filterFacetsOf(rows).copy(
                     languages = animeDao.languagesPresent(),
+                    countries = animeDao.countriesPresent(),
                     providers = orderedProviders(animeDao.countsByProvider()),
                 )
             }
@@ -236,9 +242,8 @@ class AnimeRepositoryImpl(
     }
 
     override suspend fun ensureEpisodes(animeId: Int): Result<Unit> = when {
-        // AnivoFlix is catalogue-only in this build; no playback path is wired, so report the
-        // standard no-source failure without touching the network or another catalogue's resolver.
-        CatalogIds.isAnivoFlix(animeId) -> ensureAnivoFlixEpisodes()
+        // AnivoFlix rows keep their episodes in a Firestore subcollection tree.
+        CatalogIds.isAnivoFlix(animeId) -> ensureAnivoFlixEpisodes(animeId)
         // Cinemeta titles sit below the MovieLink band and read their list from the meta endpoint.
         CatalogIds.isCinemeta(animeId) -> ensureCinemetaEpisodes(animeId)
         // KissKH dramas sit above the Hindi bands and read their list from the detail endpoint.
@@ -252,7 +257,7 @@ class AnimeRepositoryImpl(
 
     /** Manual refresh: the detail screen's button must really ask again, not replay the cache policy. */
     override suspend fun refreshEpisodes(animeId: Int): Result<Unit> = when {
-        CatalogIds.isAnivoFlix(animeId) -> ensureAnivoFlixEpisodes()
+        CatalogIds.isAnivoFlix(animeId) -> ensureAnivoFlixEpisodes(animeId, force = true)
         CatalogIds.isCinemeta(animeId) -> ensureCinemetaEpisodes(animeId, force = true)
         CatalogIds.isKisskh(animeId) -> ensureKisskhEpisodes(animeId, force = true)
         MovieLinkIds.isMovieLink(animeId) -> ensureMovieLinkEpisodes(animeId, force = true)
@@ -260,8 +265,48 @@ class AnimeRepositoryImpl(
         else -> episodeBackfill.refetch(animeId).map { }
     }
 
-    private fun ensureAnivoFlixEpisodes(): Result<Unit> =
-        Result.failure(com.animo.app.player.ResolveException.NotFound(CATALOGUE_ONLY_NO_SOURCE))
+    /**
+     * AnivoFlix stores episodes in a Firestore subcollection tree (`seasons` → `episodes`), read
+     * through the registered stream repository. Each row keeps the episode's embed link; playback
+     * resolves that link, so nothing is invented here. A re-open is free once rows exist.
+     */
+    private suspend fun ensureAnivoFlixEpisodes(animeId: Int, force: Boolean = false): Result<Unit> {
+        val repository = anivoFlixStream()
+            ?: return Result.failure(IllegalStateException("AnivoFlix catalogue is not available"))
+        if (!force && episodeDao.countForAnime(animeId) > 0) return Result.success(Unit)
+
+        val row = animeDao.findById(animeId)
+            ?: return Result.failure(IllegalStateException("no AnivoFlix title with id $animeId"))
+
+        return repository.episodes(animeId, row.originUrl).map { episodes ->
+            val fetchedAt = System.currentTimeMillis()
+            db.withTransaction {
+                episodeDao.upsertAll(
+                    episodes.map { episode ->
+                        EpisodeEntity(
+                            episodeId = episode.id,
+                            animeId = animeId,
+                            number = episode.number,
+                            title = episode.title,
+                            jpTitle = "",
+                            embedId = episode.embedId,
+                            subUrl = episode.subUrl,
+                            dubUrl = episode.dubUrl,
+                            updatedAt = "",
+                            updatedAtEpoch = episode.updatedAtEpoch,
+                        )
+                    },
+                )
+                val owner = row.providerId.ifBlank { Providers.ANIVOFLIX }
+                animeDao.updateDetailMeta(
+                    id = animeId,
+                    count = episodes.size,
+                    fetchedAt = fetchedAt,
+                    contentKind = ContentKind.infer(owner, row.type, episodes.size).name,
+                )
+            }
+        }
+    }
 
     /**
      * The movielink index has no episode API either: the list is the `#mlbdEpisodeDownloads` grid of the

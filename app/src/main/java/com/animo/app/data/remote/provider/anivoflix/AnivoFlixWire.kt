@@ -50,19 +50,27 @@ object AnivoFlixWire {
      * `limit` is a `google.protobuf.Int32Value`, which proto3-JSON encodes as a plain integer.
      * `offset` is omitted at zero (the proto default).
      */
-    fun listenRequest(database: String, offset: Int, limit: Int): String {
+    fun listenRequest(
+        database: String,
+        offset: Int,
+        limit: Int,
+        collectionId: String = AnivoFlixCatalogue.COLLECTION,
+        parentDocument: String? = null,
+    ): String {
         val safeOffset = offset.coerceAtLeast(0)
         val safeLimit = limit.coerceIn(1, 1_000)
+        val parentPath = "$database/documents" +
+            (parentDocument?.trim()?.trim('/')?.takeIf { it.isNotEmpty() }?.let { "/$it" } ?: "")
         val request = buildJsonObject {
             put("database", database)
             putJsonObject("addTarget") {
                 putJsonObject("query") {
-                    put("parent", "$database/documents")
+                    put("parent", parentPath)
                     putJsonObject("structuredQuery") {
                         putJsonArray("from") {
                             add(
                                 buildJsonObject {
-                                    put("collectionId", AnivoFlixCatalogue.COLLECTION)
+                                    put("collectionId", collectionId)
                                 },
                             )
                         }
@@ -111,19 +119,33 @@ object AnivoFlixWire {
         return ChannelBatch(sid = sid, titles = titles, complete = complete, error = error)
     }
 
-    /** Parses one WebChannel envelope/control frame. */
+    /** Parses one WebChannel envelope/control frame into catalogue titles. */
     fun parseChannelFrame(frame: String): ChannelBatch {
+        val batch = parseFrameAs(frame) { parseDocument(it) }
+        return ChannelBatch(sid = batch.sid, titles = batch.docs, complete = batch.complete, error = batch.error)
+    }
+
+    /** Parses one frame into `seasons` documents. */
+    fun parseSeasonsFrame(frame: String): AnivoFlixDocBatch<AnivoFlixSeason> =
+        parseFrameAs(frame) { parseSeasonDocument(it) }
+
+    /** Parses one frame into `episodes` documents. */
+    fun parseEpisodesFrame(frame: String): AnivoFlixDocBatch<AnivoFlixEpisode> =
+        parseFrameAs(frame) { parseEpisodeDocument(it) }
+
+    /** Generic envelope parser: one document mapper decides what a frame's documents become. */
+    private fun <T> parseFrameAs(frame: String, map: (JsonObject?) -> T?): AnivoFlixDocBatch<T> {
         val root = runCatching { JSON.parseToJsonElement(frame) }.getOrNull()
-            ?: return ChannelBatch()
+            ?: return AnivoFlixDocBatch()
 
         if (root is JsonObject) {
             val error = root["error"] as? JsonObject
-            return if (error != null) ChannelBatch(error = describeError(error)) else ChannelBatch()
+            return if (error != null) AnivoFlixDocBatch(error = describeError(error)) else AnivoFlixDocBatch()
         }
 
-        val outer = root as? JsonArray ?: return ChannelBatch()
+        val outer = root as? JsonArray ?: return AnivoFlixDocBatch()
         var sid: String? = null
-        val titles = ArrayList<AnivoFlixTitle>()
+        val docs = ArrayList<T>()
         var complete = false
         var error: String? = null
 
@@ -142,24 +164,25 @@ object AnivoFlixWire {
                 }
                 for (item in payload) {
                     val obj = item as? JsonObject ?: continue
-                    handleResponse(obj, titles, onComplete = { complete = true }, onError = { error = error ?: it })
+                    handleResponse(obj, docs, map, onComplete = { complete = true }, onError = { error = error ?: it })
                 }
             } else if (payload is JsonObject) {
-                handleResponse(payload, titles, onComplete = { complete = true }, onError = { error = error ?: it })
+                handleResponse(payload, docs, map, onComplete = { complete = true }, onError = { error = error ?: it })
             }
         }
 
-        return ChannelBatch(sid = sid, titles = titles, complete = complete, error = error)
+        return AnivoFlixDocBatch(sid = sid, docs = docs, complete = complete, error = error)
     }
 
-    private fun handleResponse(
+    private fun <T> handleResponse(
         obj: JsonObject,
-        titles: MutableList<AnivoFlixTitle>,
+        docs: MutableList<T>,
+        map: (JsonObject?) -> T?,
         onComplete: () -> Unit,
         onError: (String) -> Unit,
     ) {
         (obj["documentChange"] as? JsonObject)?.let { change ->
-            parseDocument(change["document"] as? JsonObject)?.let(titles::add)
+            map(change["document"] as? JsonObject)?.let(docs::add)
             return
         }
         (obj["targetChange"] as? JsonObject)?.let { target ->
@@ -182,12 +205,14 @@ object AnivoFlixWire {
 
     // ------------------------------------------------------------------ documents
 
+    private fun documentId(doc: JsonObject): String? =
+        stringOf(doc["name"])?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: stringOf(doc["id"])?.takeIf { it.isNotBlank() }
+
     /** One Firestore `Document` object -> [AnivoFlixTitle]; `null` when it has no usable id/fields. */
     fun parseDocument(doc: JsonObject?): AnivoFlixTitle? {
         if (doc == null) return null
-        val id = stringOf(doc["name"])?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-            ?: stringOf(doc["id"])?.takeIf { it.isNotBlank() }
-            ?: return null
+        val id = documentId(doc) ?: return null
         val fields = doc["fields"] as? JsonObject ?: return null
 
         val rawYear = typedString(fields, "year") ?: typedString(fields, "release_year")
@@ -227,6 +252,41 @@ object AnivoFlixWire {
             videoUrl = videoUrl,
             downloadUrl = downloadUrl,
             telegramUrl = typedString(fields, "telegram_url") ?: "",
+            countries = typedStrings(fields, "tmdb_countries").ifEmpty { typedStrings(fields, "countries") },
+        )
+    }
+
+    /** One `seasons/{sid}` document -> [AnivoFlixSeason]; `null` when malformed. */
+    fun parseSeasonDocument(doc: JsonObject?): AnivoFlixSeason? {
+        if (doc == null) return null
+        val id = documentId(doc) ?: return null
+        val fields = doc["fields"] as? JsonObject ?: return null
+        val rawNumber = typedString(fields, "season_number") ?: typedString(fields, "number") ?: ""
+        return AnivoFlixSeason(
+            id = id,
+            number = rawNumber.toIntOrNull() ?: rawNumber.toDoubleOrNull()?.toInt(),
+            title = Normalize.cleanText(typedString(fields, "title") ?: typedString(fields, "name") ?: ""),
+        )
+    }
+
+    /** One `episodes/{eid}` document -> [AnivoFlixEpisode]; `null` when malformed. */
+    fun parseEpisodeDocument(doc: JsonObject?): AnivoFlixEpisode? {
+        if (doc == null) return null
+        val id = documentId(doc) ?: return null
+        val fields = doc["fields"] as? JsonObject ?: return null
+        val rawNumber = typedString(fields, "episode_number") ?: typedString(fields, "number") ?: ""
+        val url = typedString(fields, "url")
+            ?: typedString(fields, "video_url")
+            ?: typedString(fields, "embed_url")
+            ?: ""
+        val download = typedString(fields, "download_url") ?: typedString(fields, "download") ?: ""
+        return AnivoFlixEpisode(
+            id = id,
+            number = rawNumber.toIntOrNull() ?: rawNumber.toDoubleOrNull()?.toInt(),
+            label = rawNumber,
+            title = Normalize.cleanText(typedString(fields, "title") ?: typedString(fields, "name") ?: ""),
+            url = url,
+            downloadUrl = download,
         )
     }
 
@@ -279,26 +339,83 @@ object AnivoFlixWire {
     /**
      * Incremental parser for WebChannel response bodies.
      *
-     * Both shapes are accepted: a decimal byte-length header followed by a newline and exactly that
-     * many bytes, or bare balanced JSON arrays/objects (the handshake response and test fixtures).
-     * Bytes are kept until a frame is complete, so UTF-8 payloads split across network chunks stay
-     * intact.
+     * The server streams decimal-byte-length-prefixed chunks (`<bytes>\n<chunk>`), but one JSON
+     * array can span several chunks (a 100-document snapshot arrives as a single ~900 KB array
+     * split across chunks), so a chunk boundary is **not** a frame boundary. This parser strips
+     * the length prefixes (`0–9` until newline) and scans the reassembled payload for balanced
+     * `[...]`/`{...}` arrays. Bare JSON with no prefixes at all (the handshake response and test
+     * fixtures) is accepted the same way. Bytes are kept until a frame is complete, so UTF-8
+     * payloads split across network chunks stay intact.
      */
     class ChannelStreamParser {
 
-        private var buffered: ByteArray = ByteArray(0)
+        /** Reassembled payload bytes not yet emitted as a frame. */
+        private var payload: ByteArray = ByteArray(0)
+
+        /** Digits of the length prefix currently being read, or `null` outside a prefix. */
+        private val headerDigits = StringBuilder()
+
+        /** Payload bytes left in the current length-prefixed chunk; `-1` outside one. */
+        private var remaining = -1
 
         fun feed(bytes: ByteArray) {
             if (bytes.isEmpty()) return
-            val merged = ByteArray(buffered.size + bytes.size)
-            System.arraycopy(buffered, 0, merged, 0, buffered.size)
-            System.arraycopy(bytes, 0, merged, buffered.size, bytes.size)
-            buffered = merged
+            var i = 0
+            var chunkStart = -1
+
+            while (i < bytes.size) {
+                if (remaining < 0) {
+                    // Flush any payload collected before this header check.
+                    if (chunkStart >= 0) {
+                        appendPayload(bytes, chunkStart, i - chunkStart)
+                        chunkStart = -1
+                    }
+                    val b = bytes[i].toInt() and 0xFF
+                    when {
+                        b in '0'.code..'9'.code -> {
+                            headerDigits.append(b.toChar())
+                            i++
+                        }
+                        b == '\n'.code || b == '\r'.code || b == ' '.code || b == '\t'.code -> {
+                            if (headerDigits.isNotEmpty()) {
+                                remaining = headerDigits.toString().toIntOrNull() ?: -1
+                                headerDigits.setLength(0)
+                            }
+                            i++
+                        }
+                        else -> {
+                            // Bare JSON with no length prefix: the rest of this chunk is payload.
+                            headerDigits.setLength(0)
+                            appendPayload(bytes, i, bytes.size - i)
+                            i = bytes.size
+                        }
+                    }
+                } else {
+                    if (chunkStart < 0) chunkStart = i
+                    val take = minOf(remaining, bytes.size - chunkStart)
+                    remaining -= take
+                    i = chunkStart + take
+                    if (remaining == 0) remaining = -1
+                }
+            }
+            if (chunkStart >= 0) appendPayload(bytes, chunkStart, i - chunkStart)
         }
 
+        private fun appendPayload(source: ByteArray, offset: Int, length: Int) {
+            if (length <= 0) return
+            val merged = ByteArray(payload.size + length)
+            System.arraycopy(payload, 0, merged, 0, payload.size)
+            System.arraycopy(source, offset, merged, payload.size, length)
+            payload = merged
+            _size += length
+        }
+
+        // Kept as a plain field so the JIT does not recompute it from the array every append.
+        private var _size: Int = 0
+
         fun drainFrames(): List<String> {
-            if (buffered.isEmpty()) return emptyList()
-            val data = buffered
+            if (payload.isEmpty()) return emptyList()
+            val data = payload
             val frames = ArrayList<String>()
             var pos = 0
 
@@ -308,36 +425,18 @@ object AnivoFlixWire {
                     pos++
                     continue
                 }
-
-                if (byte in '0'.code..'9'.code) {
-                    var newline = pos
-                    while (newline < data.size && data[newline].toInt() != '\n'.code) newline++
-                    if (newline >= data.size) break
-                    val length = String(data, pos, newline - pos, Charsets.UTF_8).trim().toIntOrNull()
-                    if (length == null || length < 0) {
-                        pos = newline + 1
-                        continue
-                    }
-                    val start = newline + 1
-                    if (data.size < start + length) break
-                    frames += String(data, start, length, Charsets.UTF_8)
-                    pos = start + length
+                if (byte != '['.code && byte != '{'.code) {
+                    pos++
                     continue
                 }
-
-                if (byte == '['.code || byte == '{'.code) {
-                    val end = balancedEnd(data, pos)
-                    if (end < 0) break
-                    frames += String(data, pos, end - pos + 1, Charsets.UTF_8)
-                    pos = end + 1
-                    continue
-                }
-
-                // Unknown control byte: skip it rather than wedging the stream.
-                pos++
+                val end = balancedEnd(data, pos)
+                if (end < 0) break
+                frames += String(data, pos, end - pos + 1, Charsets.UTF_8)
+                pos = end + 1
             }
 
-            buffered = if (pos >= data.size) ByteArray(0) else data.copyOfRange(pos, data.size)
+            payload = if (pos >= data.size) ByteArray(0) else data.copyOfRange(pos, data.size)
+            _size = payload.size
             return frames
         }
 
@@ -376,6 +475,14 @@ object AnivoFlixWire {
 data class ChannelBatch(
     val sid: String? = null,
     val titles: List<AnivoFlixTitle> = emptyList(),
+    val complete: Boolean = false,
+    val error: String? = null,
+)
+
+/** Decoded result of one frame for any document mapper (titles, seasons, episodes). */
+data class AnivoFlixDocBatch<T>(
+    val sid: String? = null,
+    val docs: List<T> = emptyList(),
     val complete: Boolean = false,
     val error: String? = null,
 )

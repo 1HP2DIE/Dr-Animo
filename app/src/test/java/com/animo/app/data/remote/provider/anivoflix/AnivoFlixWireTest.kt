@@ -81,6 +81,22 @@ class AnivoFlixWireTest {
     }
 
     @Test
+    fun `a frame split across two length-prefixed chunks is reassembled`() {
+        // A 100-document snapshot arrives as one ~900 KB array split across several chunks, so a
+        // chunk boundary is not a frame boundary; the parser must join the payload first.
+        val body = """111
+[[3,[{"documentChange":{"document":{"name":"projects/anivoflix/databases/(default)/documents/movies/split_doc",101
+"fields":{"title":{"stringValue":"Split Title"},"type":{"stringValue":"Movie"}}},"targetIds":[2]}}]]]71
+[[4,[{"targetChange":{"targetChangeType":"CURRENT","targetIds":[2]}}]]]"""
+        val batch = AnivoFlixWire.parseChannelBody(body)
+
+        assertTrue(batch.complete)
+        assertEquals(1, batch.titles.size)
+        assertEquals("split_doc", batch.titles.single().id)
+        assertEquals("Split Title", batch.titles.single().title)
+    }
+
+    @Test
     fun `listen request encodes collection order limit and offset`() {
         val database = "projects/anivoflix/databases/(default)"
         val first = AnivoFlixWire.listenRequest(database, offset = 0, limit = 100)
@@ -93,6 +109,72 @@ class AnivoFlixWireTest {
         val second = AnivoFlixWire.listenRequest(database, offset = 200, limit = 50)
         assertTrue(second.contains("\"limit\":50"))
         assertTrue(second.contains("\"offset\":200"))
+    }
+
+    private val seasonsFrame = """[[3,[{"documentChange":{"document":{"name":"projects/anivoflix/databases/(default)/documents/movies/9NuNgpJYyKnxd5N5f7vC/seasons/tVumMtsvl0alpBXZdzo0","fields":{"title":{"stringValue":"Season 1"},"season_number":{"integerValue":"1"}}},"targetIds":[2]}}]]]"""
+
+    private val seasonsCurrent = """[[4,[{"targetChange":{"targetChangeType":"CURRENT","targetIds":[2]}}]]]"""
+
+    private val episodesFrame = """[[3,[{"documentChange":{"document":{"name":"projects/anivoflix/databases/(default)/documents/movies/9NuNgpJYyKnxd5N5f7vC/seasons/tVumMtsvl0alpBXZdzo0/episodes/3Jqh92fdl9WPRSoj7WkT","fields":{"episode_number":{"integerValue":"6"},"title":{"stringValue":"Episode 6"},"url":{"stringValue":"https://toxcloud.info/embed/VqdfAgeS2k5pCGJc"},"download_url":{"stringValue":"https://toxcloud.info/file/VqdfAgeS2k5pCGJc"}}},"targetIds":[2]}}]]]"""
+
+    private val episodesCurrent = """[[4,[{"targetChange":{"targetChangeType":"CURRENT","targetIds":[2]}}]]]"""
+
+    private val movieEpisodeFrame = """[[3,[{"documentChange":{"document":{"name":"projects/anivoflix/databases/(default)/documents/movies/UiQR/sq/seasons/aeTA/episodes/walmglJ0PPrkiIzWseoC","fields":{"episode_number":{"stringValue":"1080p"},"title":{"stringValue":"Quality 1"},"url":{"stringValue":"https://toxcloud.info/embed/HR96AvgRB4qLBY4J"}}},"targetIds":[2]}}]]]"""
+
+    @Test
+    fun `season documents parse id number and title`() {
+        val batch = AnivoFlixWire.parseSeasonsFrame(seasonsFrame)
+        assertTrue(AnivoFlixWire.parseSeasonsFrame(seasonsCurrent).complete)
+
+        assertNull(batch.error)
+        assertEquals(1, batch.docs.size)
+        val season = batch.docs.single()
+        assertEquals("tVumMtsvl0alpBXZdzo0", season.id)
+        assertEquals(1, season.number)
+        assertEquals("Season 1", season.title)
+    }
+
+    @Test
+    fun `episode documents parse number title and the embed link`() {
+        val batch = AnivoFlixWire.parseEpisodesFrame(episodesFrame)
+        assertTrue(AnivoFlixWire.parseEpisodesFrame(episodesCurrent).complete)
+
+        val episode = batch.docs.single()
+        assertEquals("3Jqh92fdl9WPRSoj7WkT", episode.id)
+        assertEquals(6, episode.number)
+        assertEquals("6", episode.label)
+        assertEquals("Episode 6", episode.title)
+        assertEquals("https://toxcloud.info/embed/VqdfAgeS2k5pCGJc", episode.url)
+        assertEquals("https://toxcloud.info/file/VqdfAgeS2k5pCGJc", episode.downloadUrl)
+        assertEquals("https://toxcloud.info/embed/VqdfAgeS2k5pCGJc", episode.playUrl)
+    }
+
+    @Test
+    fun `a movie quality label is kept as text instead of a numeric episode number`() {
+        val episode = AnivoFlixWire.parseEpisodesFrame(movieEpisodeFrame).docs.single()
+
+        assertNull(episode.number)
+        assertEquals("1080p", episode.label)
+        assertEquals("Quality 1", episode.title)
+        assertEquals("https://toxcloud.info/embed/HR96AvgRB4qLBY4J", episode.playUrl)
+    }
+
+    @Test
+    fun `subcollection listen request carries the parent document path`() {
+        val database = "projects/anivoflix/databases/(default)"
+        val request = AnivoFlixWire.listenRequest(
+            database = database,
+            offset = 0,
+            limit = 200,
+            collectionId = "episodes",
+            parentDocument = "movies/9Nu/seasons/tVum/",
+        )
+        assertTrue(request.contains("\"parent\":\"$database/documents/movies/9Nu/seasons/tVum\""))
+        assertTrue(request.contains("\"collectionId\":\"episodes\""))
+        assertFalse(request.contains("\"offset\""))
+
+        val topLevel = AnivoFlixWire.listenRequest(database, 0, 100, collectionId = "movies")
+        assertTrue(topLevel.contains("\"parent\":\"$database/documents\""))
     }
 
     @Test

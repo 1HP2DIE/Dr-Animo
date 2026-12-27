@@ -256,8 +256,12 @@ class AnivoFlixSyncer(
     )
 
     companion object {
-        /** Pages per run; 555 titles at 100/page is 6 pages, so two runs cover the catalogue. */
-        const val DEFAULT_PAGES_PER_RUN = 4
+        /**
+         * Pages per run. The measured catalogue (~555 documents) is 6 pages of 100, so one bounded
+         * run covers it; the walk still stops early on the short final page, and 8 leaves headroom
+         * for growth. A manual "Sync now" forces page 1, so it must be able to reach the end.
+         */
+        const val DEFAULT_PAGES_PER_RUN = 8
 
         /** Hard ceiling for a runaway offset. */
         const val MAX_PAGES = 100
