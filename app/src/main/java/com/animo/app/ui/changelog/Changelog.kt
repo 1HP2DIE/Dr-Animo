@@ -28,6 +28,28 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.16.0",
+            date = "27 Dec 2026",
+            headline = "More ways to find what to watch: browse by language, genre or country, a new Hindi movies and dramas catalogue that plays, and extra servers when the main one has no match.",
+            changes = listOf(
+                Change(ChangeKind.NEW, "A new catalogue of Hindi movies and dramas — series play episode by episode in the same player, with resume and Continue watching"),
+                Change(ChangeKind.NEW, "An Asian drama catalogue with full episode lists; switch it on from Providers (catalogue only for now)"),
+                Change(ChangeKind.NEW, "Home shortcut rows for Browse by language, Drama genres and Browse by country, each built from the titles you actually have"),
+                Change(ChangeKind.NEW, "A Dramas category that puts every drama series in one list"),
+                Change(ChangeKind.NEW, "A dedicated Movies & TV page with a Movies / Series switch, reachable from See all on the Home shelf"),
+                Change(ChangeKind.NEW, "Filter by production country separately from audio language — a Korean drama dubbed in Hindi shows under South Korea and under Hindi"),
+                Change(ChangeKind.NEW, "More servers when the main one has no match: VixSrc for films and series, and ReAnime, AnimEgg and AniZone for anime"),
+                Change(ChangeKind.NEW, "Search also looks online when what you typed is not in your list yet, so newer titles show up straight away"),
+                Change(ChangeKind.NEW, "A title whose poster was missing now finds its artwork instead of showing a blank card"),
+                Change(ChangeKind.IMPROVED, "Drama titles fill in their genres, description, audio language and origin country — right after a sync and overnight"),
+                Change(ChangeKind.IMPROVED, "A fresh sync gets through far more of the films and series catalogue in one go, and Movies & TV refreshes more titles per sync"),
+                Change(ChangeKind.IMPROVED, "Language chips spell out their names — Thai, Turkish, Spanish, Arabic and more — instead of showing a code"),
+                Change(ChangeKind.FIXED, "Some films and series now play in an extra stream format, and streams that hand out a one-time pass open instead of failing"),
+                Change(ChangeKind.FIXED, "A server that answered with a promo clip instead of the film no longer plays it — the app moves on to the next server"),
+                Change(ChangeKind.FIXED, "A dub and its origin country no longer overwrite each other, so a Hindi dub of a Korean show is no longer listed as Korean audio"),
+            ),
+        ),
+        Release(
             version = "1.15.0",
             date = "26 Dec 2026",
             headline = "YouTube inside Animo — search, watch and listen with no account — and a new Movies & TV catalogue with one more stream server.",
