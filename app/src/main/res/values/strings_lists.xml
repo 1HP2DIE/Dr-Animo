@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library + Favourites list screens copy. Every key is prefixed `lists_`. -->
+<resources>
+    <string name="lists_tab_watching">Watching</string>
+    <string name="lists_minutes_left">%1$d min left</string>
+    <string name="lists_sort_all">All</string>
+    <string name="lists_sort_az">A–Z</string>
+</resources>

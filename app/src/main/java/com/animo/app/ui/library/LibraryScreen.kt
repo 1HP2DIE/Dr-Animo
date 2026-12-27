@@ -16,10 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -28,13 +27,16 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,14 +50,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.Locale
+import kotlinx.coroutines.launch
 import coil3.compose.AsyncImage
 import com.animo.app.R
 import com.animo.app.domain.repo.HistoryEntry
 import com.animo.app.domain.model.Anime
 import com.animo.app.domain.model.AudioTrack
 import com.animo.app.ui.LocalAppContainer
+import com.animo.app.ui.LocalAppContainerOrNull
 import com.animo.app.ui.UiState
-import com.animo.app.ui.common.ContinueWatchingCard
 import com.animo.app.ui.common.EmptyState
 import com.animo.app.ui.common.ErrorState
 import com.animo.app.ui.common.PillBadge
@@ -63,11 +66,12 @@ import com.animo.app.ui.common.PosterGridSkeleton
 import com.animo.app.ui.common.PreviewData
 import com.animo.app.ui.common.SectionHeader
 import com.animo.app.ui.common.initials
+import com.animo.app.ui.shell.AnimoTopBar
 import com.animo.app.ui.theme.AnimoPalette
 import com.animo.app.ui.theme.AnimoTheme
 
 /**
- * Library: resume rail + full history, both derived from progress rows.
+ * Library: "Watching" resume list and "History", both derived from progress rows.
  *
  * Read-only by design — there is deliberately no "remove from history" affordance here.
  */
@@ -77,6 +81,7 @@ fun LibraryScreen(
     onOpenAnime: (Int) -> Unit = {},
     onResume: (animeId: Int, episodeId: Long, audio: AudioTrack) -> Unit = { _, _, _ -> },
     onBrowse: () -> Unit = {},
+    onOpenDrawer: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val factory = remember(container) { libraryViewModelFactory(container.animeRepository) }
@@ -97,24 +102,19 @@ fun LibraryScreen(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .padding(innerPadding)
-                .fillMaxSize(),
-        ) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        AnimoTopBar(
+            title = stringResource(R.string.ui_tab_library),
+            onOpenDrawer = onOpenDrawer,
+        )
+        Box(modifier = Modifier.fillMaxSize()) {
             when (val current = state) {
                 UiState.Loading -> PosterGridSkeleton()
-                UiState.Empty -> EmptyState(
-                    title = stringResource(R.string.browse_library_empty_title),
-                    body = stringResource(R.string.browse_library_empty_body),
-                    icon = Icons.Rounded.VideoLibrary,
-                    actionLabel = stringResource(R.string.browse_library_empty_action),
-                    onAction = onBrowse,
-                )
+                UiState.Empty -> LibraryEmptyState(onBrowse)
                 is UiState.Error -> ErrorState(message = current.message)
                 is UiState.Content -> LibraryContent(
                     model = current.data,
@@ -122,11 +122,25 @@ fun LibraryScreen(
                     onResume = { anime -> viewModel.resume(anime) },
                     onResumeHistory = { entry -> viewModel.resumeHistory(entry) },
                     onOpenAnime = onOpenAnime,
+                    onBrowse = onBrowse,
                 )
             }
         }
     }
 }
+
+@Composable
+private fun LibraryEmptyState(onBrowse: () -> Unit) {
+    EmptyState(
+        title = stringResource(R.string.browse_library_empty_title),
+        body = stringResource(R.string.browse_library_empty_body),
+        icon = Icons.Rounded.VideoLibrary,
+        actionLabel = stringResource(R.string.browse_library_empty_action),
+        onAction = onBrowse,
+    )
+}
+
+private enum class LibraryTab { Watching, History }
 
 @Composable
 private fun LibraryContent(
@@ -135,109 +149,218 @@ private fun LibraryContent(
     onResume: (Anime) -> Unit,
     onResumeHistory: (HistoryEntry) -> Unit,
     onOpenAnime: (Int) -> Unit,
+    onBrowse: () -> Unit,
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (model.continueWatching.isNotEmpty()) {
-            item(
-                key = "continue-header",
-                span = { GridItemSpan(maxLineSpan) },
-                contentType = "header",
-            ) {
-                SectionHeader(
-                    title = stringResource(R.string.browse_library_continue),
-                    subtitle = stringResource(R.string.browse_library_count, model.continueWatching.size),
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+    var tab by rememberSaveable { mutableStateOf(LibraryTab.Watching) }
+    // One scroll position per tab, so switching chips does not carry an offset across.
+    val watchingState = rememberLazyListState()
+    val historyState = rememberLazyListState()
+    // History is newest first, so the first entry of a series is the episode it would resume.
+    val latest = remember(model.history) {
+        model.history.distinctBy { it.animeId }.associateBy { it.animeId }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ListChip(
+                label = stringResource(R.string.lists_tab_watching),
+                selected = tab == LibraryTab.Watching,
+                onClick = { tab = LibraryTab.Watching },
+            )
+            ListChip(
+                label = stringResource(R.string.browse_library_history),
+                selected = tab == LibraryTab.History,
+                onClick = { tab = LibraryTab.History },
+            )
+        }
+
+        when (tab) {
+            LibraryTab.Watching -> if (model.continueWatching.isEmpty()) {
+                LibraryEmptyState(onBrowse)
+            } else {
+                LazyColumn(
+                    state = watchingState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    items(
+                        items = model.continueWatching,
+                        key = { anime -> "continue-${anime.id}" },
+                        contentType = { "continue" },
+                    ) { anime ->
+                        WatchingRow(
+                            anime = anime,
+                            entry = latest[anime.id],
+                            busy = resolving == anime.id,
+                            onClick = { onResume(anime) },
+                        )
+                    }
+                }
             }
 
-            items(
-                items = model.continueWatching,
-                key = { anime -> "continue-${anime.id}" },
-                contentType = { "continue" },
-            ) { anime ->
-                Box {
-                    ContinueWatchingCard(
-                        anime = anime,
-                        onClick = { onResume(anime) },
-                    )
-                    if (resolving == anime.id) {
-                        val label = stringResource(R.string.browse_library_resuming)
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
-                                .semantics { contentDescription = label },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 2.dp,
-                            )
-                        }
+            LibraryTab.History -> LazyColumn(
+                state = historyState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (model.history.isNotEmpty()) {
+                    item(key = "history-header", contentType = "header") {
+                        SectionHeader(
+                            title = stringResource(R.string.browse_library_history),
+                            subtitle = stringResource(R.string.browse_library_history_count, model.history.size),
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
+
+                    items(
+                        items = model.history,
+                        key = { entry -> "history-${entry.episodeId}" },
+                        contentType = { "history" },
+                    ) { entry ->
+                        HistoryRowItem(
+                            entry = entry,
+                            busy = resolving == entry.animeId,
+                            onClick = { onResumeHistory(entry) },
+                        )
+                    }
+                }
+
+                item(key = "all-header", contentType = "header") {
+                    SectionHeader(
+                        title = stringResource(R.string.browse_library_all),
+                        subtitle = stringResource(R.string.browse_library_count, model.watched.size),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+
+                items(
+                    items = model.watched,
+                    key = { anime -> "watched-${anime.id}" },
+                    contentType = { "watched" },
+                ) { anime ->
+                    WatchedRow(
+                        anime = anime,
+                        onClick = { onOpenAnime(anime.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Artwork, title, "E4 · 13 min left" and a progress bar; [entry] is `null` when nothing is stored. */
+@Composable
+private fun WatchingRow(
+    anime: Anime,
+    entry: HistoryEntry?,
+    busy: Boolean,
+    onClick: () -> Unit,
+) {
+    val container = LocalAppContainerOrNull.current
+    val scope = rememberCoroutineScope()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = !busy, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 128.dp, height = 76.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = anime.initials(),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            )
+            val art = anime.background.ifBlank { anime.poster }
+            if (art.isNotBlank()) {
+                AsyncImage(
+                    model = art,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                    // Same poster recovery the cards do for a dead catalogue image.
+                    onError = {
+                        if (container != null && !anime.imdbId.isNullOrBlank()) {
+                            scope.launch { container.resolvePoster(anime) }
+                        }
+                    },
+                )
+            }
+            if (busy) {
+                val label = stringResource(R.string.browse_library_resuming)
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                        .semantics { contentDescription = label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.dp,
+                    )
                 }
             }
         }
 
-        if (model.history.isNotEmpty()) {
-            item(
-                key = "history-header",
-                span = { GridItemSpan(maxLineSpan) },
-                contentType = "header",
-            ) {
-                SectionHeader(
-                    title = stringResource(R.string.browse_library_history),
-                    subtitle = stringResource(R.string.browse_library_history_count, model.history.size),
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-
-            items(
-                items = model.history,
-                key = { entry -> "history-${entry.episodeId}" },
-                span = { GridItemSpan(maxLineSpan) },
-                contentType = { "history" },
-            ) { entry ->
-                HistoryRowItem(
-                    entry = entry,
-                    busy = resolving == entry.animeId,
-                    onClick = { onResumeHistory(entry) },
-                )
-            }
-        }
-
-        item(
-            key = "all-header",
-            span = { GridItemSpan(maxLineSpan) },
-            contentType = "header",
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            SectionHeader(
-                title = stringResource(R.string.browse_library_all),
-                subtitle = stringResource(R.string.browse_library_count, model.watched.size),
-                modifier = Modifier.padding(top = 8.dp),
+            Text(
+                text = anime.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-        }
-
-        items(
-            items = model.watched,
-            key = { anime -> "watched-${anime.id}" },
-            span = { GridItemSpan(maxLineSpan) },
-            contentType = { "watched" },
-        ) { anime ->
-            WatchedRow(
-                anime = anime,
-                onClick = { onOpenAnime(anime.id) },
-            )
+            if (entry != null) {
+                val episode = entry.episodeNumber.takeIf { it > 0 }?.let { "E$it" }
+                val timeLeft = if (entry.durationMs > 0L) {
+                    val remainingMs = (entry.durationMs - entry.positionMs).coerceAtLeast(0L)
+                    stringResource(R.string.lists_minutes_left, ((remainingMs + 59_999L) / 60_000L).toInt())
+                } else {
+                    null
+                }
+                val meta = listOfNotNull(episode, timeLeft).joinToString(" · ")
+                if (meta.isNotEmpty()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                entry.fraction?.let { fraction -> ProgressBar(fraction) }
+            }
         }
     }
+}
+
+@Composable
+private fun ProgressBar(fraction: Float) {
+    LinearProgressIndicator(
+        progress = { fraction },
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+        gapSize = 0.dp,
+        drawStopIndicator = {},
+    )
 }
 
 /** Poster thumb + title + meta, the "history" shape — dense enough to scan, no art-heavy card. */
@@ -333,6 +456,7 @@ private fun LibraryPreview() {
             onResume = {},
             onResumeHistory = {},
             onOpenAnime = {},
+            onBrowse = {},
         )
     }
 }
@@ -405,12 +529,7 @@ private fun HistoryRowItem(
             )
             Spacer(Modifier.height(6.dp))
             entry.fraction?.let { fraction ->
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-                )
+                ProgressBar(fraction)
                 Spacer(Modifier.height(4.dp))
             }
             Text(
