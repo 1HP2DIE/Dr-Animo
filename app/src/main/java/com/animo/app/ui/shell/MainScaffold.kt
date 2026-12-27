@@ -1,5 +1,6 @@
 package com.animo.app.ui.shell
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -68,7 +69,6 @@ fun MainScaffold(
         drawerContent = {
             AnimoDrawer(
                 catalogueSize = shellState.catalogueSize,
-                genres = shellState.genres,
                 sync = shellState.sync,
                 currentRoute = currentRoute,
                 themeMode = themePreference.mode,
@@ -76,10 +76,6 @@ fun MainScaffold(
                 onNavigate = { route ->
                     closeDrawer()
                     navController.openTopLevel(route)
-                },
-                onGenreSelected = { genre ->
-                    closeDrawer()
-                    navController.openBrowse(genre)
                 },
                 onSyncNow = {
                     closeDrawer()
@@ -110,6 +106,8 @@ fun MainScaffold(
                 content(openDrawer)
                 // Version tracking: a newer release prompts here, once per version.
                 UpdatePrompt()
+                // Composed after the nav host so it wins over its back handling.
+                BackHandler(enabled = drawerState.isOpen) { closeDrawer() }
             }
         }
     }
@@ -125,23 +123,11 @@ internal fun NavHostController.openTopLevel(route: String) {
 }
 
 /**
- * Browse deep link with a preset. Pops an existing Browse entry first so repeated genre jumps do
- * not stack copies of the same destination.
- */
-internal fun NavHostController.openBrowse(genre: String? = null, letter: Char? = null) {
-    navigate(Routes.browse(genre, letter)) {
-        popUpTo(Routes.BROWSE) { inclusive = true }
-        launchSingleTop = true
-    }
-}
-
-
-/**
  * A genre tapped on a title page.
  *
- * Unlike [openBrowse] this keeps the page it was tapped on: back from the filtered list returns to
- * the title, which is where the viewer just was. Nothing is popped either, so a genre tap never
- * throws away the page underneath.
+ * This keeps the page it was tapped on: back from the filtered list returns to the title, which is
+ * where the viewer just was. Nothing is popped either, so a genre tap never throws away the page
+ * underneath.
  */
 internal fun NavHostController.openGenre(genre: String) {
     navigate(Routes.browse(genre = genre)) {

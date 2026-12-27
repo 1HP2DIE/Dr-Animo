@@ -1,11 +1,7 @@
 package com.animo.app.ui.shell
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,7 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.VolunteerActivism
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -49,44 +44,28 @@ import com.animo.app.ui.theme.labelRes
 private val DrawerWidth = 316.dp
 
 /**
- * Chips in the drawer are a shortcut, not the genre list. Fixed order, so the drawer always offers
- * the same household genres instead of whatever sorts first alphabetically ("Action & Adventure,
- * Ancient Magus, …"). Thriller/Crime/Historical are the drama-side additions: they only render once
- * the metadata backfill has written them onto drama rows.
- */
-private val PopularGenres = listOf(
-    "Action", "Adventure", "Comedy", "Fantasy", "Romance",
-    "Sci-Fi", "Drama", "Thriller", "Crime", "Historical",
-    "Mystery", "Slice of Life", "Supernatural",
-)
-
-/**
- * Modal drawer: identity header, tab mirror, secondary shortcuts, five genre jumps and the theme
- * switch. Wide enough for a genre chip row but still a sheet on phones.
+ * Modal drawer: identity header, the destinations the bottom bar does not cover, app actions and
+ * the theme switch.
  */
 @Composable
 fun AnimoDrawer(
     catalogueSize: Int,
-    genres: List<String>,
     sync: SyncProgress,
     currentRoute: String?,
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     onNavigate: (String) -> Unit,
-    onGenreSelected: (String) -> Unit,
     onSyncNow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     ModalDrawerSheet(modifier = modifier.width(DrawerWidth)) {
         AnimoDrawerContent(
             catalogueSize = catalogueSize,
-            genres = genres,
             sync = sync,
             currentRoute = currentRoute,
             themeMode = themeMode,
             onThemeModeChange = onThemeModeChange,
             onNavigate = onNavigate,
-            onGenreSelected = onGenreSelected,
             onSyncNow = onSyncNow,
         )
     }
@@ -95,17 +74,14 @@ fun AnimoDrawer(
 @Composable
 fun AnimoDrawerContent(
     catalogueSize: Int,
-    genres: List<String>,
     sync: SyncProgress,
     currentRoute: String?,
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     onNavigate: (String) -> Unit,
-    onGenreSelected: (String) -> Unit,
     onSyncNow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
     val syncing = sync.state == SyncState.RUNNING || sync.state == SyncState.THROTTLED
 
     Column(
@@ -115,7 +91,7 @@ fun AnimoDrawerContent(
     ) {
         DrawerHeader(
             catalogueSize = catalogueSize,
-            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 20.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 20.dp, bottom = 16.dp),
         )
 
         Column(
@@ -123,36 +99,29 @@ fun AnimoDrawerContent(
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Destinations.shell.forEach { tab ->
-                val selected = currentRoute == tab.matchRoute
-                DrawerItem(
-                    icon = if (selected) tab.selectedIcon else tab.icon,
-                    label = stringResource(tab.labelRes),
-                    selected = selected,
-                    onClick = { onNavigate(tab.route) },
-                )
-            }
-
-            DrawerDivider()
-
-            DrawerItem(
-                icon = Icons.Outlined.Language,
-                label = stringResource(R.string.ui_drawer_hindi),
-                selected = false,
-                onClick = { onNavigate(Routes.browse(hindi = true)) },
-            )
-            DrawerItem(
-                icon = Icons.Outlined.PlayCircle,
-                label = stringResource(R.string.ui_home_continue),
-                selected = false,
-                onClick = { onNavigate(Routes.LIBRARY) },
-            )
             DrawerItem(
                 icon = Icons.Outlined.Download,
                 label = stringResource(R.string.ui_downloads_title),
                 selected = currentRoute == Routes.DOWNLOADS,
                 onClick = { onNavigate(Routes.DOWNLOADS) },
             )
+            DrawerItem(
+                icon = Icons.Outlined.Language,
+                label = stringResource(R.string.ui_drawer_hindi_dubs),
+                selected = false,
+                onClick = { onNavigate(Routes.browse(hindi = true)) },
+            )
+            val youtube = Destinations.youtube
+            val youtubeSelected = currentRoute == youtube.matchRoute
+            DrawerItem(
+                icon = if (youtubeSelected) youtube.selectedIcon else youtube.icon,
+                label = stringResource(youtube.labelRes),
+                selected = youtubeSelected,
+                onClick = { onNavigate(youtube.route) },
+            )
+
+            DrawerDivider()
+
             DrawerItem(
                 icon = Icons.Outlined.Sync,
                 label = stringResource(R.string.ui_drawer_sync_now),
@@ -161,7 +130,13 @@ fun AnimoDrawerContent(
                 trailing = { SyncProgressLabel(syncing = syncing, sync = sync) },
             )
             DrawerItem(
-                // A heart here read as "Favourites" in the same list; giving is a different thing.
+                icon = Icons.Outlined.Settings,
+                label = stringResource(R.string.ui_settings_title),
+                selected = currentRoute == Routes.SETTINGS,
+                onClick = { onNavigate(Routes.SETTINGS) },
+            )
+            DrawerItem(
+                // A heart here would read as "Favourites"; giving is a different thing.
                 icon = Icons.Outlined.VolunteerActivism,
                 label = stringResource(R.string.ui_support_title),
                 selected = currentRoute == Routes.SUPPORT,
@@ -173,23 +148,6 @@ fun AnimoDrawerContent(
                 selected = currentRoute == Routes.CHANGELOG,
                 onClick = { onNavigate(Routes.CHANGELOG) },
             )
-
-            if (genres.isNotEmpty()) {
-                DrawerDivider()
-                Text(
-                    text = stringResource(R.string.ui_drawer_genres),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 14.dp, top = 4.dp, bottom = 8.dp),
-                )
-                GenreChips(
-                    genres = PopularGenres.mapNotNull { name ->
-                        genres.firstOrNull { it.equals(name, ignoreCase = true) }
-                    },
-                    onGenreSelected = onGenreSelected,
-                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp),
-                )
-            }
         }
 
         DrawerThemeFooter(
@@ -212,65 +170,25 @@ private fun SyncProgressLabel(syncing: Boolean, sync: SyncProgress) {
 @Composable
 private fun DrawerHeader(catalogueSize: Int, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier = modifier) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            BrandAvatar(size = 64.dp)
-            Column {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.app_tagline),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = stringResource(R.string.ui_drawer_stat, formatCount(catalogueSize)),
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.primary,
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun GenreChips(
-    genres: List<String>,
-    onGenreSelected: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    FlowRow(
+    Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        genres.forEach { genre ->
-            GenreChip(genre = genre, onClick = { onGenreSelected(genre) })
+        BrandAvatar(size = 56.dp)
+        Column {
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.ui_drawer_titles, formatCount(catalogueSize)),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
         }
     }
-}
-
-@Composable
-private fun GenreChip(genre: String, onClick: () -> Unit) {
-    Text(
-        text = genre,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-        modifier = Modifier
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -289,12 +207,6 @@ private fun DrawerThemeFooter(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
         )
         Spacer(Modifier.height(12.dp))
-        Text(
-            text = stringResource(R.string.ui_theme_title),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             val modes = ThemeMode.entries
             modes.forEachIndexed { index, mode ->
@@ -330,13 +242,11 @@ private fun AnimoDrawerDarkPreview() {
     AnimoTheme {
         AnimoDrawer(
             catalogueSize = 1942,
-            genres = listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy"),
             sync = SyncProgress(done = 0, total = 0, state = SyncState.IDLE),
             currentRoute = Routes.HOME,
             themeMode = ThemeMode.DARK,
             onThemeModeChange = {},
             onNavigate = {},
-            onGenreSelected = {},
             onSyncNow = {},
         )
     }
@@ -348,13 +258,11 @@ private fun AnimoDrawerLightPreview() {
     AnimoTheme(darkTheme = false) {
         AnimoDrawer(
             catalogueSize = 1942,
-            genres = listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy"),
             sync = SyncProgress(done = 12, total = 95, state = SyncState.RUNNING),
             currentRoute = Routes.LIBRARY,
             themeMode = ThemeMode.SYSTEM,
             onThemeModeChange = {},
             onNavigate = {},
-            onGenreSelected = {},
             onSyncNow = {},
         )
     }

@@ -32,8 +32,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -49,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -62,7 +62,6 @@ import com.animo.app.domain.model.AudioTrack
 import com.animo.app.domain.model.SyncState
 import com.animo.app.ui.changelog.Changelog
 import com.animo.app.ui.LocalAppContainer
-import com.animo.app.ui.common.BrandMark
 import com.animo.app.ui.shell.AnimoTopBar
 import com.animo.app.ui.shell.formatCount
 import com.animo.app.ui.theme.AnimoTheme
@@ -174,20 +173,8 @@ private fun SettingsScreenContent(
                 .fillMaxSize()
                 .padding(innerPadding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = "appearance") {
-                AppearanceSection(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
-            }
-            item(key = "catalogue") {
-                CatalogueSection(
-                    state = state,
-                    onSyncNow = onSyncNow,
-                    onSyncHindi = onSyncHindi,
-                    onSyncMovieLink = onSyncMovieLink,
-                    onOpenProviders = onOpenProviders,
-                )
-            }
             item(key = "playback") {
                 PlaybackSection(
                     autoplayNext = state.autoplayNext,
@@ -200,6 +187,18 @@ private fun SettingsScreenContent(
                     onAutoFullscreenChange = onAutoFullscreenChange,
                     downloadQuality = state.downloadQuality,
                     onDownloadQualityChange = onDownloadQualityChange,
+                )
+            }
+            item(key = "appearance") {
+                AppearanceSection(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
+            }
+            item(key = "catalogue") {
+                CatalogueSection(
+                    state = state,
+                    onSyncNow = onSyncNow,
+                    onSyncHindi = onSyncHindi,
+                    onSyncMovieLink = onSyncMovieLink,
+                    onOpenProviders = onOpenProviders,
                 )
             }
             item(key = "about") {
@@ -224,43 +223,38 @@ private fun SettingsSection(
             text = title,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(MaterialTheme.shapes.large)
                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             content = content,
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppearanceSection(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
 ) {
     SettingsSection(title = stringResource(R.string.ui_settings_appearance)) {
-        ThemeMode.entries.forEach { mode ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable { onThemeModeChange(mode) }
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+        ) {
+            val modes = ThemeMode.entries
+            modes.forEachIndexed { index, mode ->
+                SegmentedButton(
                     selected = themeMode == mode,
                     onClick = { onThemeModeChange(mode) },
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = stringResource(mode.labelRes()),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                    label = { Text(text = stringResource(mode.labelRes()), maxLines = 1) },
                 )
             }
         }
@@ -272,7 +266,7 @@ private fun AppearanceSection(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         AccentSwatches(selected = preference.accent, onSelect = preference.onAccentChange)
         Spacer(Modifier.height(8.dp))
         Row(
@@ -332,7 +326,7 @@ private fun AccentSwatches(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(36.dp)
                         .clip(androidx.compose.foundation.shape.CircleShape)
                         .border(ring, MaterialTheme.colorScheme.onSurface, androidx.compose.foundation.shape.CircleShape)
                         .padding(ring + 2.dp)
@@ -372,23 +366,32 @@ private fun CatalogueSection(
     onSyncMovieLink: () -> Unit,
     onOpenProviders: () -> Unit = {},
 ) {
-    SettingsSection(title = stringResource(R.string.ui_settings_catalogue)) {
-        SettingsValueRow(
-            label = stringResource(R.string.ui_settings_total_titles),
-            value = formatCount(state.catalogueSize),
-        )
-        SettingsValueRow(
-            label = stringResource(R.string.ui_settings_storage),
-            value = formatBytes(state.catalogueBytes),
-        )
-        SettingsValueRow(
-            label = stringResource(R.string.ui_settings_last_sync),
-            value = formatSyncTime(state.lastSyncEpoch)
-                ?: stringResource(R.string.ui_settings_never_synced),
-            secondary = formatSyncAge(state.lastSyncEpoch),
-        )
+    SettingsSection(title = stringResource(R.string.ui_settings_library_data)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SettingsStat(
+                label = stringResource(R.string.ui_settings_total_titles),
+                value = formatCount(state.catalogueSize),
+                modifier = Modifier.weight(1f),
+            )
+            SettingsStat(
+                label = stringResource(R.string.ui_settings_storage_short),
+                value = formatBytes(state.catalogueBytes),
+                modifier = Modifier.weight(1f),
+            )
+            SettingsStat(
+                label = stringResource(R.string.ui_settings_last_sync),
+                value = formatSyncTime(state.lastSyncEpoch)
+                    ?: stringResource(R.string.ui_settings_never_synced),
+                secondary = formatSyncAge(state.lastSyncEpoch),
+                modifier = Modifier.weight(1.3f),
+            )
+        }
 
-        Spacer(Modifier.height(12.dp))
         Button(
             onClick = onSyncNow,
             enabled = !state.isSyncing,
@@ -445,44 +448,26 @@ private fun CatalogueSection(
         // Hindi is a separate catalogue with its own provider and budget, so it gets its own count,
         // its own button and its own progress. Hidden entirely when the build has no Hindi source.
         if (state.hindiAvailable) {
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-            SettingsValueRow(
+            Spacer(Modifier.height(8.dp))
+            SettingsDivider()
+            SettingsSourceRow(
                 label = stringResource(R.string.ui_settings_hindi_titles),
-                value = formatCount(state.hindiCount),
+                count = state.hindiCount,
+                syncing = state.hindiSyncing,
+                syncDescription = stringResource(
+                    if (state.hindiSyncing) {
+                        R.string.ui_settings_hindi_syncing
+                    } else {
+                        R.string.ui_settings_hindi_sync
+                    },
+                ),
+                onSync = onSyncHindi,
             )
-            OutlinedButton(
-                onClick = onSyncHindi,
-                enabled = !state.hindiSyncing,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (state.hindiSyncing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    text = stringResource(
-                        if (state.hindiSyncing) {
-                            R.string.ui_settings_hindi_syncing
-                        } else {
-                            R.string.ui_settings_hindi_sync
-                        },
-                    ),
-                )
-            }
 
             // Shown for the whole run, not only once a page lands: a sync that is still waiting for
             // its first answer is exactly when the viewer needs to see that something is happening.
             // With no total yet the bar is indeterminate and the counter is omitted.
             if (state.hindiSyncing) {
-                Spacer(Modifier.height(10.dp))
                 if (state.hindiTotal > 0) {
                     LinearProgressIndicator(
                         progress = { state.hindiProgressFraction },
@@ -507,66 +492,49 @@ private fun CatalogueSection(
                         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                     )
                 }
+                Spacer(Modifier.height(8.dp))
             }
 
             state.hindiResultCount?.let { count ->
-                Spacer(Modifier.height(10.dp))
                 Text(
                     text = stringResource(R.string.ui_settings_hindi_result, count),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
 
             state.hindiMessage?.let { message ->
-                Spacer(Modifier.height(10.dp))
                 Text(
                     text = stringResource(R.string.ui_settings_hindi_failed, message),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
         }
 
-        // MovieLink is a third catalogue in the same table, so it gets the Hindi rows again rather
-        // than a card of its own: count, one force-sync button, progress, failure. Its `syncing`
-        // flag is its own, so neither extra source disables the other's button.
+        // MovieLink is a third catalogue in the same table, so it gets a row like Hindi rather than
+        // a card of its own: count, one force-sync button, progress, failure. Its `syncing` flag is
+        // its own, so neither extra source disables the other's button.
         if (state.movieLinkAvailable) {
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-            SettingsValueRow(
+            if (!state.hindiAvailable) Spacer(Modifier.height(8.dp))
+            SettingsDivider()
+            SettingsSourceRow(
                 label = stringResource(R.string.ui_settings_movielink_count),
-                value = formatCount(state.movieLinkCount),
+                count = state.movieLinkCount,
+                syncing = state.movieLinkSyncing,
+                syncDescription = stringResource(
+                    if (state.movieLinkSyncing) {
+                        R.string.ui_settings_movielink_syncing
+                    } else {
+                        R.string.ui_settings_movielink_sync
+                    },
+                ),
+                onSync = onSyncMovieLink,
             )
-            OutlinedButton(
-                onClick = onSyncMovieLink,
-                enabled = !state.movieLinkSyncing,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (state.movieLinkSyncing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    text = stringResource(
-                        if (state.movieLinkSyncing) {
-                            R.string.ui_settings_movielink_syncing
-                        } else {
-                            R.string.ui_settings_movielink_sync
-                        },
-                    ),
-                )
-            }
 
             if (state.movieLinkSyncing) {
-                Spacer(Modifier.height(10.dp))
                 if (state.movieLinkTotal > 0) {
                     LinearProgressIndicator(
                         progress = { state.movieLinkProgressFraction },
@@ -593,34 +561,30 @@ private fun CatalogueSection(
                         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                     )
                 }
+                Spacer(Modifier.height(8.dp))
             }
 
             state.movieLinkMessage?.let { message ->
-                Spacer(Modifier.height(10.dp))
                 Text(
                     // The failure string is only the message: the exception already names what
                     // failed, so there is no prefix here to repeat.
                     text = stringResource(R.string.ui_settings_movielink_failed, message),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
         }
 
         // Last row of the block, after every sync row: this is where all of the above is actually
         // configured per source, so it reads as the block's door rather than a fourth catalogue.
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-            modifier = Modifier.padding(vertical = 12.dp),
-        )
+        if (!state.hindiAvailable && !state.movieLinkAvailable) Spacer(Modifier.height(8.dp))
+        SettingsDivider()
         SettingsLinkRow(
             label = "Providers",
             subtitle = "Auto and manual sync per source",
             onClick = onOpenProviders,
         )
-
-        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -661,10 +625,7 @@ private fun PlaybackSection(
             Switch(checked = autoFullscreen, onCheckedChange = onAutoFullscreenChange)
         }
 
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-        )
+        SettingsDivider()
 
         Column(Modifier.padding(vertical = 8.dp)) {
             Text(
@@ -701,10 +662,7 @@ private fun PlaybackSection(
             }
         }
 
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-        )
+        SettingsDivider()
 
         Row(
             modifier = Modifier
@@ -728,19 +686,22 @@ private fun PlaybackSection(
             Switch(checked = autoplayNext, onCheckedChange = onAutoplayChange)
         }
 
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-        )
+        SettingsDivider()
 
-        Column(Modifier.padding(vertical = 8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = stringResource(R.string.ui_settings_default_audio),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            Spacer(Modifier.width(12.dp))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.width(176.dp)) {
                 val tracks = AudioTrack.entries
                 tracks.forEachIndexed { index, audio ->
                     SegmentedButton(
@@ -759,10 +720,8 @@ private fun PlaybackSection(
                 }
             }
         }
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-        )
+
+        SettingsDivider()
 
         Column(Modifier.padding(vertical = 8.dp)) {
             Text(
@@ -778,7 +737,7 @@ private fun PlaybackSection(
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 AudioLanguageChain.options.forEach { option ->
                     val index = preferredAudioLanguages.indexOf(option.code)
@@ -831,29 +790,8 @@ private fun AboutSection(
     onOpenSupport: () -> Unit = {},
 ) {
     SettingsSection(title = stringResource(R.string.ui_settings_about)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            BrandMark(size = 40.dp)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = stringResource(R.string.ui_settings_version_value, BuildConfig.VERSION_NAME),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
         SettingsActionRow(
             label = stringResource(R.string.ui_settings_whats_new),
-            value = stringResource(R.string.ui_settings_version_value, BuildConfig.VERSION_NAME),
             badge = if (changelogUnseen) stringResource(R.string.ui_settings_badge_new) else null,
             onClick = onOpenChangelog,
         )
@@ -862,6 +800,11 @@ private fun AboutSection(
             label = stringResource(R.string.ui_support_title),
             value = stringResource(R.string.ui_support_settings_value),
             onClick = onOpenSupport,
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingsValueRow(
+            label = stringResource(R.string.ui_settings_version),
+            value = BuildConfig.VERSION_NAME,
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SettingsValueRow(
@@ -879,6 +822,88 @@ private fun AboutSection(
     }
 }
 
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+    )
+}
+
+/** One column of the library summary. */
+@Composable
+private fun SettingsStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    secondary: String? = null,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (secondary != null) {
+            Text(
+                text = secondary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** An extra catalogue source: name, title count and its own small sync button. */
+@Composable
+private fun SettingsSourceRow(
+    label: String,
+    count: Int,
+    syncing: Boolean,
+    syncDescription: String,
+    onSync: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = formatCount(count),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(4.dp))
+        TextButton(
+            onClick = onSync,
+            enabled = !syncing,
+            modifier = Modifier.semantics { contentDescription = syncDescription },
+        ) {
+            if (syncing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(stringResource(R.string.ui_settings_source_sync))
+        }
+    }
+}
+
 /**
  * A tappable settings row. [badge] renders a small accent pill before the chevron — used for "New"
  * on the release-notes row, so the changelog shows up on its own instead of needing a launch dialog.
@@ -886,8 +911,8 @@ private fun AboutSection(
 @Composable
 private fun SettingsActionRow(
     label: String,
-    value: String,
     onClick: () -> Unit,
+    value: String? = null,
     badge: String? = null,
 ) {
     Row(
@@ -919,12 +944,14 @@ private fun SettingsActionRow(
             }
             Spacer(Modifier.width(8.dp))
         }
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(4.dp))
+        if (value != null) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(4.dp))
+        }
         Icon(
             imageVector = Icons.Rounded.ChevronRight,
             contentDescription = null,

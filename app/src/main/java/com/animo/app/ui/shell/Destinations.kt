@@ -85,8 +85,8 @@ object Destinations {
     val tabs: List<TopLevelDestination> = listOf(home, browse, schedule, favorites, library)
 
     /**
-     * Everything the drawer lists at the top, and every page that keeps the shell chrome. YouTube
-     * and Settings sit here without a bottom-bar tab.
+     * Every page that keeps the shell chrome. YouTube and Settings sit here without a bottom-bar
+     * tab.
      */
     val shell: List<TopLevelDestination> = tabs + listOf(youtube, settings)
 

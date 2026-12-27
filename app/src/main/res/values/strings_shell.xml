@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_drawer_titles">%1$s titles</string>
+    <string name="ui_drawer_hindi_dubs">Hindi dubs</string>
+    <string name="ui_settings_library_data">Library data</string>
+    <string name="ui_settings_storage_short">Storage</string>
+    <string name="ui_settings_source_sync">Sync</string>
+    <string name="ui_settings_version">Version</string>
+</resources>
