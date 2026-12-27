@@ -44,6 +44,15 @@ class BrowseCategoryTest {
     }
 
     @Test
+    fun `dramas preset narrows to series drama titles`() {
+        val filters = BrowseCategory.DRAMAS.presetFilters()!!
+        assertEquals(setOf(ContentKind.SERIES), filters.kinds)
+        assertEquals(setOf("Drama"), filters.genres)
+        assertTrue(filters.providers.isEmpty())
+        assertFalse(filters.hindiOnly)
+    }
+
+    @Test
     fun `categories tile has no preset and opens the filter sheet`() {
         assertNull(BrowseCategory.CATEGORIES.presetFilters())
         assertTrue(BrowseCategory.CATEGORIES.opensCategoriesSheet)

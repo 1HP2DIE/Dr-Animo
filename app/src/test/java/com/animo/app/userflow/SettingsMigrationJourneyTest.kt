@@ -300,7 +300,8 @@ class SettingsMigrationJourneyTest {
         assertEquals("jawan-2023", row.slug)
         assertEquals("Jawan", row.title)
         assertEquals("https://mirror.invalid/jawan.jpg", row.poster)
-        assertEquals("Action, Thriller", row.genres)
+        // Listing `[tags]` are release stamps, not genres — the metadata backfill owns genres.
+        assertEquals("", row.genres)
         assertEquals("Movie", row.type)
         assertEquals(1, row.episodeCount)
         assertEquals(ContentKind.MOVIE.name, row.contentKind)
@@ -325,7 +326,7 @@ class SettingsMigrationJourneyTest {
         assertTrue(domain.isMovieLink)
         assertEquals(ContentKind.MOVIE, domain.kind)
         assertEquals(Providers.MOVIE_LINK, domain.providerId)
-        assertEquals(listOf("Action", "Thriller"), domain.genres)
+        assertEquals(emptyList<String>(), domain.genres)
         assertTrue(domain.hasSub)
         assertFalse(domain.hasDub)
     }
