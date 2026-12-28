@@ -32,6 +32,10 @@ data class SettingsUiState(
     val autoplayNext: Boolean = true,
     val autoFullscreen: Boolean = false,
     val downloadQuality: DownloadQuality = DownloadQuality.HD,
+    /** Picked tree URI for downloads; `null` = shared Downloads folder. */
+    val downloadFolderUri: String? = null,
+    /** Display name of [downloadFolderUri]; empty when the default is used. */
+    val downloadFolderName: String = "",
     val defaultAudio: AudioTrack = AudioTrack.SUB,
     /** Ordered language preference; empty = unset (legacy default pick). */
     val preferredAudioLanguages: List<String> = emptyList(),
@@ -191,8 +195,20 @@ class SettingsViewModel(
         Prefs(autoplay, audio, languages, lastSync, seen)
     }
 
-    private val viewing = combine(preferences.autoFullscreen, preferences.downloadQuality) { full, quality ->
-        full to quality
+    private data class ViewPrefs(
+        val autoFullscreen: Boolean,
+        val downloadQuality: DownloadQuality,
+        val downloadFolderUri: String?,
+        val downloadFolderName: String,
+    )
+
+    private val viewing = combine(
+        preferences.autoFullscreen,
+        preferences.downloadQuality,
+        preferences.downloadFolderUri,
+        preferences.downloadFolderName,
+    ) { full, quality, folderUri, folderName ->
+        ViewPrefs(full, quality, folderUri, folderName)
     }
 
     private val catalogue = combine(catalogueSize, catalogueBytes) { size, bytes -> size to bytes }
@@ -215,8 +231,10 @@ class SettingsViewModel(
             catalogueBytes = catalogueStats.second,
             lastSyncEpoch = playbackPrefs.lastSyncEpoch,
             autoplayNext = playbackPrefs.autoplayNext,
-            autoFullscreen = viewPrefs.first,
-            downloadQuality = viewPrefs.second,
+            autoFullscreen = viewPrefs.autoFullscreen,
+            downloadQuality = viewPrefs.downloadQuality,
+            downloadFolderUri = viewPrefs.downloadFolderUri,
+            downloadFolderName = viewPrefs.downloadFolderName,
             defaultAudio = playbackPrefs.defaultAudio,
             preferredAudioLanguages = playbackPrefs.preferredAudioLanguages,
             changelogSeenVersion = playbackPrefs.changelogSeen,
@@ -426,6 +444,14 @@ class SettingsViewModel(
 
     fun setDownloadQuality(quality: DownloadQuality) {
         viewModelScope.launch { preferences.setDownloadQuality(quality) }
+    }
+
+    fun setDownloadFolder(uri: String, name: String) {
+        viewModelScope.launch { preferences.setDownloadFolder(uri, name) }
+    }
+
+    fun clearDownloadFolder() {
+        viewModelScope.launch { preferences.clearDownloadFolder() }
     }
 
     fun setAutoplayNext(enabled: Boolean) {

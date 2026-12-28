@@ -1,6 +1,9 @@
 package com.animo.app.ui.settings
 
+import android.content.Intent
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.border
@@ -57,6 +60,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.animo.app.BuildConfig
 import com.animo.app.R
 import com.animo.app.di.ServiceLocator
+import com.animo.app.download.DownloadFiles
 import com.animo.app.domain.model.AudioLanguageChain
 import com.animo.app.domain.model.AudioTrack
 import com.animo.app.domain.model.SyncState
@@ -97,6 +101,17 @@ fun SettingsScreen(
     val viewModel: SettingsViewModel = viewModel(factory = factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val themePreference = LocalThemePreference.current
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            viewModel.setDownloadFolder(uri.toString(), DownloadFiles.folderName(context, uri))
+        }
+    }
 
     SettingsScreenContent(
         state = state,
@@ -105,6 +120,8 @@ fun SettingsScreen(
         onAutoplayChange = viewModel::setAutoplayNext,
         onAutoFullscreenChange = viewModel::setAutoFullscreen,
         onDownloadQualityChange = viewModel::setDownloadQuality,
+        onChooseDownloadFolder = { folderPicker.launch(null) },
+        onResetDownloadFolder = viewModel::clearDownloadFolder,
         onDefaultAudioChange = viewModel::setDefaultAudio,
         onPreferredAudioChange = viewModel::setPreferredAudioLanguages,
         onSyncNow = viewModel::syncNow,
@@ -149,6 +166,8 @@ private fun SettingsScreenContent(
     onPreferredAudioChange: (List<String>) -> Unit = {},
     onAutoFullscreenChange: (Boolean) -> Unit = {},
     onDownloadQualityChange: (DownloadQuality) -> Unit = {},
+    onChooseDownloadFolder: () -> Unit = {},
+    onResetDownloadFolder: () -> Unit = {},
     onSyncNow: () -> Unit,
     onSyncHindi: () -> Unit,
     onSyncMovieLink: () -> Unit,
@@ -187,6 +206,10 @@ private fun SettingsScreenContent(
                     onAutoFullscreenChange = onAutoFullscreenChange,
                     downloadQuality = state.downloadQuality,
                     onDownloadQualityChange = onDownloadQualityChange,
+                    downloadFolderUri = state.downloadFolderUri,
+                    downloadFolderName = state.downloadFolderName,
+                    onChooseDownloadFolder = onChooseDownloadFolder,
+                    onResetDownloadFolder = onResetDownloadFolder,
                 )
             }
             item(key = "appearance") {
@@ -601,6 +624,10 @@ private fun PlaybackSection(
     onAutoFullscreenChange: (Boolean) -> Unit = {},
     downloadQuality: DownloadQuality = DownloadQuality.HD,
     onDownloadQualityChange: (DownloadQuality) -> Unit = {},
+    downloadFolderUri: String? = null,
+    downloadFolderName: String = "",
+    onChooseDownloadFolder: () -> Unit = {},
+    onResetDownloadFolder: () -> Unit = {},
 ) {
     SettingsSection(title = stringResource(R.string.ui_settings_playback)) {
         Row(
@@ -658,6 +685,47 @@ private fun PlaybackSection(
                             )
                         },
                     )
+                }
+            }
+        }
+
+        SettingsDivider()
+
+        Column(Modifier.padding(vertical = 8.dp)) {
+            Text(
+                text = stringResource(R.string.ui_settings_download_folder),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.ui_settings_download_folder_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (downloadFolderUri == null) {
+                        stringResource(R.string.ui_download_folder_default)
+                    } else {
+                        downloadFolderName.ifBlank { stringResource(R.string.ui_download_folder_choose) }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onChooseDownloadFolder) {
+                    Text(stringResource(R.string.ui_download_folder_choose))
+                }
+                if (downloadFolderUri != null) {
+                    TextButton(onClick = onResetDownloadFolder) {
+                        Text(stringResource(R.string.ui_download_folder_reset))
+                    }
                 }
             }
         }

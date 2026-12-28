@@ -56,6 +56,16 @@ class SettingsPreferences(private val context: Context) {
         }
         .distinctUntilChanged()
 
+    /** Persisted tree URI of the folder the viewer chose for downloads; `null` = Downloads folder. */
+    val downloadFolderUri: Flow<String?> = store.data
+        .map { prefs -> prefs[DownloadFolderUriKey] }
+        .distinctUntilChanged()
+
+    /** Display name of [downloadFolderUri] (for Settings); empty when the default is used. */
+    val downloadFolderName: Flow<String> = store.data
+        .map { prefs -> prefs[DownloadFolderNameKey].orEmpty() }
+        .distinctUntilChanged()
+
     /** Wall-clock time of the last *finished* sync; `null` = this install has never completed one. */
     val lastSyncEpoch: Flow<Long?> = store.data
         .map { prefs -> prefs[LastSyncEpochKey] }
@@ -79,6 +89,22 @@ class SettingsPreferences(private val context: Context) {
 
     suspend fun setDownloadQuality(quality: DownloadQuality) {
         store.edit { prefs -> prefs[DownloadQualityKey] = quality.name }
+    }
+
+    /** Saves the tree URI picked in the system folder picker and the name shown in Settings. */
+    suspend fun setDownloadFolder(uri: String, name: String) {
+        store.edit { prefs ->
+            prefs[DownloadFolderUriKey] = uri
+            prefs[DownloadFolderNameKey] = name
+        }
+    }
+
+    /** Back to the shared Downloads folder (`Download/Animo`). */
+    suspend fun clearDownloadFolder() {
+        store.edit { prefs ->
+            prefs.remove(DownloadFolderUriKey)
+            prefs.remove(DownloadFolderNameKey)
+        }
     }
 
     suspend fun setDefaultAudio(audio: AudioTrack) {
@@ -126,6 +152,8 @@ class SettingsPreferences(private val context: Context) {
         val ChangelogSeenKey = stringPreferencesKey("ui_changelog_seen_version")
         val AutoFullscreenKey = booleanPreferencesKey("ui_auto_fullscreen")
         val DownloadQualityKey = stringPreferencesKey("ui_download_quality")
+        val DownloadFolderUriKey = stringPreferencesKey("ui_download_folder_uri")
+        val DownloadFolderNameKey = stringPreferencesKey("ui_download_folder_name")
     }
 }
 
