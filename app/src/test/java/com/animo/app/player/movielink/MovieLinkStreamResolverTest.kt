@@ -84,6 +84,18 @@ class MovieLinkStreamResolverTest {
     }
 
     @Test
+    fun `the restore placeholder is a stale token, so the caller can refresh it`() {
+        // Measured 2026-12-28: an aged-out `/p/<token>` answers HTTP 200 with this notice and no
+        // `__PD2`. It is the same condition as the 400 above and must reach the token-refresh path.
+        val stale = failureOf(FakeSite(200, RESTORE_PLACEHOLDER), "https://movielinkbd.one/p/tokRestore")
+        assertTrue("expected Stale, got $stale", stale is ResolveException.Stale)
+
+        // A 200 page that is not the notice is still a shape change, not a stale token.
+        val parse = failureOf(FakeSite(200, "<html><body><h1>no player</h1></body></html>"), "https://movielinkbd.one/p/tokShape")
+        assertTrue(parse is ResolveException.Parse)
+    }
+
+    @Test
     fun `a page without the config is a parse error and a dropped socket is a network error`() {
         val parse = failureOf(FakeSite(200, "<html>no player here</html>"), "https://movielinkbd.one/p/tokNoPd2")
         assertTrue(parse is ResolveException.Parse)
@@ -126,6 +138,15 @@ class MovieLinkStreamResolverTest {
         const val REFERER = "https://movielinkbd.one/"
         const val CLOUDFLARE_CHALLENGE =
             "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title></head></html>"
+
+        // Trimmed copy of the live 200 notice served instead of a shell (2026-12-28, 2,736 bytes).
+        val RESTORE_PLACEHOLDER = """
+            <!doctype html><html lang="bn"><head><title>MovieLinkBD</title></head><body>
+            <div class="wrap"><div class="card"><div class="ic">⚡</div>
+            <h1>এই মুহূর্তে অনলাইনে দেখা যাচ্ছে না</h1>
+            <p>এই ভিডিওর স্ট্রিম সার্ভারটি সাময়িকভাবে বন্ধ — <b>ভিডিওতে কোনো সমস্যা নেই</b>। এটি এখন <b>Restore হচ্ছে</b>।</p>
+            </div></div></body></html>
+        """.trimIndent()
 
         val SHELL_MOVIE = """
             <script>window.__PD2 = {"master":"https://watch.movielink.tv/m/tokMovieSub","mp4":"https://fsl.movielink.tv/p/tokMovieSub","episodes":[{"label":"Movie","master":"https://watch.movielink.tv/m/tokMovieSub","mp4":"https://fsl.movielink.tv/p/tokMovieSub"}]};</script>

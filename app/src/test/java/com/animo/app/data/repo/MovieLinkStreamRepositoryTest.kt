@@ -497,6 +497,60 @@ class MovieLinkStreamRepositoryTest {
         assertNull(resolved.thumbnails)
     }
 
+    /**
+     * Fix for the aged-out token that answers HTTP 200 with the "stream server is being restored"
+     * notice instead of a 400: the production resolver must classify it as [ResolveException.Stale]
+     * so this repository refreshes the token from the title page and the episode still plays.
+     */
+    @Test
+    fun `a restore-placeholder embed page refreshes the token and plays the fresh link`() {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val path = chain.request().url.encodedPath
+                val body = if (path.contains("staleRestoreToken")) {
+                    "<html><body><h1>এই মুহূর্তে অনলাইনে দেখা যাচ্ছে না</h1>" +
+                        "<p>এই ভিডিওর স্ট্রিম সার্ভারটি সাময়িকভাবে বন্ধ — Restore হচ্ছে।</p></body></html>"
+                } else {
+                    "<script>window.__PD2 = {\"master\":\"https://watch.movielink.tv/m/freshTok\"," +
+                        "\"mp4\":\"https://fsl.movielink.tv/p/freshTokRestoreE2E\",\"episodes\":[]};</script>"
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("fake")
+                    .body(body.toResponseBody("text/html; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+        val backfill = mutableListOf<Pair<Long, String>>()
+        val repo = MovieLinkStreamRepository(
+            resolverProvider = {
+                com.animo.app.player.movielink.MovieLinkStreamResolver(
+                    client,
+                    "https://movielinkbd.one/",
+                )
+            },
+            seriesIdOf = { "series/beast-games" },
+            playerLinkOf = { "https://movielinkbd.one/p/freshRestoreToken" },
+            onLinkRefreshed = { episodeId, link -> backfill += episodeId to link },
+        )
+
+        val resolved = runBlocking {
+            repo.resolve(
+                animeId,
+                episode(number = 3, link = "https://movielinkbd.one/p/staleRestoreToken?ep=3"),
+                AudioTrack.SUB,
+            ).getOrThrow()
+        }
+
+        assertEquals("https://fsl.movielink.tv/p/freshTokRestoreE2E", resolved.masterUrl)
+        assertEquals(
+            listOf(episode(number = 3).id to "https://movielinkbd.one/p/freshRestoreToken?ep=3"),
+            backfill,
+        )
+    }
+
     private fun providerEpisode(number: Int, link: String?, title: String = "") = ProviderEpisode(
         providerId = "movielink",
         seriesId = "anime/some-title",

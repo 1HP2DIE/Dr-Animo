@@ -35,7 +35,8 @@ import java.io.IOException
  * Nothing is retried here. A 403 is Cloudflare rejecting the app fingerprint, not a stale token, so
  * replaying the same request only costs time; the caller's server ordering moves on instead. A 400
  * is the opposite case — the token itself aged out — and surfaces as [ResolveException.Stale] so the
- * caller can re-read a token from the title page and call again.
+ * caller can re-read a token from the title page and call again. An aged-out token can also answer
+ * HTTP 200 with the short "stream server is being restored" page instead (see [MovieLinkShell]).
  */
 class MovieLinkStreamResolver(
     private val client: OkHttpClient,
@@ -83,7 +84,11 @@ class MovieLinkStreamResolver(
         val html = fetchShell(embedUrl)
 
         val payload = MovieLinkPd2.extract(html)
-            ?: throw ResolveException.Parse("no __PD2 config in the embed page")
+            ?: throw if (MovieLinkShell.isRestoring(html)) {
+                ResolveException.Stale("embed page: stream server is being restored")
+            } else {
+                ResolveException.Parse("no __PD2 config in the embed page")
+            }
 
         // 1-based and optional: without it the page's own default entry is played.
         val episodeNumber = embedUrl.queryParameter(EPISODE_PARAM)?.toIntOrNull()
@@ -162,4 +167,31 @@ internal object MovieLinkErrors {
         code == 410 -> ResolveException.Dead()
         else -> IOException("embed page HTTP $code")
     }
+}
+
+/**
+ * The non-shell page a `/p/<token>` can answer with HTTP 200.
+ *
+ * Measured on 2026-12-28: a stored token the index no longer serves answers 200 with a ~3 KB page
+ * whose whole body is "this video's stream server is temporarily off — it is being restored, try
+ * again in a moment" (Bangla: `এই মুহূর্তে অনলাইনে দেখা যাচ্ছে না` /
+ * `স্ট্রিম সার্ভারটি সাময়িকভাবে বন্ধ … Restore হচ্ছে`). It carries no `__PD2`.
+ *
+ * That is the same condition a 400 reports — the stored token aged out while the title page has a
+ * working one — so it has to be [ResolveException.Stale]. Without this the missing `__PD2` became a
+ * [ResolveException.Parse], the caller never refreshed the token, and playback silently fell
+ * through to a fallback server whose episode numbering is not this catalogue's.
+ */
+internal object MovieLinkShell {
+
+    private val RESTORING_MARKERS = listOf(
+        "স্ট্রিম সার্ভারটি সাময়িকভাবে বন্ধ",
+        "এই মুহূর্তে অনলাইনে দেখা যাচ্ছে না",
+        "Restore হচ্ছে",
+        "stream server is temporarily",
+    )
+
+    /** True when the embed page body is the "stream server temporarily off / restoring" notice. */
+    fun isRestoring(html: String): Boolean =
+        RESTORING_MARKERS.any { marker -> html.contains(marker, ignoreCase = true) }
 }
