@@ -28,6 +28,16 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.17.0",
+            date = "28 Dec 2026",
+            headline = "Series episodes play the right season again, and a saved player link that had expired now refreshes itself instead of playing from another server.",
+            changes = listOf(
+                Change(ChangeKind.FIXED, "Series episodes no longer jump to Season 1 — each episode now carries its season, and a server that cannot tell which season it is skips the title instead of playing the wrong episode"),
+                Change(ChangeKind.FIXED, "An episode whose saved player link had expired with a 'stream being restored' notice now gets a fresh link on its own and plays again instead of dropping to another server"),
+                Change(ChangeKind.IMPROVED, "Season 2 and later episodes show their season in the title after a refresh, with titles you saved before updating picking it up on the next refresh or sync"),
+            ),
+        ),
+        Release(
             version = "1.16.0",
             date = "27 Dec 2026",
             headline = "A cleaner Animo: browse by language, genre or country, a new Hindi movies and dramas catalogue that plays, extra servers, and a compact episode list you can mark and select.",
