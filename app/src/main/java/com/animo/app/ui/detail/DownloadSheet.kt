@@ -33,8 +33,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.mutableStateMapOf
 import com.animo.app.domain.model.StreamServer
-import com.animo.app.download.DownloadEngine
 import com.animo.app.download.DownloadLanguage
+import com.animo.app.download.DownloadPlanner
 import com.animo.app.download.DownloadPresentation
 import com.animo.app.download.DownloadQualityTier
 import com.animo.app.download.DownloadRequest
@@ -126,12 +126,10 @@ internal fun EpisodeDownloadButton(
     }
 }
 
-/** One row of the quality list: a height on a server, or the automatic pick. */
-private data class QualityPick(val height: Int, val server: StreamServer?, val auto: Boolean = false)
-
-/** A rendered quality card backed by one probed rendition. */
+/** A rendered quality card backed by the best probed rendition at [height]. */
 private data class QualityRowData(
-    val pick: QualityPick,
+    val height: Int,
+    val server: StreamServer?,
     val label: String,
     val bitrateBps: Long,
 )
@@ -162,7 +160,10 @@ internal fun DownloadOptionsSheet(
     // Which (language, server) probes have finished; a failed probe still counts as finished so
     // the sheet never sits on "Checking…" forever after one server refuses.
     val completedProbes = remember(episode.id) { mutableStateMapOf<Pair<String, LanguageSource>, Boolean>() }
-    var pick by remember(episode.id) { mutableStateOf(QualityPick(defaultQuality.targetHeight, null, auto = true)) }
+    // null = "Best server" (picked automatically from the probes), else the server the viewer pinned.
+    var pickedServer by remember(episode.id) { mutableStateOf<StreamServer?>(null) }
+    // null = the quality default from Settings, else a height the viewer picked.
+    var pickedHeight by remember(episode.id) { mutableStateOf<Int?>(null) }
     // null = automatic, "" = none, else a track label.
     var subtitle by remember(episode.id) { mutableStateOf<String?>(null) }
     // One tap: select every language and fire when all their probes have answered.
@@ -202,18 +203,28 @@ internal fun DownloadOptionsSheet(
     val allPending = allLanguages.any { language ->
         language.sources.any { source -> completedProbes[language.key to source] != true }
     }
+    val serverChoices = selected.flatMap { it.sources }.mapNotNull { it.server }.distinct().sortedBy { it.number }
+    val activeServer = pickedServer?.takeIf { it in serverChoices }
+    // One card per height: the best server at that height labels it, so Auto and a pinned server
+    // never contradict each other and the list never repeats 720p twice.
     val rows = answered
-        .flatMap { probe ->
-            probe.qualities.map { quality ->
-                QualityRowData(
-                    pick = QualityPick(quality.height, probe.source.server),
-                    label = quality.label,
-                    bitrateBps = quality.bitrateBps,
-                )
-            }
+        .filter { activeServer == null || it.source.server == activeServer }
+        .flatMap { probe -> probe.qualities.map { quality -> probe to quality } }
+        .groupBy { (_, quality) -> quality.height }
+        .map { (height, pairs) ->
+            val best = DownloadPlanner.bestProbe(pairs.map { it.first }.distinctBy { it.source }, height)
+                ?: pairs.first().first
+            val chosen = pairs.filter { it.first.source == best.source }
+                .maxByOrNull { it.second.bitrateBps }?.second
+                ?: pairs.first().second
+            QualityRowData(
+                height = height,
+                server = best.source.server,
+                label = chosen.label,
+                bitrateBps = chosen.bitrateBps,
+            )
         }
-        .distinctBy { it.pick }
-        .sortedWith(compareByDescending<QualityRowData> { it.pick.height }.thenBy { it.pick.server?.number ?: 0 })
+        .sortedByDescending { it.height }
     val subtitleLabels = answered.flatMap { it.subtitles }.distinct()
     val defaultLabel = stringResource(
         if (defaultQuality == DownloadQuality.HD) R.string.ui_download_quality_hd else R.string.ui_download_quality_highest,
@@ -221,13 +232,12 @@ internal fun DownloadOptionsSheet(
 
     fun requestsFor(languageList: List<DownloadLanguage>): List<DownloadRequest> = languageList.map { language ->
         val probed = probes[language.key].orEmpty().values.filterNotNull()
-        val target = if (pick.height > 0) pick.height else Int.MAX_VALUE
-        // The picked server when it has this language, else whichever server comes closest.
-        val source = probed.firstOrNull { it.source.server == pick.server && !pick.auto }?.source
-            ?: DownloadEngine.pickByHeight(
-                probed.flatMap { probe -> probe.qualities.map { probe.source to it.height } },
-                target,
-            ) { it.second }?.first
+        val target = (pickedHeight ?: defaultQuality.targetHeight).let { if (it <= 0) Int.MAX_VALUE else it }
+        // The pinned server when it has this language, else the best answered server for the target.
+        val source = activeServer?.let { server ->
+            probed.firstOrNull { it.source.server == server }?.source
+                ?: language.sources.firstOrNull { it.server == server }
+        } ?: DownloadPlanner.bestProbe(probed, target)?.source
             ?: language.sources.first()
         DownloadRequest(language, source, target, subtitle)
     }
@@ -289,15 +299,48 @@ internal fun DownloadOptionsSheet(
                 }
             }
 
+            SheetLabel(stringResource(R.string.ui_download_server))
+            if (languages == null) {
+                LoadingLine(stringResource(R.string.ui_download_loading_languages))
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = activeServer == null,
+                        onClick = {
+                            pickedServer = null
+                            pickedHeight = null
+                        },
+                        label = { Text(stringResource(R.string.ui_download_server_best)) },
+                    )
+                    serverChoices.forEach { server ->
+                        FilterChip(
+                            selected = activeServer == server,
+                            onClick = {
+                                pickedServer = server
+                                pickedHeight = null
+                            },
+                            label = { Text(server.label) },
+                        )
+                    }
+                }
+                if (activeServer == null && serverChoices.size > 1) {
+                    Text(
+                        text = stringResource(R.string.ui_download_server_best_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             SheetLabel(stringResource(R.string.ui_download_quality))
             QualityRow(
                 title = stringResource(R.string.ui_download_auto, defaultLabel),
                 hint = stringResource(R.string.ui_download_auto_hint),
-                highlighted = pick.auto,
-                onClick = { pick = QualityPick(defaultQuality.targetHeight, null, auto = true) },
+                highlighted = pickedHeight == null,
+                onClick = { pickedHeight = null },
             )
             rows.forEach { row ->
-                val card = DownloadPresentation.card(row.label, row.pick.height)
+                val card = DownloadPresentation.card(row.label, row.height)
                 val tier = when (card.tier) {
                     DownloadQualityTier.FULL_HD -> stringResource(R.string.ui_download_tier_full_hd)
                     DownloadQualityTier.HD -> stringResource(R.string.ui_download_tier_hd)
@@ -308,12 +351,12 @@ internal fun DownloadOptionsSheet(
                 val bitrate = DownloadPresentation.bitrateMbps(row.bitrateBps)?.let {
                     stringResource(R.string.ui_download_quality_bitrate, it)
                 }
-                val hint = listOfNotNull(tier, row.pick.server?.label, bitrate).joinToString(" · ")
+                val hint = listOfNotNull(tier, row.server?.label, bitrate).joinToString(" · ")
                 QualityRow(
                     title = card.title,
                     hint = hint,
-                    highlighted = !pick.auto && pick == row.pick,
-                    onClick = { pick = row.pick },
+                    highlighted = pickedHeight == row.height,
+                    onClick = { pickedHeight = row.height },
                 )
             }
             if (pending && selected.isNotEmpty()) LoadingLine(stringResource(R.string.ui_download_loading))

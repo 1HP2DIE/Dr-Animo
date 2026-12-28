@@ -7,6 +7,11 @@
     <string name="ui_settings_download_quality_body">Used when you tap download; you can still pick another quality from the list</string>
     <string name="ui_download_quality_hd">HD 720p</string>
     <string name="ui_download_quality_highest">Highest</string>
+    <string name="ui_settings_download_folder">Download folder</string>
+    <string name="ui_settings_download_folder_body">Episodes are saved here, with the subtitle next to the video</string>
+    <string name="ui_download_folder_default">Downloads/Animo</string>
+    <string name="ui_download_folder_choose">Choose folder</string>
+    <string name="ui_download_folder_reset">Use Downloads</string>
 
     <!-- Inline player -->
     <string name="ui_player_fullscreen">Full screen</string>
@@ -44,6 +49,9 @@
     <string name="ui_download_all_languages">Download all %1$d languages</string>
     <string name="ui_download_all_languages_preparing">Checking all languages…</string>
     <string name="ui_download_loading_languages">Checking languages on every server…</string>
+    <string name="ui_download_server">Server</string>
+    <string name="ui_download_server_best">Best server</string>
+    <string name="ui_download_server_best_hint">Picks the server with the best quality for your choice</string>
     <string name="ui_download_quality">Quality</string>
     <string name="ui_download_tier_full_hd">Full HD</string>
     <string name="ui_download_tier_hd">HD</string>
