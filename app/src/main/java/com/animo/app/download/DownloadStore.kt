@@ -43,8 +43,11 @@ data class DownloadEntry(
     val progress: Float = 0f,
     /** Smoothed bytes per second while running; 0 when idle or unknown. */
     val speedBps: Long = 0L,
+    /** Absolute path (old entries, Android 7–9 Downloads) or a `content://` URI (picker/MediaStore). */
     val filePath: String? = null,
     val subtitlePath: String? = null,
+    /** MIME type of the finished video, for "open with" on content URIs; empty until known. */
+    val mime: String = "",
     val error: String? = null,
     /** A line for the viewer that is not an error, e.g. "Server 4 failed · switched to Server 1". */
     val note: String? = null,
@@ -56,8 +59,20 @@ data class DownloadEntry(
      */
     val runToken: Long = 0L,
 ) {
-    val file: File? get() = filePath?.let(::File)
-    val isFinished: Boolean get() = status == DownloadStatus.DONE && file?.exists() == true
+    /** The plain file behind this row; `null` for a `content://` URI (check it with [DownloadFiles]). */
+    val file: File?
+        get() = filePath?.takeIf { it.isNotEmpty() && !DownloadFiles.isContent(it) }?.let(::File)
+
+    /**
+     * True when the row says DONE and its file is there. A `content://` URI cannot be stat'ed from
+     * the model, so it counts as finished here and [DownloadCenter] checks the resolver on use.
+     */
+    val isFinished: Boolean
+        get() = status == DownloadStatus.DONE && when {
+            filePath.isNullOrEmpty() -> false
+            DownloadFiles.isContent(filePath) -> true
+            else -> File(filePath).exists()
+        }
 
     /** Seconds left at the current speed, or `null` when it cannot be estimated yet. */
     val secondsLeft: Long?

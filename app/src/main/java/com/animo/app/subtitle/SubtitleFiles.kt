@@ -43,11 +43,17 @@ object SubtitleFiles {
         url: String,
         /** Extra request headers; a stream's own subtitle host gates on its referer. */
         headers: Map<String, String> = emptyMap(),
+        /** Needed for a downloaded episode's `content://` side-car subtitle. */
+        context: Context? = null,
     ): SubtitleFile = withContext(Dispatchers.IO) {
         // A downloaded episode keeps its subtitle next to the video.
         if (url.startsWith("file:")) {
             val file = java.io.File(java.net.URI(url))
             return@withContext SubtitleFile(name = file.name, content = decode(file.inputStream().use { it.readCapped(MAX_BYTES) }))
+        }
+        if (url.startsWith("content:")) {
+            val ctx = context ?: throw IllegalStateException("a context is needed to read $url")
+            return@withContext read(ctx, Uri.parse(url))
         }
         val request = Request.Builder()
             .url(url.trim())

@@ -15,6 +15,11 @@
     <!-- Downloads run as a WorkManager foreground job -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
+    <!-- Saving a download into the public Downloads folder on Android 7-9 only. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
     <application
         android:name=".AnimoApp"
         android:allowBackup="true"

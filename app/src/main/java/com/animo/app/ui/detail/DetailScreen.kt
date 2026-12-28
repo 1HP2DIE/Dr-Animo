@@ -428,6 +428,9 @@ private fun DetailContent(
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* the download runs either way; the permission only makes its progress visible */ }
+    val storagePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* denied save to the Downloads folder reports a readable error on the row */ }
 
     val sortedEpisodes = remember(model.episodes) { model.episodes.sortedBy { it.number } }
 
@@ -530,6 +533,14 @@ private fun DetailContent(
             PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        // Android 7-9 needs WRITE_EXTERNAL_STORAGE to save into the public Downloads folder; a
+        // picked folder (Settings) needs no permission at all.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
     }
     val queueMany: (List<Episode>) -> Unit = { episodes ->

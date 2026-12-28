@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
 import androidx.core.content.FileProvider
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -22,6 +21,7 @@ import com.animo.app.domain.model.StreamContainer
 import com.animo.app.domain.model.StreamSubtitle
 import com.animo.app.domain.repo.AnimeRepository
 import com.animo.app.domain.repo.StreamRepository
+import com.animo.app.ui.settings.SettingsPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
@@ -38,11 +38,10 @@ import java.util.concurrent.CancellationException
  * episode so a double tap cannot download twice), offline playback and handing a file to another
  * player.
  *
- * Files live in the app's own folder on shared storage (`Android/data/<app>/files/Movies/Animo`):
- * no storage permission needed and removed with the app. Android 11+ hides that folder from USB and
- * from the system file picker, so "open in another player" goes through a FileProvider grant — that
- * is the only way a file leaves the app, which is why MediaStore (a copy, plus a phantom after
- * uninstall) was not worth it.
+ * Files are staged in the app's private folder while downloading (resumable parts), then published
+ * to the viewer's chosen folder, or to the shared **Downloads** folder (`Download/Animo/<Series>/`)
+ * when none is picked — see [DownloadFiles]. A finished row stores either a `content://` URI or a
+ * classic absolute path, so older rows keep playing.
  */
 class DownloadCenter(
     private val context: Context,
@@ -52,6 +51,8 @@ class DownloadCenter(
     client: OkHttpClient,
 ) {
     private val store = DownloadStore(File(context.filesDir, "downloads.json"))
+    private val preferences = SettingsPreferences(context)
+    private val files = DownloadFiles(context)
 
     /** Lifetime of the app, for upkeep and batch queueing that no screen owns. */
     private val maintenance = kotlinx.coroutines.CoroutineScope(
@@ -81,7 +82,7 @@ class DownloadCenter(
         maintenance.launch {
             store.entries.value
                 .filter { it.status == DownloadStatus.DONE }
-                .filter { entry -> entry.filePath?.let { !File(it).exists() } ?: true }
+                .filter { entry -> !files.exists(entry.filePath) }
                 .forEach { entry ->
                     store.update(entry.id) {
                         it.copy(
@@ -157,7 +158,7 @@ class DownloadCenter(
     suspend fun enqueue(anime: Anime, episode: Episode, request: DownloadRequest) {
         val id = DownloadEntry.idOf(episode.id, request.language.key)
         val previous = store.get(id)
-        if (previous != null && (previous.isFinished || previous.status == DownloadStatus.RUNNING)) return
+        if (previous != null && (isDone(previous) || previous.status == DownloadStatus.RUNNING)) return
         // A screen's scope dies on back; a queued row must still reach WorkManager and the disk.
         withContext(Dispatchers.IO + NonCancellable) {
         store.upsert(
@@ -231,15 +232,15 @@ class DownloadCenter(
     }
 
     private fun removeFiles(entry: DownloadEntry) {
-        entry.file?.delete()
-        entry.subtitlePath?.let { File(it).delete() }
-        // Unfinished pieces are named after the entry and its audio, whatever quality they got.
-        val stem = "${filePrefix(entry)} [${audioLabel(entry)} "
-        folderFor(entry).listFiles()?.forEach { file ->
-            if (file.name.startsWith(stem) || file.name.startsWith(".$stem")) file.deleteRecursively()
-        }
-        folderFor(entry).takeIf { it.listFiles().isNullOrEmpty() }?.delete()
+        files.delete(entry.filePath)
+        files.delete(entry.subtitlePath)
+        // Unfinished pieces live in the entry's own staging folder, wherever the final folder is.
+        stagingFor(entry).deleteRecursively()
     }
+
+    /** Finished and still on disk — a `content://` URI is checked through the resolver. */
+    private fun isDone(entry: DownloadEntry): Boolean =
+        entry.status == DownloadStatus.DONE && files.exists(entry.filePath)
 
     /** Servers that have [entry]'s language for its episode, for the "change server" picker. */
     suspend fun sourcesFor(entry: DownloadEntry): List<LanguageSource> {
@@ -340,7 +341,7 @@ class DownloadCenter(
 
     private suspend fun attempt(id: String, onProgress: (DownloadEntry) -> Unit): Attempt {
         val entry = store.get(id) ?: return Attempt.DONE
-        if (entry.isFinished) return Attempt.DONE
+        if (isDone(entry)) return Attempt.DONE
         val token = entry.runToken
         // Every write below goes through this, so a superseded job cannot touch the new run's row.
         suspend fun mine(change: (DownloadEntry) -> DownloadEntry) =
@@ -366,10 +367,11 @@ class DownloadCenter(
             // Automatic order may land anywhere; remember where, so a failure moves on from there.
             stream.server?.let { actual -> mine { it.copy(server = actual.number) } }
             val serverTag = (stream.server?.number ?: entry.server)?.let { " S$it" }.orEmpty()
+            val staging = stagingFor(entry)
             val result = engine.download(
                 stream = stream,
                 targetHeight = entry.targetHeight,
-                directory = folderFor(entry),
+                directory = staging,
                 // The server is in the name, so a late write from a job on another server never lands
                 // in this run's file or its resume ledger.
                 baseName = { quality -> "${filePrefix(entry)} [${audioLabel(entry)} $quality$serverTag]" },
@@ -405,16 +407,35 @@ class DownloadCenter(
                     store.get(id)?.let(onProgress)
                 },
             )
+            // Publish from the private staging folder to the viewer's folder (chosen, or Downloads).
+            // The staging copy is only removed after the destination accepted the whole file, so a
+            // failed copy can be retried without downloading the episode again.
+            val mime = DownloadFiles.mimeFor(result.file.name)
+            val length = result.file.length()
+            val series = seriesFolder(entry)
+            val folder = DownloadFolders.parse(preferences.downloadFolderUri.first())
+            val published = withContext(Dispatchers.IO) {
+                val video = files.publish(result.file, series, result.file.name, mime, folder)
+                // A subtitle is a side-car: losing it must not fail an otherwise finished episode.
+                val subtitle = result.subtitle?.let { sub ->
+                    runCatching {
+                        files.publish(sub, series, sub.name, DownloadFiles.mimeFor(sub.name), folder)
+                    }.onFailure { AppLog.w("download subtitle publish failed", it) }.getOrNull()
+                }
+                video to subtitle
+            }
+            staging.deleteRecursively()
             mine {
                 it.copy(
                     status = DownloadStatus.DONE,
                     progress = 1f,
                     speedBps = 0L,
-                    filePath = result.file.absolutePath,
-                    subtitlePath = result.subtitle?.absolutePath,
+                    filePath = published.first,
+                    subtitlePath = published.second,
+                    mime = mime,
                     qualityLabel = result.qualityLabel,
-                    bytesDone = result.file.length(),
-                    bytesTotal = result.file.length(),
+                    bytesDone = length,
+                    bytesTotal = length,
                 )
             }
             Attempt.DONE
@@ -447,10 +468,11 @@ class DownloadCenter(
             get = store::get,
             entriesForEpisode = { entriesFor(episodeId) },
         ) ?: return null
-        val file = entry.file ?: return null
-        val subtitle = entry.subtitlePath?.let(::File)?.takeIf { it.exists() }
+        // A content:// row cannot be stat'ed by the model; check through the resolver here.
+        val filePath = entry.filePath?.takeIf { files.exists(it) } ?: return null
+        val subtitle = entry.subtitlePath?.takeIf { files.exists(it) }
         return PlayableStream(
-            masterUrl = Uri.fromFile(file).toString(),
+            masterUrl = DownloadFiles.playableUrl(filePath),
             referer = "",
             userAgent = "",
             audio = audio,
@@ -458,7 +480,7 @@ class DownloadCenter(
             subtitles = listOfNotNull(
                 subtitle?.let {
                     StreamSubtitle(
-                        url = Uri.fromFile(it).toString(),
+                        url = DownloadFiles.playableUrl(it),
                         label = entry.subtitleLabel?.takeIf { it.isNotBlank() } ?: "Subtitles",
                         language = "eng",
                         isDefault = true,
@@ -474,12 +496,12 @@ class DownloadCenter(
      * ones VLC and MX Player read for a title and a side-car subtitle.
      */
     fun externalPlayerIntent(entry: DownloadEntry): Intent? {
-        val file = entry.file?.takeIf { it.exists() } ?: return null
-        val video = uriFor(file)
-        val subtitle = entry.subtitlePath?.let(::File)?.takeIf { it.exists() }?.let(::uriFor)
+        val path = entry.filePath?.takeIf { files.exists(it) } ?: return null
+        val video = storedUri(path)
+        val subtitle = entry.subtitlePath?.takeIf { files.exists(it) }?.let(::storedUri)
         val title = "${entry.animeTitle} · E${entry.episodeNumber}"
         return Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(video, mimeFor(file))
+            setDataAndType(video, mimeOf(entry))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             putExtra("title", title)
             if (subtitle != null) {
@@ -491,14 +513,14 @@ class DownloadCenter(
         }
     }
 
+    private fun storedUri(path: String): Uri =
+        if (DownloadFiles.isContent(path)) Uri.parse(path) else uriFor(File(path))
+
+    private fun mimeOf(entry: DownloadEntry): String =
+        entry.mime.ifBlank { DownloadFiles.mimeFor(entry.filePath.orEmpty()) }
+
     private fun uriFor(file: File): Uri =
         FileProvider.getUriForFile(context, "${context.packageName}.downloads", file)
-
-    private fun mimeFor(file: File): String = when (file.extension.lowercase()) {
-        "mkv" -> "video/x-matroska"
-        "ts" -> "video/mp2t"
-        else -> "video/mp4"
-    }
 
     private fun schedule(id: String, replace: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
@@ -514,12 +536,12 @@ class DownloadCenter(
         )
     }
 
-    private fun root(): File =
-        (context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: File(context.filesDir, "Movies"))
-            .resolve("Animo")
+    /** Private per-entry staging folder; resumable parts stay here until the file is published. */
+    private fun stagingFor(entry: DownloadEntry): File =
+        File(context.filesDir, "download-parts").resolve(entry.id.replace(Regex("""[^A-Za-z0-9._-]"""), "_"))
 
-    private fun folderFor(entry: DownloadEntry): File =
-        root().resolve(DownloadEngine.sanitize(entry.animeTitle).ifBlank { "Anime ${entry.animeId}" })
+    private fun seriesFolder(entry: DownloadEntry): String =
+        DownloadEngine.sanitize(entry.animeTitle).ifBlank { "Anime ${entry.animeId}" }
 
     private fun filePrefix(entry: DownloadEntry): String = DownloadEngine.sanitize(
         "E%02d %s".format(entry.episodeNumber, entry.episodeTitle).trim(),

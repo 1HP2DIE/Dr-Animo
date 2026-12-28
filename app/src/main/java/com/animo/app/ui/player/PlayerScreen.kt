@@ -432,6 +432,7 @@ private fun PlayerStage(
                             client = ServiceLocator.httpClient,
                             url = track.url,
                             headers = mapOf("Referer" to stream.referer, "User-Agent" to stream.userAgent),
+                            context = context,
                         )
                     }.onFailure { com.animo.app.AppLog.w("stream subtitle download failed: ${track.url}", it) }
                         .getOrNull()
