@@ -48,6 +48,14 @@ data class YoutubeUiState(
     val addMessage: String? = null,
     val addError: String? = null,
     val history: List<YoutubeWatchProgress> = emptyList(),
+    /** Past submitted queries, newest first; shown as "Recent searches" on a blank search box. */
+    val recentSearches: List<String> = emptyList(),
+    /** Local completions for the text in the search box while the viewer is still typing. */
+    val suggestions: List<String> = emptyList(),
+    /** True once the query was submitted (keyboard search / suggestion tap), false while typing. */
+    val queryCommitted: Boolean = false,
+    /** The full-screen History page is open over the hub. */
+    val historyOpen: Boolean = false,
     val feed: List<YoutubeVideo> = emptyList(),
     val feedSource: YoutubeFeedSource? = null,
     val feedLoading: Boolean = false,
@@ -81,17 +89,20 @@ class YoutubeViewModel(
 
     init {
         viewModelScope.launch {
-            combine(prefs.channels, prefs.watchHistory) { channels, history ->
-                channels to history
-            }.collect { (channels, history) ->
-                val channelIdsChanged = channels.map { it.id } != _state.value.channels.map { it.id }
-                _state.update { it.copy(channels = channels, history = history) }
-                if (!_state.value.feedLoaded && !_state.value.feedLoading) {
-                    loadHome()
-                } else if (channelIdsChanged && _state.value.feedLoaded) {
-                    loadHome(force = true)
+            combine(
+                prefs.channels,
+                prefs.watchHistory,
+                prefs.recentSearches,
+            ) { channels, history, searches -> Triple(channels, history, searches) }
+                .collect { (channels, history, searches) ->
+                    val channelIdsChanged = channels.map { it.id } != _state.value.channels.map { it.id }
+                    _state.update { it.copy(channels = channels, history = history, recentSearches = searches) }
+                    if (!_state.value.feedLoaded && !_state.value.feedLoading) {
+                        loadHome()
+                    } else if (channelIdsChanged && _state.value.feedLoaded) {
+                        loadHome(force = true)
+                    }
                 }
-            }
         }
     }
 
@@ -103,6 +114,9 @@ class YoutubeViewModel(
             it.copy(
                 tab = tab,
                 query = "",
+                queryCommitted = false,
+                suggestions = emptyList(),
+                historyOpen = false,
                 results = emptyList(),
                 channelHits = emptyList(),
                 searched = false,
@@ -214,9 +228,35 @@ class YoutubeViewModel(
         viewModelScope.launch { runCatching { prefs.clearWatchHistory() } }
     }
 
-    /** Typing triggers a debounced search; a blank query clears the list instead of searching. */
+    /** Opens the full-screen History page; the hub's own top bar and tabs step aside. */
+    fun openHistory() {
+        _state.update { it.copy(historyOpen = true) }
+    }
+
+    fun closeHistory() {
+        _state.update { it.copy(historyOpen = false) }
+    }
+
+    fun removeRecentSearch(query: String) {
+        viewModelScope.launch { runCatching { prefs.removeRecentSearch(query) } }
+    }
+
+    fun clearRecentSearches() {
+        viewModelScope.launch { runCatching { prefs.clearRecentSearches() } }
+    }
+
+    /**
+     * Typing fills the suggestion list and triggers the debounced search behind it; the results
+     * stay hidden under the suggestions until the query is submitted ([search] / [pickSuggestion]).
+     */
     fun onQueryChange(value: String) {
-        _state.update { it.copy(query = value) }
+        _state.update { current ->
+            current.copy(
+                query = value,
+                queryCommitted = false,
+                suggestions = suggestFor(value, current),
+            )
+        }
         searchJob?.cancel()
         if (value.isBlank()) {
             searchSeq++
@@ -238,13 +278,56 @@ class YoutubeViewModel(
         }
     }
 
+    /** Keyboard search action: runs the search and remembers the query in Recent searches. */
     fun search() {
         val current = _state.value
-        if (current.query.isBlank()) return
+        val query = current.query.trim()
+        if (query.isEmpty()) return
         searchJob?.cancel()
         val tab = current.tab
-        val query = current.query
-        searchJob = viewModelScope.launch { runSearch(tab, query) }
+        _state.update { it.copy(query = query, queryCommitted = true, suggestions = emptyList()) }
+        searchJob = viewModelScope.launch {
+            runCatching { prefs.addRecentSearch(query) }
+            runSearch(tab, query)
+        }
+    }
+
+    /** Tapping a suggestion row searches it straight away. */
+    fun pickSuggestion(text: String) {
+        _state.update { it.copy(query = text) }
+        search()
+    }
+
+    /** Tapping the fill arrow copies the completion into the box without searching yet. */
+    fun fillSuggestion(text: String) {
+        searchJob?.cancel()
+        _state.update { current ->
+            current.copy(
+                query = text,
+                queryCommitted = false,
+                suggestions = suggestFor(text, current),
+            )
+        }
+    }
+
+    /** A result was opened from the current query — keep it in Recent searches too. */
+    fun rememberQuery() {
+        val current = _state.value
+        if (current.tab == YoutubeTab.CHANNELS) return
+        val query = current.query.trim()
+        if (query.isEmpty()) return
+        viewModelScope.launch { runCatching { prefs.addRecentSearch(query) } }
+    }
+
+    /** Local completions: past searches first, then feed / history / channel titles. */
+    private fun suggestFor(query: String, state: YoutubeUiState): List<String> {
+        if (query.isBlank()) return emptyList()
+        val titles = buildList {
+            addAll(state.feed.map { it.title })
+            addAll(state.history.map { it.video.title })
+            addAll(state.channels.map { it.title })
+        }
+        return YoutubeHistoryRules.suggestions(query, state.recentSearches, titles)
     }
 
     private suspend fun runSearch(tab: YoutubeTab, query: String) {

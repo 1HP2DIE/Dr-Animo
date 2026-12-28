@@ -132,6 +132,47 @@ class YoutubePreferences(context: Context) {
         store.edit { it.remove(HistoryKey) }
     }
 
+    // ---------------------------------------------------------------- recent searches
+
+    /** Past search queries, newest first; shown as "Recent searches" while the box is empty. */
+    val recentSearches: Flow<List<String>> = store.data
+        .map { prefs -> decodeSearches(prefs[RecentSearchesKey]) }
+        .distinctUntilChanged()
+
+    /** Remembers a submitted query at the front, dropping an older spelling of the same words. */
+    suspend fun addRecentSearch(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        store.edit { prefs ->
+            val current = decodeSearches(prefs[RecentSearchesKey])
+            val next = (listOf(clean) + current.filterNot { it.equals(clean, ignoreCase = true) })
+                .take(RecentSearchLimit)
+            prefs[RecentSearchesKey] = json.encodeToString(next)
+        }
+    }
+
+    suspend fun removeRecentSearch(query: String) {
+        store.edit { prefs ->
+            val next = decodeSearches(prefs[RecentSearchesKey])
+                .filterNot { it.equals(query, ignoreCase = true) }
+            if (next.isEmpty()) {
+                prefs.remove(RecentSearchesKey)
+            } else {
+                prefs[RecentSearchesKey] = json.encodeToString(next)
+            }
+        }
+    }
+
+    suspend fun clearRecentSearches() {
+        store.edit { it.remove(RecentSearchesKey) }
+    }
+
+    private fun decodeSearches(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<String>>(raw) }
+            .getOrDefault(emptyList())
+    }
+
     /** Keep YouTube audio playing when the app is backgrounded / the screen turns off. */
     val backgroundPlay: Flow<Boolean> = store.data
         .map { prefs -> prefs[BackgroundPlayKey] ?: true }
@@ -151,7 +192,9 @@ class YoutubePreferences(context: Context) {
         val ChannelsKey = stringPreferencesKey("youtube_channels")
         val VisitorKey = stringPreferencesKey("youtube_visitor_data")
         val HistoryKey = stringPreferencesKey("youtube_watch_history")
+        val RecentSearchesKey = stringPreferencesKey("youtube_recent_searches")
         val BackgroundPlayKey = booleanPreferencesKey("youtube_background_play")
         const val HistoryLimit = 100
+        const val RecentSearchLimit = 12
     }
 }
