@@ -79,4 +79,31 @@
     <string name="ui_youtube_verify_hint">Sign in or complete any check below, or play the video here. Then go back to retry the native player.</string>
     <string name="ui_youtube_refresh">Refresh</string>
     <string name="ui_youtube_views_unknown">YouTube</string>
+
+    <!-- Feed cards, history page and search box (YouTube-app shape) -->
+    <string name="ui_youtube_see_all">See all</string>
+    <string name="ui_youtube_share">Share</string>
+    <string name="ui_youtube_more_actions">More actions</string>
+    <string name="ui_youtube_new_badge">New</string>
+    <string name="ui_youtube_cancel">Cancel</string>
+    <string name="ui_youtube_recent_searches">Recent searches</string>
+    <string name="ui_youtube_clear_all">Clear all</string>
+    <string name="ui_youtube_remove_search">Remove search</string>
+    <string name="ui_youtube_fill_search">Fill search</string>
+    <string name="ui_youtube_history_title">History</string>
+    <string name="ui_youtube_history_search">Search history</string>
+    <string name="ui_youtube_history_today">Today</string>
+    <string name="ui_youtube_history_yesterday">Yesterday</string>
+    <string name="ui_youtube_history_remove">Remove from watch history</string>
+    <string name="ui_youtube_history_clear">Clear watch history</string>
+    <string name="ui_youtube_history_clear_title">Clear watch history?</string>
+    <string name="ui_youtube_history_clear_body">This removes every video from the watch history on this device.</string>
+    <string name="ui_youtube_history_watched">Watched</string>
+    <string name="ui_youtube_history_empty_title">No history yet</string>
+    <string name="ui_youtube_history_empty_body">Videos you watch show up here so you can find them again.</string>
+    <string name="ui_youtube_history_filter_all">All</string>
+    <string name="ui_youtube_history_filter_watching">Watching</string>
+    <string name="ui_youtube_history_filter_watched">Watched</string>
+    <string name="ui_youtube_history_no_match_title">No matches</string>
+    <string name="ui_youtube_history_no_match_body">Try different words or another filter.</string>
 </resources>
