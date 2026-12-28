@@ -51,9 +51,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * 1. if the MovieLink episode title names a season (`S2 · Ep 1`, `Season 2`), that season's
  *    `movieId` is fetched and the episode's local number (from the title when present, else the
  *    MovieLink number) is matched by `episode.number`, then by position;
- * 2. otherwise the seasons are walked in order: an episode with `number == MovieLink number` wins;
- *    if no season names it explicitly (the provider resets numbering per season, MovieLink numbers
- *    are positional across the whole show), the flattened episode list is indexed at `number - 1`.
+ * 2. otherwise a single-season show is matched by `episode.number`, then by position;
+ * 3. a show with more than one season and no season in the title is refused. Castle resets episode
+ *    numbering per season, so matching by number would silently play the same number out of
+ *    Season 1 (the reported case: a MovieLink `S03` row's episode 3 played Castle S01E03). The
+ *    caller's server order moves on instead of handing the viewer the wrong episode.
  *
  * ## Playback
  * `videoUrl` is a fresh signed HLS playlist (`expireTime` in milliseconds). Castle's CDN labels TS
@@ -231,19 +233,17 @@ class CastleSource(
             return Target(detailId, detail, episode)
         }
 
-        val flattened = ArrayList<Triple<String, CastleProtocol.Detail, CastleProtocol.Episode>>()
-        for (ref in seasonRefs) {
-            val (detailId, detail) = detailForRef(ref, rootId, root)
-            detail.episodes.firstOrNull { it.number == request.episode.number }?.let {
-                return Target(detailId, detail, it)
-            }
-            detail.episodes.forEach { episode ->
-                flattened += Triple(detailId, detail, episode)
-            }
-            if (flattened.size >= request.episode.number) break
-        }
-        val chosen = flattened.getOrNull(request.episode.number - 1) ?: return null
-        return Target(chosen.first, chosen.second, chosen.third)
+        // No season in the title. More than one season makes the episode ambiguous: Castle numbers
+        // episodes from 1 in every season, so picking by number would always land in Season 1.
+        // Refusing lets the caller try the next server rather than play the wrong episode.
+        if (seasonRefs.size > 1) return null
+
+        val ref = seasonRefs.singleOrNull() ?: return null
+        val (detailId, detail) = detailForRef(ref, rootId, root)
+        val episode = detail.episodes.firstOrNull { it.number == request.episode.number }
+            ?: detail.episodes.getOrNull(request.episode.number - 1)
+            ?: return null
+        return Target(detailId, detail, episode)
     }
 
     private suspend fun detailForRef(

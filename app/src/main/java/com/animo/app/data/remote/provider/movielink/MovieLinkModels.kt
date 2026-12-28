@@ -80,12 +80,17 @@ data class MovieLinkStructured(
  *
  * [playerUrl] is the `#mlbdHdFrame` source, host-relative. It is the page's default stream: for a
  * film that is the film, for a series it is whatever episode the page opened with.
+ *
+ * [season] is the season the page is dedicated to, read from the page title (`… (2026) S02 …`).
+ * The index gives each season its own page and prints only `Episode 1` labels inside it, so this
+ * is the only place the season exists; `null` for films and pages whose title names no season.
  */
 data class MovieLinkDetail(
     val seriesId: String,
     val kind: MovieLinkKind,
     val title: String,
     val year: Int? = null,
+    val season: Int? = null,
     val rating: Double? = null,
     val poster: String = "",
     val screenshots: List<String> = emptyList(),

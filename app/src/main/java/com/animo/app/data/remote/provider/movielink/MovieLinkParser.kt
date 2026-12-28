@@ -2,6 +2,7 @@ package com.animo.app.data.remote.provider.movielink
 
 import com.animo.app.data.remote.Normalize
 import com.animo.app.data.remote.dto.AnimoJson
+import com.animo.app.player.fallback.FallbackMatch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -87,30 +88,41 @@ object MovieLinkParser {
         val document = bound(html)
         val structured = structuredData(document)
 
+        val metaTitle = metaContent(document, "og:title", "twitter:title")
+        val documentTitle = element(document, "title")?.inner?.let(::plainText)
         val heading = labelParts(
             firstNonBlank(
                 element(document, "h1")?.inner?.let(::plainText),
-                metaContent(document, "og:title", "twitter:title"),
-                element(document, "title")?.inner?.let(::plainText),
+                metaTitle,
+                documentTitle,
             ).orEmpty(),
         )
 
         val text = visibleText(document)
         val images = collectImages(document)
         val episodes = episodes(document)
+        val resolvedKind = kind ?: kindOf(seriesId) ?: kindOf(structured)
 
         val title = heading.title.ifBlank { structured?.name.orEmpty() }
         val poster = posterOf(document, images, title)
         val quality = field(text, "Quality").orEmpty()
         val resolution = field(text, "Resolution").orEmpty()
+        // Each season is its own page and the `<h1>` does not carry the season — the page title
+        // (`og:title` / `<title>`: "Beast Games (2026) S02 Hindi Download | …") is where it lives.
+        val season = if (resolvedKind == MovieLinkKind.MOVIE) {
+            null
+        } else {
+            FallbackMatch.seasonFromTitle(firstNonBlank(metaTitle, documentTitle))
+        }
 
         return MovieLinkDetail(
             seriesId = seriesId,
-            kind = kind ?: kindOf(seriesId) ?: kindOf(structured),
+            kind = resolvedKind,
             title = title,
             // The `<h1>` is the primary source; the meta row and the JSON-LD are ordered fallbacks
             // because a mirror that restyles the header still keeps at least one of them.
             year = heading.year ?: yearOf(field(text, "Released", "Release Date")) ?: structured?.year,
+            season = season,
             rating = structured?.rating ?: ratingOf(field(text, "IMDb", "Rating")),
             poster = poster,
             screenshots = screenshotsOf(images, poster),

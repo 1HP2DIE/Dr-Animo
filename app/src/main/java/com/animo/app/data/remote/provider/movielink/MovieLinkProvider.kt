@@ -12,6 +12,7 @@ import com.animo.app.domain.model.StreamContainer
 import com.animo.app.net.ChallengeMarkers
 import com.animo.app.net.SafeError
 import com.animo.app.player.StreamResolver
+import com.animo.app.player.fallback.FallbackMatch
 import com.animo.app.player.movielink.MovieLinkPd2
 import java.io.IOException
 import kotlin.coroutines.resume
@@ -201,12 +202,29 @@ class MovieLinkProvider(
                 providerId = PROVIDER_ID,
                 seriesId = detail.seriesId,
                 number = index + 1,
-                title = playerEntryTitle(source),
+                title = withSeason(playerEntryTitle(source), detail),
                 subUrl = withEpisodeParameter(base, index + 1),
                 dubUrl = null,
                 remoteId = source.number?.toString(),
             )
         }
+    }
+
+    /**
+     * `"S02 · Episode 1"` for a page dedicated to one season.
+     *
+     * The player shell labels its entries `Episode 1` with no season, and the page's own
+     * `<h1>` omits it too — the season exists only in the page title. Every fallback server
+     * (Castle, NetMirror, MovieBox, …) resets episode numbering per season and reads the season
+     * from [ProviderEpisode.title] (`FallbackMatch.seasonFromTitle`), so a title without it
+     * resolved the episode in Season 1 (reported: an S03 row's episode 3 played Castle S01E03).
+     * A title that already names its season, and every film, is returned untouched.
+     */
+    private fun withSeason(title: String, detail: MovieLinkDetail): String {
+        if (detail.kind == MovieLinkKind.MOVIE) return title
+        val season = detail.season ?: return title
+        if (FallbackMatch.seasonFromTitle(title) != null) return title
+        return "S$season · $title"
     }
 
     /** The pre-existing single-row shape, kept for films and for a shell that cannot be parsed. */
@@ -438,7 +456,7 @@ class MovieLinkProvider(
                 providerId = PROVIDER_ID,
                 seriesId = detail.seriesId,
                 number = number,
-                title = episodeLabel(row, withSeason = multipleSeasons),
+                title = episodeLabel(row, withSeason = multipleSeasons, fallbackSeason = detail.season),
                 subUrl = link,
                 dubUrl = null,
                 remoteId = row.token,
@@ -459,10 +477,17 @@ class MovieLinkProvider(
             .ifEmpty { detail.resolution.trim() }
             .ifEmpty { detail.quality.trim() }
 
-    private fun episodeLabel(row: MovieLinkEpisode, withSeason: Boolean): String {
+    private fun episodeLabel(
+        row: MovieLinkEpisode,
+        withSeason: Boolean,
+        fallbackSeason: Int?,
+    ): String {
+        // A multi-season grid carries each row's own marker; a page that is one season has it in
+        // the page title (`fallbackSeason`) and the grid rows carry none.
+        val season = row.season ?: if (withSeason) null else fallbackSeason
         val parts = buildList {
-            if (withSeason) {
-                row.season?.let { add("S$it") }
+            if (withSeason || season != null) {
+                season?.let { add("S$it") }
                 add("Ep ${row.number}")
             }
             row.quality.takeIf { it.isNotEmpty() }?.let(::add)
