@@ -1,23 +1,50 @@
 {
   "schema": 1,
-  "generated": "2026-12-27T13:40:04Z",
+  "generated": "2026-12-28T09:25:02Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
-  "totalReleases": 12,
+  "totalReleases": 13,
   "latest": {
-    "version": "1.16.0",
-    "versionCode": 27,
-    "date": "27 Dec 2026",
-    "headline": "A cleaner Animo: browse by language, genre or country, a new Hindi movies and dramas catalogue that plays, extra servers, and a compact episode list you can mark and select.",
-    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.16.0.apk",
-    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.16.0/Animo-1.16.0.apk",
-    "apkName": "Animo-1.16.0.apk",
-    "sizeBytes": 6174639,
-    "sha256": "08fe74dcb61ade53b847d566584df71ee7b191a375bb9a46fa302d036ceb6c29",
-    "publishedAt": "2026-12-27T13:39:51Z",
-    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.16.0"
+    "version": "1.17.0",
+    "versionCode": 28,
+    "date": "28 Dec 2026",
+    "headline": "Series episodes play the right season again, and a saved player link that had expired now refreshes itself instead of playing from another server.",
+    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.17.0.apk",
+    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.17.0/Animo-1.17.0.apk",
+    "apkName": "Animo-1.17.0.apk",
+    "sizeBytes": 6191023,
+    "sha256": "b182e3e622a2a62fc21a7f94672f0bb1d38e950e78d721f600020a84712bfdcf",
+    "publishedAt": "2026-12-28T09:24:49Z",
+    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.17.0"
   },
   "releases": [
+    {
+      "version": "1.17.0",
+      "versionCode": 28,
+      "tag": "v1.17.0",
+      "date": "28 Dec 2026",
+      "publishedAt": "2026-12-28T09:24:49Z",
+      "headline": "Series episodes play the right season again, and a saved player link that had expired now refreshes itself instead of playing from another server.",
+      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.17.0/Animo-1.17.0.apk",
+      "apkName": "Animo-1.17.0.apk",
+      "sizeBytes": 6191023,
+      "sha256": "b182e3e622a2a62fc21a7f94672f0bb1d38e950e78d721f600020a84712bfdcf",
+      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.17.0",
+      "changes": [
+        {
+          "kind": "IMPROVED",
+          "text": "Season 2 and later episodes show their season in the title after a refresh, with titles you saved before updating picking it up on the next refresh or sync"
+        },
+        {
+          "kind": "FIXED",
+          "text": "Series episodes no longer jump to Season 1 \u2014 each episode now carries its season, and a server that cannot tell which season it is skips the title instead of playing the wrong episode"
+        },
+        {
+          "kind": "FIXED",
+          "text": "An episode whose saved player link had expired with a 'stream being restored' notice now gets a fresh link on its own and plays again instead of dropping to another server"
+        }
+      ]
+    },
     {
       "version": "1.16.0",
       "versionCode": 27,
@@ -263,33 +290,6 @@
         {
           "kind": "FIXED",
           "text": "Some film and series episode lists failed to load even though the title page worked"
-        }
-      ]
-    },
-    {
-      "version": "1.12.0",
-      "versionCode": 23,
-      "tag": "v1.12.0",
-      "date": "26 Nov 2026",
-      "publishedAt": "2026-11-26T08:52:26Z",
-      "headline": "Films and series from the second catalogue play again when their player link has expired.",
-      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.12.0/Animo-1.12.0.apk",
-      "apkName": "Animo-1.12.0.apk",
-      "sizeBytes": 5698371,
-      "sha256": "66d3ff4520f6452d0476f0b273520b5295ec9f713a528d1e2f7db68094665e94",
-      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.12.0",
-      "changes": [
-        {
-          "kind": "IMPROVED",
-          "text": "The player keeps working on titles you added days ago, without deleting and re-adding them"
-        },
-        {
-          "kind": "FIXED",
-          "text": "A film or episode that showed an error instead of playing now re-reads a working link on its own and starts"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Search, episode lists and the nightly sync work again on the films-and-series catalogue"
         }
       ]
     }
