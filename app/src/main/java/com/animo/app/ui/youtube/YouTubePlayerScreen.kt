@@ -5,6 +5,7 @@ package com.animo.app.ui.youtube
 import android.content.res.Configuration
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,8 +44,11 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -69,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -78,6 +83,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -109,6 +115,9 @@ import com.animo.app.ui.player.rememberInPictureInPicture
 import com.animo.app.ui.player.rememberPipAction
 import com.animo.app.ui.player.rememberPlayerHudState
 import com.animo.app.ui.theme.AnimoPalette
+import com.animo.app.youtube.YoutubeCaptionTrack
+import com.animo.app.youtube.YoutubeCaptions
+import com.animo.app.youtube.YoutubeVideo
 import kotlinx.coroutines.delay
 
 private const val CONTROLS_AUTO_HIDE_MS = 3_000L
@@ -333,6 +342,13 @@ private fun YouTubeStage(
     var settingsOpen by rememberSaveable(state.videoId) { mutableStateOf(false) }
     var controlsVisible by remember(state.videoId) { mutableStateOf(true) }
     var scrubPositionMs by remember { mutableStateOf<Long?>(null) }
+    // The ⋮ sheet and download target for the related / queued rows, kept across rotation.
+    var sheetVideo by rememberSaveable(stateSaver = youtubeVideoSaver) {
+        mutableStateOf<YoutubeVideo?>(null)
+    }
+    var downloadTarget by rememberSaveable(stateSaver = youtubeVideoSaver) {
+        mutableStateOf<YoutubeVideo?>(null)
+    }
     val hudState = rememberPlayerHudState()
     val surfaceState = remember(player) { PlayerSurfaceState(initialSpeed = session.speed) }
 
@@ -423,6 +439,13 @@ private fun YouTubeStage(
 
     val overlay: @Composable (Modifier) -> Unit = { overlayModifier ->
         Box(modifier = overlayModifier) {
+            val captionText = if (
+                !inPip && state.selectedCaptionTrack != null && state.captionCues.isNotEmpty()
+            ) {
+                YoutubeCaptions.activeCue(state.captionCues, scrubPositionMs ?: surfaceState.positionMs)
+            } else {
+                null
+            }
             if (!inPip) {
                 Box(
                     Modifier
@@ -629,6 +652,38 @@ private fun YouTubeStage(
                 }
             }
 
+            // Captions stay on screen while the controls hide and sit just above the bottom bar.
+            if (captionText != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(
+                            start = 24.dp,
+                            end = 24.dp,
+                            bottom = if (controlsVisible) {
+                                if (landscape) 112.dp else 110.dp
+                            } else {
+                                36.dp
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = captionText,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xCC000000))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
             if (playbackError != null) {
                 Column(
                     modifier = Modifier
@@ -732,6 +787,10 @@ private fun YouTubeStage(
             onToggleBackgroundPlay = onToggleBackgroundPlay,
             sleepTimer = sleep,
             onSelectSleep = sleep::select,
+            onSelectCaption = viewModel::selectCaption,
+            onToggleAutoplay = viewModel::setAutoplay,
+            onToggleRepeat = viewModel::setRepeatVideo,
+            onToggleShuffle = viewModel::setShuffleNext,
             onEnterPip = {
                 settingsOpen = false
                 enterPip()
@@ -766,16 +825,57 @@ private fun YouTubeStage(
                 onToggleBackgroundPlay = onToggleBackgroundPlay,
                 onToggleSubscribed = viewModel::toggleSubscribed,
                 onToggleLoved = { viewModel.toggleLoved() },
-                onToggleLovedVideo = { video -> viewModel.toggleLoved(video, state.audioOnly) },
-                onToggleWatchLater = { video -> viewModel.toggleWatchLater(video) },
-                onIgnoreVideo = { video -> viewModel.ignoreVideo(video) },
                 onOpenSettings = { settingsOpen = true },
                 onPlayVideo = viewModel::playVideo,
+                onMore = { video -> sheetVideo = video },
+                onClearQueue = viewModel::clearQueue,
+                onRemoveFromQueue = viewModel::removeFromQueue,
                 onRetry = onRetry,
                 onRetryRelated = viewModel::loadRelated,
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+
+    YoutubeVideoSheetHost(
+        video = sheetVideo,
+        music = state.audioOnly,
+        lovedIds = state.lovedIds,
+        watchLaterIds = state.watchLaterIds,
+        watchedIds = emptySet(),
+        playlists = state.playlists,
+        actions = YoutubeVideoActionCallbacks(
+            onWatchLater = { video -> viewModel.toggleWatchLater(video) },
+            onToggleLove = { video, music -> viewModel.toggleLoved(video, music) },
+            onIgnoreVideo = { video -> viewModel.ignoreVideo(video) },
+            onReportVideo = { video -> viewModel.ignoreVideo(video) },
+            onIgnoreChannel = { channelId -> viewModel.ignoreChannel(channelId) },
+            onTogglePlaylist = { playlistId, video -> viewModel.toggleInPlaylist(playlistId, video) },
+            onCreatePlaylist = { name, video -> viewModel.createPlaylist(name, video) },
+            onPlayNext = { video ->
+                viewModel.playNextInQueue(video)
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.ui_youtube_play_next_added),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            onAddToQueue = { video ->
+                viewModel.addToQueue(video)
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.ui_youtube_queued),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+        ),
+        onDismiss = { sheetVideo = null },
+        onDownload = { video -> downloadTarget = video },
+        onShare = { video -> shareYoutubeVideo(context, video) },
+        showNotInterested = true,
+    )
+    downloadTarget?.let { video ->
+        YoutubeDownloadSheet(video = video, onDismiss = { downloadTarget = null })
     }
 }
 
@@ -792,6 +892,10 @@ private fun YouTubeSettingsDialog(
     onToggleBackgroundPlay: () -> Unit,
     sleepTimer: SleepTimerState,
     onSelectSleep: (Int?) -> Unit,
+    onSelectCaption: (YoutubeCaptionTrack?) -> Unit,
+    onToggleAutoplay: (Boolean) -> Unit,
+    onToggleRepeat: (Boolean) -> Unit,
+    onToggleShuffle: (Boolean) -> Unit,
     onEnterPip: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -898,6 +1002,53 @@ private fun YouTubeSettingsDialog(
                     subtitle = stringResource(R.string.ui_youtube_pip_hint),
                     onClick = onEnterPip,
                 )
+                SettingsToggleRow(
+                    icon = Icons.Rounded.PlayArrow,
+                    title = stringResource(R.string.ui_youtube_player_autoplay),
+                    subtitle = stringResource(R.string.ui_youtube_player_autoplay_hint),
+                    checked = state.autoplay,
+                    onClick = { onToggleAutoplay(!state.autoplay) },
+                )
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Repeat,
+                    title = stringResource(R.string.ui_youtube_player_repeat),
+                    subtitle = stringResource(R.string.ui_youtube_player_repeat_hint),
+                    checked = state.repeatVideo,
+                    onClick = { onToggleRepeat(!state.repeatVideo) },
+                )
+                SettingsToggleRow(
+                    icon = Icons.Rounded.Shuffle,
+                    title = stringResource(R.string.ui_youtube_player_shuffle),
+                    subtitle = stringResource(R.string.ui_youtube_player_shuffle_hint),
+                    checked = state.shuffleNext,
+                    onClick = { onToggleShuffle(!state.shuffleNext) },
+                )
+
+                if (state.captionTracks.isNotEmpty() || state.selectedCaptionTrack != null) {
+                    SettingsSectionLabel(
+                        text = stringResource(R.string.ui_youtube_player_captions),
+                        icon = Icons.Rounded.Subtitles,
+                    )
+                    if (state.captionLoading) {
+                        Text(
+                            text = stringResource(R.string.ui_youtube_player_captions_loading),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.primary,
+                        )
+                    }
+                    SettingsCaptionRow(
+                        title = stringResource(R.string.ui_youtube_player_captions_off),
+                        selected = state.selectedCaptionTrack == null,
+                        onClick = { onSelectCaption(null) },
+                    )
+                    state.captionTracks.forEach { track ->
+                        SettingsCaptionRow(
+                            title = captionTrackLabel(track),
+                            selected = state.selectedCaptionTrack == track,
+                            onClick = { onSelectCaption(track) },
+                        )
+                    }
+                }
 
                 SettingsSectionLabel(
                     text = stringResource(R.string.ui_youtube_sleep_timer),
@@ -1061,6 +1212,61 @@ private fun SettingsToggleRow(
             )
         }
         Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** One caption track row: whole row clickable, a check mark on the selected one. */
+@Composable
+private fun SettingsCaptionRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) colors.primary.copy(alpha = 0.08f) else colors.surfaceContainerHigh)
+            .border(
+                1.dp,
+                if (selected) colors.primary.copy(alpha = 0.35f) else colors.outline.copy(alpha = 0.35f),
+                shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/** "English" or "English (auto)" for an auto-generated track; the language code when unnamed. */
+@Composable
+private fun captionTrackLabel(track: YoutubeCaptionTrack): String {
+    val name = track.name.ifBlank { track.languageCode }
+    return if (track.autoGenerated) {
+        stringResource(R.string.ui_youtube_player_captions_auto, name)
+    } else {
+        name
     }
 }
 

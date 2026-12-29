@@ -77,10 +77,7 @@ internal class YoutubeSession(
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) playbackError = null
-            if (playbackState == Player.STATE_ENDED) {
-                YoutubeBackgroundService.stop(app)
-                recordProgress(force = true)
-            }
+            if (playbackState == Player.STATE_ENDED) onVideoEnded()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -158,6 +155,31 @@ internal class YoutubeSession(
             existing.setPlaybackSpeed(speed)
             existing.playWhenReady = play
         }
+    }
+
+    /**
+     * The video reached its end: replay it when Repeat is on, move to the next video (queue first,
+     * then Up next) when Autoplay is on, and stop like before when there is nothing to play next.
+     * Progress for the finished video is saved before any switch; the background service stays up
+     * only while playback actually continues.
+     */
+    private fun onVideoEnded() {
+        val state = viewModel.state.value
+        recordProgress(force = true)
+        if (state.repeatVideo) {
+            player?.let { current ->
+                current.seekTo(0L)
+                current.play()
+            }
+            return
+        }
+        if (state.autoplay) {
+            viewModel.playNextVideo()
+            // playNextVideo leaves the state alone when the queue and Up next are both empty.
+            val after = viewModel.state.value
+            if (after.videoId != state.videoId || after.loading) return
+        }
+        YoutubeBackgroundService.stop(app)
     }
 
     private fun previous() {

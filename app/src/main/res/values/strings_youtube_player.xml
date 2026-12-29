@@ -7,4 +7,18 @@
     <string name="ui_youtube_mini_close">Close player</string>
     <string name="ui_youtube_switch_failed">Could not load that video</string>
     <string name="ui_youtube_pill_love">Love</string>
+    <string name="ui_youtube_player_captions">Captions</string>
+    <string name="ui_youtube_player_captions_off">Off</string>
+    <string name="ui_youtube_player_captions_loading">Loading captions…</string>
+    <string name="ui_youtube_player_captions_failed">Could not load captions</string>
+    <string name="ui_youtube_player_captions_auto">%1$s (auto)</string>
+    <string name="ui_youtube_player_queue">Queue</string>
+    <string name="ui_youtube_player_queue_empty">Nothing in the queue</string>
+    <string name="ui_youtube_player_queue_remove">Remove from queue</string>
+    <string name="ui_youtube_player_autoplay">Autoplay</string>
+    <string name="ui_youtube_player_autoplay_hint">Play the next video when this one ends</string>
+    <string name="ui_youtube_player_repeat">Repeat video</string>
+    <string name="ui_youtube_player_repeat_hint">Replay this video when it ends</string>
+    <string name="ui_youtube_player_shuffle">Shuffle next</string>
+    <string name="ui_youtube_player_shuffle_hint">Pick a random video from Up next</string>
 </resources>

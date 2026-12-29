@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -74,11 +75,11 @@ internal fun YoutubePlayerPanel(
     onToggleBackgroundPlay: () -> Unit,
     onToggleSubscribed: () -> Unit,
     onToggleLoved: () -> Unit,
-    onToggleLovedVideo: (YoutubeVideo) -> Unit,
-    onToggleWatchLater: (YoutubeVideo) -> Unit,
-    onIgnoreVideo: (YoutubeVideo) -> Unit,
     onOpenSettings: () -> Unit,
     onPlayVideo: (YoutubeVideo) -> Unit,
+    onMore: (YoutubeVideo) -> Unit,
+    onClearQueue: () -> Unit,
+    onRemoveFromQueue: (String) -> Unit,
     onRetry: () -> Unit,
     onRetryRelated: () -> Unit,
     modifier: Modifier = Modifier,
@@ -86,17 +87,8 @@ internal fun YoutubePlayerPanel(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var downloadOpen by rememberSaveable(state.videoId) { mutableStateOf(false) }
-    var sheetVideo by rememberSaveable(stateSaver = youtubeVideoSaver) {
-        mutableStateOf<YoutubeVideo?>(null)
-    }
-    var sheetDownload by rememberSaveable(stateSaver = youtubeVideoSaver) {
-        mutableStateOf<YoutubeVideo?>(null)
-    }
     if (downloadOpen) {
         YoutubeDownloadSheet(video = state.asVideo(), onDismiss = { downloadOpen = false })
-    }
-    sheetDownload?.let { video ->
-        YoutubeDownloadSheet(video = video, onDismiss = { sheetDownload = null })
     }
     LazyColumn(
         modifier = modifier,
@@ -192,6 +184,32 @@ internal fun YoutubePlayerPanel(
                 }
             }
         }
+        if (state.queue.isNotEmpty()) {
+            item(key = "queue-header") {
+                Row(
+                    modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.ui_youtube_player_queue),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onClearQueue) {
+                        Text(stringResource(R.string.ui_action_clear))
+                    }
+                }
+            }
+            items(items = state.queue, key = { "queue-${it.id}" }) { video ->
+                QueueRow(
+                    video = video,
+                    onClick = { onPlayVideo(video) },
+                    onMore = { onMore(video) },
+                    onRemove = { onRemoveFromQueue(video.id) },
+                )
+            }
+        }
         item(key = "up-next") {
             Row(
                 modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp),
@@ -247,47 +265,44 @@ internal fun YoutubePlayerPanel(
                     video = video,
                     onClick = { onPlayVideo(video) },
                     square = true,
-                    onMore = { sheetVideo = video },
+                    onMore = { onMore(video) },
                 )
             } else {
                 UpNextCard(
                     video = video,
                     onClick = { onPlayVideo(video) },
-                    onMore = { sheetVideo = video },
+                    onMore = { onMore(video) },
                 )
             }
         }
     }
-    sheetVideo?.let { video ->
-        YoutubeActionSheet(
-            title = video.title,
-            actions = youtubeVideoSheetActions(
-                inWatchLater = video.id in state.watchLaterIds,
-                loved = video.id in state.lovedIds,
-                inHistory = false,
-                onWatchLater = {
-                    sheetVideo = null
-                    onToggleWatchLater(video)
-                },
-                onDownload = {
-                    sheetVideo = null
-                    sheetDownload = video
-                },
-                onShare = {
-                    sheetVideo = null
-                    shareYoutubeVideo(context, video)
-                },
-                onNotInterested = {
-                    sheetVideo = null
-                    onIgnoreVideo(video)
-                },
-                onToggleLove = {
-                    sheetVideo = null
-                    onToggleLovedVideo(video)
-                },
-            ),
-            onDismiss = { sheetVideo = null },
+}
+
+@Composable
+private fun QueueRow(
+    video: YoutubeVideo,
+    onClick: () -> Unit,
+    onMore: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        YoutubeVideoRow(
+            video = video,
+            onClick = onClick,
+            onMore = onMore,
+            modifier = Modifier.weight(1f),
         )
+        IconButton(onClick = onRemove) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.ui_youtube_player_queue_remove),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
