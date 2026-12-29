@@ -5,6 +5,7 @@ import com.animo.app.youtube.download.YoutubeDownloadRules
 import com.animo.app.youtube.download.YoutubeDownloadStage
 import com.animo.app.youtube.download.YoutubeDownloadStatus
 import com.animo.app.youtube.download.YoutubeDownloadStore
+import com.animo.app.youtube.download.YoutubeMuxer
 import com.animo.app.youtube.download.YoutubeRangeFetcher
 import com.animo.app.youtube.download.YoutubeSource
 import kotlinx.coroutines.runBlocking
@@ -488,5 +489,24 @@ class YoutubeDownloadRulesTest {
         }
         assertEquals(5, requests)
         assertEquals(0L, part.length())
+    }
+
+    @Test
+    fun `merge progress is the merged fraction and an unknown length reports none`() {
+        assertEquals(0f, YoutubeMuxer.progressFraction(0L, 10_000L), 0f)
+        assertEquals(0.25f, YoutubeMuxer.progressFraction(2_500L, 10_000L), 0.001f)
+        assertEquals(1f, YoutubeMuxer.progressFraction(12_000L, 10_000L), 0f)
+        assertEquals(0f, YoutubeMuxer.progressFraction(5_000L, 0L), 0f)
+        assertEquals(0f, YoutubeMuxer.progressFraction(-1L, 10_000L), 0f)
+    }
+
+    @Test
+    fun `merge progress is reported by the percent or the interval, never backwards`() {
+        assertTrue(YoutubeMuxer.progressDue(0f, 0.02f, 0L, 10L))
+        assertFalse(YoutubeMuxer.progressDue(0f, 0.005f, 0L, 10L))
+        assertFalse(YoutubeMuxer.progressDue(0f, 0.005f, 0L, YoutubeMuxer.PROGRESS_INTERVAL_MS - 1L))
+        assertTrue(YoutubeMuxer.progressDue(0f, 0.005f, 0L, YoutubeMuxer.PROGRESS_INTERVAL_MS))
+        assertFalse(YoutubeMuxer.progressDue(0.5f, 0.5f, 0L, 10_000L))
+        assertFalse(YoutubeMuxer.progressDue(0.5f, 0.4f, 0L, 10_000L))
     }
 }

@@ -49,6 +49,7 @@ import com.animo.app.download.formatSpeed
 import com.animo.app.youtube.download.YoutubeDownloadEntry
 import com.animo.app.youtube.download.YoutubeDownloadStage
 import com.animo.app.youtube.download.YoutubeDownloadStatus
+import kotlin.math.roundToInt
 
 /** What the Downloads page can do with a YouTube row. */
 data class YoutubeDownloadActions(
@@ -97,7 +98,15 @@ private fun YoutubeDownloadRow(entry: YoutubeDownloadEntry, actions: YoutubeDown
         YoutubeDownloadStatus.PAUSED -> stringResource(R.string.ui_youtube_dl_paused) + " · " + progressText
         YoutubeDownloadStatus.FAILED -> stringResource(R.string.ui_downloads_failed)
         YoutubeDownloadStatus.RUNNING -> when (entry.stage) {
-            YoutubeDownloadStage.MERGING -> stringResource(R.string.ui_youtube_dl_merging)
+            YoutubeDownloadStage.MERGING ->
+                if (entry.progress > 0f) {
+                    stringResource(
+                        R.string.ui_youtube_dl_merging_percent,
+                        (entry.progress * 100).roundToInt().coerceIn(0, 100),
+                    )
+                } else {
+                    stringResource(R.string.ui_youtube_dl_merging)
+                }
             YoutubeDownloadStage.SAVING -> stringResource(R.string.ui_youtube_dl_saving)
             YoutubeDownloadStage.FETCHING ->
                 if (entry.speedBps > 0L) "$progressText · ${formatSpeed(entry.speedBps)}" else progressText
@@ -174,7 +183,8 @@ private fun YoutubeDownloadRow(entry: YoutubeDownloadEntry, actions: YoutubeDown
             val bar = Modifier
                 .fillMaxWidth()
                 .padding(end = 6.dp)
-            if (entry.stage == YoutubeDownloadStage.FETCHING && entry.progress > 0f) {
+            // Every stage moves the bar once it knows how far it got, not only the fetch.
+            if (entry.progress > 0f) {
                 LinearProgressIndicator(progress = { entry.progress }, modifier = bar)
             } else {
                 LinearProgressIndicator(modifier = bar)

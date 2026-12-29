@@ -405,12 +405,27 @@ class YoutubeDownloadCenter(
             if (!videoPart.renameTo(output)) throw YoutubeException(context.getString(R.string.ui_youtube_dl_error_save))
             return
         }
-        mine { it.copy(stage = YoutubeDownloadStage.MERGING, speedBps = 0L) }
+        // The merge is reported against the size of the parts, so it starts over from zero.
         val parts = videoPart.length() + audioPart.length()
+        mine {
+            it.copy(
+                stage = YoutubeDownloadStage.MERGING,
+                bytesDone = 0L,
+                bytesTotal = parts,
+                speedBps = 0L,
+            )
+        }
         checkSpace(directory, parts, parts)
         val merged = File(directory, "merge.tmp")
         try {
-            YoutubeMuxer.mux(videoPart.takeIf { option.video != null }, audioPart, merged)
+            YoutubeMuxer.mux(
+                video = videoPart.takeIf { option.video != null },
+                audio = audioPart,
+                target = merged,
+                onProgress = { fraction ->
+                    mine { it.copy(bytesDone = (fraction.toDouble() * parts).toLong(), bytesTotal = parts) }
+                },
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {

@@ -18,6 +18,7 @@
     <string name="ui_youtube_dl_empty_body">Download an episode, or a YouTube video or song, to watch it offline</string>
     <string name="ui_youtube_dl_paused">Paused</string>
     <string name="ui_youtube_dl_merging">Merging…</string>
+    <string name="ui_youtube_dl_merging_percent">Merging… %1$d%%</string>
     <string name="ui_youtube_dl_saving">Saving…</string>
     <string name="ui_youtube_dl_pause">Pause</string>
     <string name="ui_youtube_dl_resume">Resume</string>
