@@ -104,6 +104,16 @@ class YoutubeWatchLaterTest {
     }
 
     @Test
+    fun removeDropsEveryGivenIdAndKeepsOrder() {
+        val items = toggle(toggle(toggle(emptyList(), "a"), "b"), "c")
+
+        assertEquals(listOf("c", "a"), YoutubeWatchLater.remove(items, setOf("b")).ids())
+        assertEquals(listOf("a"), YoutubeWatchLater.remove(items, setOf("b", "c", "z")).ids())
+        assertTrue(YoutubeWatchLater.remove(items, setOf("a", "b", "c")).isEmpty())
+        assertEquals(items, YoutubeWatchLater.remove(items, emptySet()))
+    }
+
+    @Test
     fun theDecodeIsCappedToo() {
         val raw = (0 until YoutubeWatchLater.WatchLaterLimit + 10).joinToString(",", "[", "]") { index ->
             """{"id":"v$index","title":"v$index"}"""

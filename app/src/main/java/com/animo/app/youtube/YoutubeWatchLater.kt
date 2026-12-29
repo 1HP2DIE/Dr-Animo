@@ -26,6 +26,15 @@ object YoutubeWatchLater {
         return (listOf(video) + rest).take(WatchLaterLimit)
     }
 
+    /**
+     * Drops every video whose id is in [ids], keeping the order of the rest. A blank [ids] set
+     * returns the list untouched.
+     */
+    fun remove(items: List<YoutubeVideo>, ids: Set<String>): List<YoutubeVideo> {
+        if (ids.isEmpty()) return items
+        return items.filterNot { it.id in ids }
+    }
+
     fun encode(items: List<YoutubeVideo>): String = json.encodeToString(items)
 
     /**

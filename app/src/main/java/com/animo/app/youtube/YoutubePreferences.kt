@@ -2,6 +2,7 @@ package com.animo.app.youtube
 
 import android.content.Context
 import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Subscribed YouTube channels, persisted in the shared `animo_ui` DataStore as one JSON array.
@@ -123,9 +125,13 @@ class YoutubePreferences(context: Context) {
         }
     }
 
-    suspend fun removeWatch(videoId: String) {
+    suspend fun removeWatch(videoId: String) = removeWatchHistory(setOf(videoId))
+
+    /** Drops every history entry whose video id is in [ids]; the rest keep their order. */
+    suspend fun removeWatchHistory(ids: Set<String>) {
+        if (ids.isEmpty()) return
         store.edit { prefs ->
-            val next = decodeHistory(prefs[HistoryKey]).filterNot { it.video.id == videoId }
+            val next = decodeHistory(prefs[HistoryKey]).filterNot { it.video.id in ids }
             if (next.isEmpty()) prefs.remove(HistoryKey) else prefs[HistoryKey] = json.encodeToString(next)
         }
     }
@@ -212,6 +218,22 @@ class YoutubePreferences(context: Context) {
         }
     }
 
+    /** Drops every video whose id is in [ids] from Watch later; the rest keep their order. */
+    suspend fun removeWatchLater(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        store.edit { prefs ->
+            val next = YoutubeWatchLater.remove(
+                YoutubeWatchLater.decode(prefs[WatchLaterKey]),
+                ids,
+            )
+            if (next.isEmpty()) {
+                prefs.remove(WatchLaterKey)
+            } else {
+                prefs[WatchLaterKey] = YoutubeWatchLater.encode(next)
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- not interested
 
     /**
@@ -229,6 +251,206 @@ class YoutubePreferences(context: Context) {
             val next = YoutubeIgnored.add(YoutubeIgnored.decode(prefs[IgnoredKey]), id)
             prefs[IgnoredKey] = YoutubeIgnored.encode(next)
         }
+    }
+
+    /** Takes [videoId] back off the "Not interested" list (undo). */
+    suspend fun unignoreVideo(videoId: String) {
+        val clean = videoId.trim()
+        if (clean.isEmpty()) return
+        store.edit { prefs ->
+            val next = YoutubeIgnored.removeVideo(
+                YoutubeIgnored.decodeSet(prefs[IgnoredKey]),
+                clean,
+            )
+            writeIgnoredIds(prefs, IgnoredKey, next)
+        }
+    }
+
+    /** Channel ids hidden from feeds and suggestions, newest first. Raw-key compared first. */
+    val ignoredChannelIds: Flow<Set<String>> = store.data
+        .map { prefs -> prefs[IgnoredChannelsKey] }
+        .distinctUntilChanged()
+        .map { raw -> YoutubeIgnored.decodeSet(raw) }
+
+    suspend fun ignoreChannel(channelId: String) {
+        val clean = channelId.trim()
+        if (clean.isEmpty()) return
+        store.edit { prefs ->
+            val next = YoutubeIgnored.addChannel(
+                YoutubeIgnored.decodeSet(prefs[IgnoredChannelsKey]),
+                clean,
+            )
+            writeIgnoredIds(prefs, IgnoredChannelsKey, next)
+        }
+    }
+
+    /** Takes [channelId] back off the ignored channel list (undo). */
+    suspend fun unignoreChannel(channelId: String) {
+        val clean = channelId.trim()
+        if (clean.isEmpty()) return
+        store.edit { prefs ->
+            val next = YoutubeIgnored.removeChannel(
+                YoutubeIgnored.decodeSet(prefs[IgnoredChannelsKey]),
+                clean,
+            )
+            writeIgnoredIds(prefs, IgnoredChannelsKey, next)
+        }
+    }
+
+    /** Empties both "Not interested" lists: ignored videos and ignored channels. */
+    suspend fun clearIgnored() {
+        store.edit { prefs ->
+            prefs.remove(IgnoredKey)
+            prefs.remove(IgnoredChannelsKey)
+        }
+    }
+
+    private fun writeIgnoredIds(
+        prefs: MutablePreferences,
+        key: Preferences.Key<String>,
+        ids: Set<String>,
+    ) {
+        if (ids.isEmpty()) prefs.remove(key) else prefs[key] = YoutubeIgnored.encode(ids)
+    }
+
+    // ---------------------------------------------------------------- saved playlists
+
+    /**
+     * Hand-built playlists, newest first. The raw key is compared before decoding, so unrelated
+     * writes (watch progress, searches) never re-parse the playlists.
+     */
+    val playlists: Flow<List<YoutubeSavedPlaylist>> = store.data
+        .map { prefs -> prefs[PlaylistsKey] }
+        .distinctUntilChanged()
+        .map { raw -> YoutubeSavedPlaylists.decode(raw) }
+
+    /**
+     * Creates an empty playlist named [name] (trimmed, capped) and optionally saves [first] in
+     * it. Returns the new playlist id, or `null` when the name was blank and nothing was created.
+     */
+    suspend fun createPlaylist(name: String, first: YoutubeVideo? = null): String? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val id = nextPlaylistId(now)
+        store.edit { prefs ->
+            val created = YoutubeSavedPlaylists.create(
+                YoutubeSavedPlaylists.decode(prefs[PlaylistsKey]),
+                clean,
+                now,
+                id,
+            )
+            val next = if (first != null) {
+                YoutubeSavedPlaylists.addVideo(created, id, first)
+            } else {
+                created
+            }
+            writePlaylists(prefs, next)
+        }
+        return id
+    }
+
+    /** Saves [video] at the front of [playlistId]; a video already there is left as it is. */
+    suspend fun addToPlaylist(playlistId: String, video: YoutubeVideo) {
+        if (playlistId.isBlank() || video.id.isBlank()) return
+        store.edit { prefs ->
+            val next = YoutubeSavedPlaylists.addVideo(
+                YoutubeSavedPlaylists.decode(prefs[PlaylistsKey]),
+                playlistId,
+                video,
+            )
+            writePlaylists(prefs, next)
+        }
+    }
+
+    /** Saves [video] in [playlistId], or drops it when it is already saved there. */
+    suspend fun toggleInPlaylist(playlistId: String, video: YoutubeVideo) {
+        if (playlistId.isBlank() || video.id.isBlank()) return
+        store.edit { prefs ->
+            val next = YoutubeSavedPlaylists.toggleVideo(
+                YoutubeSavedPlaylists.decode(prefs[PlaylistsKey]),
+                playlistId,
+                video,
+            )
+            writePlaylists(prefs, next)
+        }
+    }
+
+    /** Drops every video whose id is in [ids] from [playlistId]; the rest keep their order. */
+    suspend fun removeFromPlaylist(playlistId: String, ids: Set<String>) {
+        if (playlistId.isBlank() || ids.isEmpty()) return
+        store.edit { prefs ->
+            val next = YoutubeSavedPlaylists.removeVideos(
+                YoutubeSavedPlaylists.decode(prefs[PlaylistsKey]),
+                playlistId,
+                ids,
+            )
+            writePlaylists(prefs, next)
+        }
+    }
+
+    suspend fun deletePlaylist(playlistId: String) {
+        if (playlistId.isBlank()) return
+        store.edit { prefs ->
+            val next = YoutubeSavedPlaylists.delete(
+                YoutubeSavedPlaylists.decode(prefs[PlaylistsKey]),
+                playlistId,
+            )
+            writePlaylists(prefs, next)
+        }
+    }
+
+    /** Renames [playlistId]; a blank name leaves the stored name alone. */
+    suspend fun renamePlaylist(playlistId: String, name: String) {
+        if (playlistId.isBlank() || name.isBlank()) return
+        store.edit { prefs ->
+            val next = YoutubeSavedPlaylists.rename(
+                YoutubeSavedPlaylists.decode(prefs[PlaylistsKey]),
+                playlistId,
+                name,
+            )
+            writePlaylists(prefs, next)
+        }
+    }
+
+    private fun writePlaylists(
+        prefs: MutablePreferences,
+        playlists: List<YoutubeSavedPlaylist>,
+    ) {
+        if (playlists.isEmpty()) {
+            prefs.remove(PlaylistsKey)
+        } else {
+            prefs[PlaylistsKey] = YoutubeSavedPlaylists.encode(playlists)
+        }
+    }
+
+    // ---------------------------------------------------------------- player behaviour
+
+    /** Continue to the next related video when one finishes. On unless turned off. */
+    val autoplay: Flow<Boolean> = store.data
+        .map { prefs -> prefs[AutoplayKey] ?: true }
+        .distinctUntilChanged()
+
+    suspend fun setAutoplay(enabled: Boolean) {
+        store.edit { it[AutoplayKey] = enabled }
+    }
+
+    /** Replay the same video instead of moving on when it finishes. Off by default. */
+    val repeatVideo: Flow<Boolean> = store.data
+        .map { prefs -> prefs[RepeatVideoKey] ?: false }
+        .distinctUntilChanged()
+
+    suspend fun setRepeatVideo(enabled: Boolean) {
+        store.edit { it[RepeatVideoKey] = enabled }
+    }
+
+    /** Pick the next video at random instead of the next related one. Off by default. */
+    val shuffleNext: Flow<Boolean> = store.data
+        .map { prefs -> prefs[ShuffleNextKey] ?: false }
+        .distinctUntilChanged()
+
+    suspend fun setShuffleNext(enabled: Boolean) {
+        store.edit { it[ShuffleNextKey] = enabled }
     }
 
     // ---------------------------------------------------------------- recent searches
@@ -296,11 +518,27 @@ class YoutubePreferences(context: Context) {
         val LovedBackupKey = stringPreferencesKey("youtube_loved_backup")
         val WatchLaterKey = stringPreferencesKey("youtube_watch_later")
         val IgnoredKey = stringPreferencesKey("youtube_ignored")
+        val IgnoredChannelsKey = stringPreferencesKey("youtube_ignored_channels")
+        val PlaylistsKey = stringPreferencesKey("youtube_playlists")
         val BackgroundPlayKey = booleanPreferencesKey("youtube_background_play")
+        val AutoplayKey = booleanPreferencesKey("youtube_autoplay")
+        val RepeatVideoKey = booleanPreferencesKey("youtube_repeat_video")
+        val ShuffleNextKey = booleanPreferencesKey("youtube_shuffle_next")
         const val HistoryLimit = 100
         const val RecentSearchLimit = 12
         const val LoveLimit = YoutubeLoveList.LoveLimit
         const val WatchLaterLimit = YoutubeWatchLater.WatchLaterLimit
         const val IgnoredLimit = YoutubeIgnored.IgnoredLimit
+        const val PlaylistLimit = YoutubeSavedPlaylists.PlaylistLimit
+        const val PlaylistVideoLimit = YoutubeSavedPlaylists.PlaylistVideoLimit
+
+        private val PlaylistSeq = AtomicInteger(0)
     }
+
+    /**
+     * A new playlist id: `pl-<base36 ms>-<sequence>`. The sequence keeps ids apart when two
+     * playlists are created inside the same millisecond.
+     */
+    private fun nextPlaylistId(now: Long): String =
+        "pl-" + now.toString(36) + "-" + PlaylistSeq.incrementAndGet().toString(36)
 }

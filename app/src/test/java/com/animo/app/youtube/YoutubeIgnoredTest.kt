@@ -73,4 +73,80 @@ class YoutubeIgnoredTest {
         assertEquals(listOf("a", "b", "c"), YoutubeIgnored.filter(list, emptySet()).ids())
         assertTrue(YoutubeIgnored.filter(list, setOf("a", "b", "c")).isEmpty())
     }
+
+    @Test
+    fun addChannelPrependsTrimsAndIgnoresBlank() {
+        val empty = emptySet<String>()
+
+        assertEquals(setOf("chan"), YoutubeIgnored.addChannel(empty, " chan "))
+        assertEquals(empty, YoutubeIgnored.addChannel(empty, "   "))
+        assertEquals(empty, YoutubeIgnored.addChannel(empty, ""))
+        assertEquals(
+            listOf("b", "a"),
+            YoutubeIgnored.addChannel(setOf("a"), "b").toList(),
+        )
+        assertEquals(
+            listOf("a", "b"),
+            YoutubeIgnored.addChannel(setOf("b", "a"), "a").toList(),
+        )
+    }
+
+    @Test
+    fun theChannelSetIsCappedKeepingTheNewest() {
+        var ids = emptySet<String>()
+        repeat(YoutubeIgnored.IgnoredChannelLimit + 5) { index ->
+            ids = YoutubeIgnored.addChannel(ids, "c$index")
+        }
+
+        assertEquals(YoutubeIgnored.IgnoredChannelLimit, ids.size)
+        assertTrue("c${YoutubeIgnored.IgnoredChannelLimit + 4}" in ids)
+        assertTrue("c0" !in ids)
+        assertTrue("c4" !in ids)
+    }
+
+    @Test
+    fun removeVideoAndRemoveChannelDropOnlyTheGivenId() {
+        assertEquals(setOf("a"), YoutubeIgnored.removeVideo(setOf("a", "b"), "b"))
+        assertEquals(setOf("a", "b"), YoutubeIgnored.removeVideo(setOf("a", "b"), "z"))
+        assertEquals(setOf("a", "b"), YoutubeIgnored.removeVideo(setOf("a", "b"), "  "))
+        assertEquals(setOf("a"), YoutubeIgnored.removeChannel(setOf("a", "b"), " b "))
+        assertEquals(emptySet<String>(), YoutubeIgnored.removeChannel(setOf("a"), "a"))
+    }
+
+    @Test
+    fun channelSetSerializationRoundTripsAndToleratesBadData() {
+        val ids = setOf("b", "a")
+
+        assertEquals(ids, YoutubeIgnored.decodeSet(YoutubeIgnored.encode(ids)))
+        assertTrue(YoutubeIgnored.decodeSet(null).isEmpty())
+        assertTrue(YoutubeIgnored.decodeSet("not json").isEmpty())
+        assertEquals(
+            setOf("a", "b"),
+            YoutubeIgnored.decodeSet("""["a", 7, "", "b", "a"]"""),
+        )
+    }
+
+    @Test
+    fun filterByChannelDropsVideosOfIgnoredChannels() {
+        val list = listOf(
+            YoutubeVideo(id = "a", title = "a", channelId = "c1"),
+            YoutubeVideo(id = "b", title = "b", channelId = "c2"),
+            YoutubeVideo(id = "c", title = "c", channelId = null),
+            YoutubeVideo(id = "d", title = "d", channelId = "c1"),
+        )
+
+        assertEquals(
+            listOf("b", "c"),
+            YoutubeIgnored.filter(list, emptySet(), setOf("c1")).ids(),
+        )
+        assertEquals(
+            listOf("b", "c"),
+            YoutubeIgnored.filter(list, setOf("a"), setOf("c1")).ids(),
+        )
+        assertEquals(
+            listOf("a", "b", "c", "d"),
+            YoutubeIgnored.filter(list, emptySet(), emptySet()).ids(),
+        )
+        assertTrue(YoutubeIgnored.filter(list, setOf("b", "c"), setOf("c1")).isEmpty())
+    }
 }
