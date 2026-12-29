@@ -28,6 +28,15 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.18.1",
+            date = "29 Dec 2026",
+            headline = "The YouTube player has its full screen button back — tap it to rotate the video into immersive full screen, and back leaves full screen first.",
+            changes = listOf(
+                Change(ChangeKind.NEW, "A Full screen button in the YouTube player — it rotates the video into immersive full screen and hides the system bars; Exit full screen or Back returns to the portrait player"),
+                Change(ChangeKind.FIXED, "Back in the YouTube player now leaves full screen before closing the player, and the full screen button is hidden in Music mode where there is no video"),
+            ),
+        ),
+        Release(
             version = "1.18.0",
             date = "29 Dec 2026",
             headline = "The YouTube hub now looks and works like the YouTube app — history page, recent searches and suggestions, a mini player, a Love list and offline downloads — and downloads let you choose where to save and which server to use.",
