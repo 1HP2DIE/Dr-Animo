@@ -80,6 +80,14 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!-- Notification action buttons of the episode and YouTube downloads. -->
+        <receiver
+            android:name=".download.DownloadActionReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".youtube.download.YoutubeDownloadActionReceiver"
+            android:exported="false" />
+
         <!-- Hands a downloaded file to another player (VLC, MX…) with read access to that file only. -->
         <provider
             android:name="androidx.core.content.FileProvider"

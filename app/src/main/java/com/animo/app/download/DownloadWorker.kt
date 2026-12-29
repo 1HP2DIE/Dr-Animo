@@ -2,7 +2,9 @@ package com.animo.app.download
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -33,7 +35,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val now = System.currentTimeMillis()
             if (now - lastShownAt >= 1_000L) {
                 lastShownAt = now
-                notificationManager().notify(notificationId(id), notification(titleOf(entry), entry.progress, statusOf(entry)))
+                notificationManager().notify(notificationId(id), notification(id, titleOf(entry), entry.progress, statusOf(entry)))
             }
         }
         val finished = center.entries.value.firstOrNull { it.id == id }
@@ -47,7 +49,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         foregroundInfo(inputData.getString(KEY_ID).orEmpty(), applicationContext.getString(R.string.ui_downloads_title), 0f)
 
     private fun foregroundInfo(id: String, title: String, progress: Float): ForegroundInfo {
-        val notification = notification(title, progress)
+        val notification = notification(id, title, progress)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(notificationId(id), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -62,13 +64,18 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         entry.secondsLeft?.let { add(applicationContext.getString(R.string.ui_downloads_left, formatTimeLeft(it))) }
     }.joinToString(" · ")
 
-    private fun notification(title: String, progress: Float, status: String? = null) =
+    private fun notification(id: String, title: String, progress: Float, status: String? = null) =
         NotificationCompat.Builder(applicationContext, ensureChannel())
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
             .setContentText(status ?: applicationContext.getString(R.string.ui_downloads_running))
             .setProgress(100, (progress * 100).toInt(), progress <= 0f)
             .setContentIntent(openRouteIntent(applicationContext, Routes.DOWNLOADS, NOTIFICATION_BASE))
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                applicationContext.getString(R.string.ui_downloads_cancel),
+                actionIntent(id, ACTION_CANCEL),
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -86,8 +93,27 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 },
             )
             .setContentIntent(openRouteIntent(applicationContext, Routes.DOWNLOADS, NOTIFICATION_BASE))
+            .apply {
+                if (!ok) {
+                    addAction(
+                        android.R.drawable.ic_menu_rotate,
+                        applicationContext.getString(R.string.ui_downloads_retry),
+                        actionIntent(entry.id, ACTION_RETRY),
+                    )
+                }
+            }
             .setAutoCancel(true)
             .build()
+
+    private fun actionIntent(id: String, action: String): PendingIntent =
+        PendingIntent.getBroadcast(
+            applicationContext,
+            Math.floorMod((id + action).hashCode(), 100_000),
+            Intent(applicationContext, DownloadActionReceiver::class.java)
+                .setAction(action)
+                .putExtra(KEY_ID, id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
     private fun titleOf(entry: DownloadEntry) = "${entry.animeTitle} · E${entry.episodeNumber}"
 
@@ -107,14 +133,17 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return CHANNEL
     }
 
-    // A 16-bit bucket made two of a few downloads share (and overwrite) one notification; the
-    // wider range keeps the "+1 done" summary id free.
-    private fun notificationId(id: String) = NOTIFICATION_BASE + Math.floorMod(id.hashCode(), 40_000) * 2
-
     companion object {
         const val KEY_ID = "download_id"
         const val TAG = "animo-download"
+        internal const val ACTION_CANCEL = "com.animo.app.action.DOWNLOAD_CANCEL"
+        internal const val ACTION_RETRY = "com.animo.app.action.DOWNLOAD_RETRY"
         private const val CHANNEL = "downloads"
         private const val NOTIFICATION_BASE = 40_000
+
+        // A 16-bit bucket made two of a few downloads share (and overwrite) one notification; the
+        // wider range keeps the "+1 done" summary id free.
+        internal fun notificationId(id: String) =
+            NOTIFICATION_BASE + Math.floorMod(id.hashCode(), 40_000) * 2
     }
 }

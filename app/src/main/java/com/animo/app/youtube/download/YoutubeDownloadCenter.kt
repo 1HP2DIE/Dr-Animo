@@ -117,32 +117,84 @@ class YoutubeDownloadCenter(
         Result.failure(YoutubeException(describe(error), error))
     }
 
-    fun enqueue(video: YoutubeVideo, height: Int?) = act {
-        val id = YoutubeDownloadRules.entryId(video.id, height)
-        if (id in deleting) return@act
-        val previous = store.get(id)
-        if (previous != null) {
-            requeue(previous)
-        } else {
-            store.upsert(
-                YoutubeDownloadEntry(
-                    id = id,
-                    videoId = video.id,
-                    title = video.title,
-                    channelName = video.channelName.orEmpty(),
-                    thumbnailUrl = video.thumbnailUrl,
-                    height = height,
-                    createdAtMs = System.currentTimeMillis(),
-                ),
-            )
-            schedule()
+    fun enqueue(video: YoutubeVideo, height: Int?) {
+        scope.launch {
+            store.load()
+            val queued = actions.withLock {
+                val id = YoutubeDownloadRules.entryId(video.id, height)
+                if (id in deleting) return@withLock false
+                val previous = store.get(id)
+                if (previous != null) {
+                    requeueRow(previous)
+                } else {
+                    store.upsert(
+                        YoutubeDownloadEntry(
+                            id = id,
+                            videoId = video.id,
+                            title = video.title,
+                            channelName = video.channelName.orEmpty(),
+                            thumbnailUrl = video.thumbnailUrl,
+                            height = height,
+                            createdAtMs = System.currentTimeMillis(),
+                        ),
+                    )
+                    true
+                }
+            }
+            if (queued) schedule()
         }
     }
 
     /** Resume a paused row or retry a failed one. */
-    fun resume(id: String) = act {
-        if (id in deleting) return@act
-        store.get(id)?.let { requeue(it) }
+    fun resume(id: String) {
+        scope.launch {
+            store.load()
+            val queued = actions.withLock {
+                if (id in deleting) return@withLock false
+                store.get(id)?.let { requeueRow(it) } ?: false
+            }
+            if (queued) schedule()
+        }
+    }
+
+    /** Pauses every running and queued row, keeping each one's downloaded parts. */
+    fun pauseAll() {
+        scope.launch {
+            store.load()
+            val running = actions.withLock {
+                val ids = store.entries.value
+                    .filter {
+                        it.status == YoutubeDownloadStatus.QUEUED || it.status == YoutubeDownloadStatus.RUNNING
+                    }
+                    .map { it.id }
+                ids.forEach { id ->
+                    store.update(
+                        id,
+                        { it.status == YoutubeDownloadStatus.QUEUED || it.status == YoutubeDownloadStatus.RUNNING },
+                    ) {
+                        it.copy(status = YoutubeDownloadStatus.PAUSED, stage = YoutubeDownloadStage.FETCHING, speedBps = 0L)
+                    }
+                }
+                ids.mapNotNull { jobs[it] }
+            }
+            // A network read or a file copy can take a while: never wait for it under the shared lock.
+            running.forEach { it.cancelAndJoin() }
+        }
+    }
+
+    /** Queues every paused row again and starts the worker when there is something to run. */
+    fun resumeAll() {
+        scope.launch {
+            store.load()
+            val queued = actions.withLock {
+                var any = false
+                store.entries.value
+                    .filter { it.status == YoutubeDownloadStatus.PAUSED }
+                    .forEach { entry -> if (requeueRow(entry)) any = true }
+                any
+            }
+            if (queued) schedule()
+        }
     }
 
     fun pause(id: String) {
@@ -201,16 +253,10 @@ class YoutubeDownloadCenter(
         }
     }
 
-    private fun act(block: suspend () -> Unit) {
-        scope.launch {
-            store.load()
-            actions.withLock { block() }
-        }
-    }
-
-    private suspend fun requeue(entry: YoutubeDownloadEntry) {
+    /** Moves [entry] back into the queue; true when it is now waiting for the worker. */
+    private suspend fun requeueRow(entry: YoutubeDownloadEntry): Boolean {
         val done = entry.status == YoutubeDownloadStatus.DONE && files.exists(entry.filePath)
-        if (done || entry.status == YoutubeDownloadStatus.RUNNING) return
+        if (done || entry.status == YoutubeDownloadStatus.RUNNING) return false
         store.update(entry.id) {
             it.copy(
                 status = YoutubeDownloadStatus.QUEUED,
@@ -221,13 +267,15 @@ class YoutubeDownloadCenter(
                 error = null,
             )
         }
-        schedule()
+        return true
     }
 
     // Appending (not KEEP) so a row added while the running job is finishing is still picked up.
-    private fun schedule() {
+    private suspend fun schedule() {
+        // Wi-Fi only: the queued work waits for an unmetered network instead of burning mobile data.
+        val network = if (preferences.wifiOnlyDownloads.first()) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<YoutubeDownloadWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
         WorkManager.getInstance(context)

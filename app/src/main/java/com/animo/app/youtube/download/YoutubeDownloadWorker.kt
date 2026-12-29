@@ -2,7 +2,9 @@ package com.animo.app.youtube.download
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -28,24 +30,31 @@ class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             .onFailure { AppLog.w("youtube download foreground notification failed", it) }
         // Keep showing the same entry until it finishes, so two parallel rows do not flip the title.
         var primaryId: String? = null
-        center.drain(
-            onTick = { running ->
-                val primary = running.firstOrNull { it.id == primaryId } ?: running.firstOrNull()
-                if (primary != null) {
-                    primaryId = primary.id
-                    val more = running.count { it.id != primary.id }
-                    val title = if (more > 0) "${primary.title} (+$more)" else primary.title
-                    manager().notify(
-                        NOTIFICATION_ID,
-                        progress(title, primary.progress, statusOf(primary)),
-                    )
-                }
-            },
-            onFinished = { entry ->
-                if (entry.id == primaryId) primaryId = null
-                manager().notify(NOTIFICATION_ID + 1 + Math.floorMod(entry.id.hashCode(), 40_000), done(entry))
-            },
-        )
+        try {
+            center.drain(
+                onTick = { running ->
+                    val primary = running.firstOrNull { it.id == primaryId } ?: running.firstOrNull()
+                    if (primary != null) {
+                        primaryId = primary.id
+                        val more = running.count { it.id != primary.id }
+                        val title = if (more > 0) "${primary.title} (+$more)" else primary.title
+                        manager().notify(
+                            NOTIFICATION_ID,
+                            progress(title, primary.progress, statusOf(primary), primary.id),
+                        )
+                    }
+                },
+                onFinished = { entry ->
+                    if (entry.id == primaryId) primaryId = null
+                    manager().notify(doneNotificationId(entry.id), done(entry))
+                },
+            )
+        } finally {
+            // A paused or cancelled last row leaves nothing RUNNING: clear the ongoing notification.
+            if (center.entries.value.none { it.status == YoutubeDownloadStatus.RUNNING }) {
+                manager().cancel(NOTIFICATION_ID)
+            }
+        }
         return Result.success()
     }
 
@@ -71,7 +80,12 @@ class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
         }
     }.joinToString(" · ")
 
-    private fun progress(title: String, progress: Float, status: String? = null) =
+    private fun progress(
+        title: String,
+        progress: Float,
+        status: String? = null,
+        entryId: String? = null,
+    ): android.app.Notification =
         NotificationCompat.Builder(applicationContext, ensureChannel())
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
@@ -85,6 +99,20 @@ class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             )
             .setProgress(100, (progress * 100).toInt(), progress <= 0f)
             .setContentIntent(openRouteIntent(applicationContext, Routes.DOWNLOADS, NOTIFICATION_ID))
+            .apply {
+                if (entryId != null) {
+                    addAction(
+                        android.R.drawable.ic_media_pause,
+                        applicationContext.getString(R.string.ui_youtube_dl_pause),
+                        actionIntent(entryId, YoutubeDownloadActionReceiver.ACTION_PAUSE),
+                    )
+                    addAction(
+                        android.R.drawable.ic_menu_close_clear_cancel,
+                        applicationContext.getString(R.string.ui_downloads_cancel),
+                        actionIntent(entryId, YoutubeDownloadActionReceiver.ACTION_CANCEL),
+                    )
+                }
+            }
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -103,9 +131,33 @@ class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
                 },
             )
             .setContentIntent(openRouteIntent(applicationContext, Routes.DOWNLOADS, NOTIFICATION_ID))
+            .apply {
+                if (!ok) {
+                    addAction(
+                        android.R.drawable.ic_menu_rotate,
+                        applicationContext.getString(R.string.ui_downloads_retry),
+                        actionIntent(entry.id, YoutubeDownloadActionReceiver.ACTION_RETRY),
+                    )
+                    addAction(
+                        android.R.drawable.ic_menu_delete,
+                        applicationContext.getString(R.string.ui_downloads_delete),
+                        actionIntent(entry.id, YoutubeDownloadActionReceiver.ACTION_DELETE),
+                    )
+                }
+            }
             .setAutoCancel(true)
             .build()
     }
+
+    private fun actionIntent(entryId: String, action: String): PendingIntent =
+        PendingIntent.getBroadcast(
+            applicationContext,
+            Math.floorMod((entryId + action).hashCode(), 100_000),
+            Intent(applicationContext, YoutubeDownloadActionReceiver::class.java)
+                .setAction(action)
+                .putExtra(YoutubeDownloadActionReceiver.EXTRA_ENTRY_ID, entryId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
     private fun manager() =
         applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -123,9 +175,12 @@ class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
         return CHANNEL
     }
 
-    private companion object {
+    companion object {
         /** The same channel as the episode downloads. */
-        const val CHANNEL = "downloads"
-        const val NOTIFICATION_ID = 200_000
+        private const val CHANNEL = "downloads"
+        internal const val NOTIFICATION_ID = 200_000
+
+        internal fun doneNotificationId(entryId: String): Int =
+            NOTIFICATION_ID + 1 + Math.floorMod(entryId.hashCode(), 40_000)
     }
 }

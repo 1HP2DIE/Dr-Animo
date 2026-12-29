@@ -57,25 +57,45 @@ class YoutubeDownloadRulesTest {
     private val aac = "audio/mp4; codecs=\"mp4a.40.2\""
 
     @Test
-    fun `progressive wins, adaptive avc merges, other codecs and above 1080p are never offered`() {
+    fun `progressive wins, adaptive avc merges, other codecs and above 2160p are never offered`() {
         val options = YoutubeDownloadRules.options(
             info(
                 format(18, "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", 360),
                 format(134, avc, 360, videoOnly = true),
                 format(137, avc, 1080, videoOnly = true),
-                format(248, "video/webm; codecs=\"vp9\"", 720, videoOnly = true),
-                format(399, "video/mp4; codecs=\"av01.0.08M.08\"", 480, videoOnly = true),
+                format(271, avc, 1440, videoOnly = true),
                 format(266, avc, 2160, videoOnly = true),
+                format(313, avc, 4320, videoOnly = true),
+                format(248, "video/webm; codecs=\"vp9\"", 720, videoOnly = true),
+                format(315, "video/webm; codecs=\"vp9\"", 2160, videoOnly = true),
+                format(399, "video/mp4; codecs=\"av01.0.08M.08\"", 480, videoOnly = true),
                 format(140, aac, audio = true, bitrate = 128),
                 format(251, "audio/webm; codecs=\"opus\"", audio = true, bitrate = 160),
             ),
         )
-        assertEquals(listOf(1080, 360, null), options.map { it.height })
-        assertEquals(137 to 140, options[0].video?.itag to options[0].audio?.itag)
+        assertEquals(listOf(2160, 1440, 1080, 360, null), options.map { it.height })
+        assertEquals(266 to 140, options[0].video?.itag to options[0].audio?.itag)
         assertEquals(200L, options[0].sizeBytes)
-        assertEquals(18, options[1].video?.itag)
-        assertNull(options[1].audio)
-        assertNull(options[2].video)
+        assertEquals(271 to 140, options[1].video?.itag to options[1].audio?.itag)
+        assertEquals(137 to 140, options[2].video?.itag to options[2].audio?.itag)
+        assertEquals(18, options[3].video?.itag)
+        assertNull(options[3].audio)
+        assertNull(options[4].video)
+        assertEquals(2160, YoutubeDownloadRules.MAX_HEIGHT)
+    }
+
+    @Test
+    fun `higher codecs without avc at 1440p or 2160p are skipped`() {
+        val options = YoutubeDownloadRules.options(
+            info(
+                format(137, avc, 1080, videoOnly = true),
+                format(400, "video/mp4; codecs=\"av01.0.08M.08\"", 1440, videoOnly = true),
+                format(315, "video/webm; codecs=\"vp9\"", 2160, videoOnly = true),
+                format(140, aac, audio = true),
+            ),
+        )
+        assertEquals(listOf(1080, null), options.map { it.height })
+        assertEquals(137, options[0].video?.itag)
     }
 
     @Test

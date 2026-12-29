@@ -29,7 +29,7 @@ data class YoutubeContentRange(val start: Long?, val end: Long?, val total: Long
 /** Pure selection, chunking and naming rules of the YouTube downloader. */
 object YoutubeDownloadRules {
 
-    const val MAX_HEIGHT = 1080
+    const val MAX_HEIGHT = 2160
     const val CHUNK_BYTES = 10L * 1024L * 1024L
 
     /** File name limit is 255 bytes; these leave room for the id, quality and extension. */

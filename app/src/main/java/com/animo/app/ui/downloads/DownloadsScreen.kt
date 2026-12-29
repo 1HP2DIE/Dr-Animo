@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Dns
@@ -140,6 +141,8 @@ fun DownloadsScreen(
             onResume = { youtubeCenter.resume(it.id) },
             onDelete = { youtubeCenter.delete(it.id) },
         ),
+        onPauseAllYoutube = { youtubeCenter.pauseAll() },
+        onResumeAllYoutube = { youtubeCenter.resumeAll() },
     )
 
     switching?.let { entry ->
@@ -167,6 +170,8 @@ internal fun DownloadsScreenContent(
     modifier: Modifier = Modifier,
     youtube: List<YoutubeDownloadEntry> = emptyList(),
     youtubeActions: YoutubeDownloadActions = YoutubeDownloadActions(),
+    onPauseAllYoutube: () -> Unit = {},
+    onResumeAllYoutube: () -> Unit = {},
 ) {
     val youtubeSorted = remember(youtube) { youtube.sortedByDescending { it.createdAtMs } }
     val sorted = remember(entries) { entries.sortedByDescending { it.createdAtMs } }
@@ -195,6 +200,26 @@ internal fun DownloadsScreenContent(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.ui_action_back))
+                    }
+                },
+                actions = {
+                    val active = youtube.any {
+                        it.status == YoutubeDownloadStatus.RUNNING || it.status == YoutubeDownloadStatus.QUEUED
+                    }
+                    if (active) {
+                        IconButton(onClick = onPauseAllYoutube) {
+                            Icon(
+                                imageVector = Icons.Rounded.Pause,
+                                contentDescription = stringResource(R.string.ui_youtube_dl_pause_all),
+                            )
+                        }
+                    } else if (youtube.any { it.status == YoutubeDownloadStatus.PAUSED }) {
+                        IconButton(onClick = onResumeAllYoutube) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = stringResource(R.string.ui_youtube_dl_resume_all),
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),

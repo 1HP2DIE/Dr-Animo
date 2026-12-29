@@ -65,9 +65,11 @@ class DownloadCenter(
     init {
         // A queued row must always have a job behind it. `KEEP` leaves an existing job alone, so
         // this only revives rows whose job was lost (an interrupted server switch, a cleared queue).
-        store.entries.value
-            .filter { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING }
-            .forEach { schedule(it.id) }
+        maintenance.launch {
+            store.entries.value
+                .filter { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.RUNNING }
+                .forEach { schedule(it.id) }
+        }
         reconcileFiles()
     }
 
@@ -522,10 +524,12 @@ class DownloadCenter(
     private fun uriFor(file: File): Uri =
         FileProvider.getUriForFile(context, "${context.packageName}.downloads", file)
 
-    private fun schedule(id: String, replace: Boolean = false) {
+    private suspend fun schedule(id: String, replace: Boolean = false) {
+        // Wi-Fi only: the queued work waits for an unmetered network instead of burning mobile data.
+        val network = if (preferences.wifiOnlyDownloads.first()) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(workDataOf(DownloadWorker.KEY_ID to id))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .addTag(DownloadWorker.TAG)
             .build()

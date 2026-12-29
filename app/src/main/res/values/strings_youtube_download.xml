@@ -22,6 +22,8 @@
     <string name="ui_youtube_dl_saving">Saving…</string>
     <string name="ui_youtube_dl_pause">Pause</string>
     <string name="ui_youtube_dl_resume">Resume</string>
+    <string name="ui_youtube_dl_pause_all">Pause all YouTube downloads</string>
+    <string name="ui_youtube_dl_resume_all">Resume all YouTube downloads</string>
     <string name="ui_youtube_dl_delete_title">Delete this download?</string>
     <string name="ui_youtube_dl_delete_body">“%1$s” will be removed from this phone.</string>
     <string name="ui_youtube_dl_no_app">No app on this phone can open this file</string>
