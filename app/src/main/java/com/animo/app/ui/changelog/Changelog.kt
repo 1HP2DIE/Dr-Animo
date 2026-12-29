@@ -28,6 +28,29 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.19.0",
+            date = "30 Dec 2026",
+            headline = "The YouTube hub gets YouTube’s full toolkit — search filters, playlists, a Library for Watch later and playlists, captions, a queue, autoplay, channel tabs, sharper thumbnails, faster merges and downloads you can control from the notification.",
+            changes = listOf(
+                Change(ChangeKind.NEW, "Search filters in YouTube — sort by relevance, rating, upload date or views, and filter by upload date, type, duration (under 3, 3–20 or over 20 minutes) and features like Live, 4K, HD, Subtitles, 360°, HDR and VR180"),
+                Change(ChangeKind.NEW, "Search suggestions now come from YouTube itself while you type, with your recent searches and local titles mixed in when offline"),
+                Change(ChangeKind.NEW, "Channel pages have Home, Videos, Live and Playlists tabs, and a playlist opens to its full video list"),
+                Change(ChangeKind.NEW, "A Library page: Watch later with search, newest/oldest sort and multi-select remove, plus your own playlists — create, rename, delete, Play all and remove videos"),
+                Change(ChangeKind.NEW, "Save to playlist from any video’s ⋮ menu, alongside Play next and Add to queue"),
+                Change(ChangeKind.NEW, "A Queue section in the player panel with remove and clear; Next plays the queue first, then up next"),
+                Change(ChangeKind.NEW, "Captions for YouTube videos — pick a track (including auto-generated) in player settings and subtitles show over the video"),
+                Change(ChangeKind.NEW, "Autoplay next video, Repeat this video and Shuffle next video switches in the player settings"),
+                Change(ChangeKind.NEW, "Don’t recommend channel and Report in the ⋮ menu, and Not interested can be undone straight from the message"),
+                Change(ChangeKind.NEW, "History supports multi-select remove, and every video list now has the full YouTube ⋮ menu — Download, Share, Watch later, Love and more"),
+                Change(ChangeKind.NEW, "Download notifications have Pause and Cancel (Retry and Delete when failed), and tapping them opens Downloads inside the app"),
+                Change(ChangeKind.NEW, "Downloads page has a Pause all / Resume all button, and Settings has Wi-Fi only downloads and Reset Not interested"),
+                Change(ChangeKind.NEW, "Downloads of YouTube videos now go up to 1440p and 2160p when the video offers them"),
+                Change(ChangeKind.IMPROVED, "YouTube thumbnails now load at up to 1280×720 on cards instead of the small 480×360 file, falling back automatically for older videos"),
+                Change(ChangeKind.IMPROVED, "Merging a downloaded video and its audio is now fast — a slow buffer copy made it take minutes, and the merge step shows live percentage progress"),
+                Change(ChangeKind.FIXED, "Saved playlists, Watch later, ignored videos and channels survive storage glitches instead of being wiped"),
+            ),
+        ),
+        Release(
             version = "1.18.1",
             date = "29 Dec 2026",
             headline = "The YouTube player has its full screen button back — tap it to rotate the video into immersive full screen, and back leaves full screen first.",
