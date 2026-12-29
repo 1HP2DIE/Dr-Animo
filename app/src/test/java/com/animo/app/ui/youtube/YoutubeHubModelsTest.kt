@@ -50,14 +50,42 @@ class YoutubeHubModelsTest {
     }
 
     @Test
-    fun aFailedRefreshKeepsTheRowsAndLoadsAgain() {
+    fun aNeverLoadedFailureLoadsAgain() {
         val failed = YoutubeShelf().startLoading().failed("offline")
-        assertEquals("offline", failed.error)
-        assertTrue(failed.needsLoad(force = false))
 
-        val refreshed = YoutubeShelf().succeeded(videos("a")).startLoading().failed(null)
+        assertEquals("offline", failed.error)
+        assertFalse(failed.loading)
+        assertTrue(failed.needsLoad(force = false))
+        assertFalse(failed.startLoading().needsLoad(force = false))
+    }
+
+    @Test
+    fun aFailedRefreshKeepsTheRowsAndLoadsAgain() {
+        val refreshed = YoutubeShelf().succeeded(videos("a")).startLoading().failed("offline")
+
         assertEquals(listOf("a"), refreshed.items.ids())
+        assertTrue(refreshed.loaded)
+        assertEquals("offline", refreshed.error)
+        assertTrue(refreshed.needsLoad(force = false))
+
+        val reloading = refreshed.startLoading()
+        assertEquals(listOf("a"), reloading.items.ids())
+        assertNull(reloading.error)
+        assertFalse(reloading.needsLoad(force = false))
+    }
+
+    @Test
+    fun aFailedRefreshWithNoMessageStillLoadsAgainAndASuccessClearsTheError() {
+        val refreshed = YoutubeShelf().succeeded(videos("a")).startLoading().failed(null)
+
         assertEquals("", refreshed.error)
-        assertNull(refreshed.startLoading().error)
+        assertTrue(refreshed.needsLoad(force = false))
+
+        val reloaded = refreshed.startLoading().succeeded(videos("a", "b"))
+
+        assertNull(reloaded.error)
+        assertEquals(listOf("a", "b"), reloaded.items.ids())
+        assertFalse(reloaded.loading)
+        assertFalse(reloaded.needsLoad(force = false))
     }
 }

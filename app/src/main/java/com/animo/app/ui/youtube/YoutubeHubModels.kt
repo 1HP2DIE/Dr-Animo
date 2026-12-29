@@ -34,8 +34,11 @@ data class YoutubeShelf(
     /** Non-null when the last load failed; blank when there is no message to show. */
     val error: String? = null,
 ) {
-    /** Selecting a chip loads it only the first time (or again after a failure). */
-    fun needsLoad(force: Boolean): Boolean = force || (!loading && !loaded)
+    /**
+     * Selecting a chip loads it only the first time, again after a failure (a failed refresh
+     * keeps [loaded] true but leaves a non-null [error]), or when [force]d.
+     */
+    fun needsLoad(force: Boolean): Boolean = force || (!loading && (!loaded || error != null))
 
     fun startLoading(): YoutubeShelf = copy(loading = true, error = null)
 

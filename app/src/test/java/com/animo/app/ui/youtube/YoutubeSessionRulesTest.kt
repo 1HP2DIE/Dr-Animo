@@ -49,6 +49,26 @@ class YoutubeSessionRulesTest {
     }
 
     @Test
+    fun expandingAFailedSessionReplacesIt() {
+        assertEquals(
+            YoutubeOpenDecision.Replace,
+            open(current = live.copy(failed = true), expanding = true),
+        )
+    }
+
+    @Test
+    fun theSameFailedPageKeepsItsSessionUnlessExpanding() {
+        assertEquals(
+            YoutubeOpenDecision.Keep,
+            open(current = live.copy(failed = true), requestKey = "page-1"),
+        )
+        assertEquals(
+            YoutubeOpenDecision.Replace,
+            open(current = live.copy(failed = true), requestKey = "page-1", expanding = true),
+        )
+    }
+
+    @Test
     fun browsePagesKeepOnlyALoadedPlayer() {
         listOf(Routes.YOUTUBE, Routes.YOUTUBE_CHANNEL).forEach { route ->
             assertFalse(youtubeRouteReleasesSession(route, hasPlayer = true))
