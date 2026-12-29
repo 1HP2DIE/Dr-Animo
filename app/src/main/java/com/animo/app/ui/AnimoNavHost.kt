@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
@@ -169,6 +170,14 @@ fun AnimoNavHost(
         CompositionLocalProvider(LocalThemePreference provides themePreference) {
             val backStackEntry by navController.currentBackStackEntryAsState()
             YoutubeSessionEffects(route = backStackEntry?.destination?.route)
+            // A download notification tapped: land on the screen it points at (Downloads).
+            val requestedRoute = AppOpenRequests.route
+            val navReady = backStackEntry != null
+            LaunchedEffect(requestedRoute, navReady) {
+                if (!navReady) return@LaunchedEffect
+                val route = AppOpenRequests.take() ?: return@LaunchedEffect
+                navController.navigate(route) { launchSingleTop = true }
+            }
             val expandYoutube: (YoutubePlayerUiState) -> Unit = { playing ->
                 YoutubeSessionHolder.expand()
                 navController.navigate(

@@ -2,9 +2,7 @@ package com.animo.app.youtube.download
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -12,9 +10,11 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.animo.app.AppLog
-import com.animo.app.MainActivity
 import com.animo.app.R
 import com.animo.app.di.ServiceLocator
+import com.animo.app.download.formatSpeed
+import com.animo.app.ui.Routes
+import com.animo.app.ui.openRouteIntent
 
 /** Drains the YouTube queue as a foreground job, like the episode download worker. */
 class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -35,7 +35,10 @@ class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
                     primaryId = primary.id
                     val more = running.count { it.id != primary.id }
                     val title = if (more > 0) "${primary.title} (+$more)" else primary.title
-                    manager().notify(NOTIFICATION_ID, progress(title, primary.progress))
+                    manager().notify(
+                        NOTIFICATION_ID,
+                        progress(title, primary.progress, statusOf(primary)),
+                    )
                 }
             },
             onFinished = { entry ->
@@ -55,18 +58,33 @@ class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
         }
     }
 
-    private fun progress(title: String, progress: Float) =
+    /** `42% · 1.4 MB/s`, or "42% · Merging…" while the parts are put together. */
+    private fun statusOf(entry: YoutubeDownloadEntry): String = buildList {
+        if (entry.progress > 0f) add("${(entry.progress * 100).toInt()}%")
+        when (entry.stage) {
+            YoutubeDownloadStage.MERGING ->
+                add(applicationContext.getString(R.string.ui_youtube_dl_merging))
+            YoutubeDownloadStage.SAVING ->
+                add(applicationContext.getString(R.string.ui_youtube_dl_saving))
+            YoutubeDownloadStage.FETCHING ->
+                if (entry.speedBps > 0L) add(formatSpeed(entry.speedBps))
+        }
+    }.joinToString(" · ")
+
+    private fun progress(title: String, progress: Float, status: String? = null) =
         NotificationCompat.Builder(applicationContext, ensureChannel())
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
             .setContentText(
-                if (progress > 0f) {
-                    "${(progress * 100).toInt()}%"
-                } else {
-                    applicationContext.getString(R.string.ui_downloads_running)
-                },
+                status?.takeIf { it.isNotBlank() }
+                    ?: if (progress > 0f) {
+                        "${(progress * 100).toInt()}%"
+                    } else {
+                        applicationContext.getString(R.string.ui_downloads_running)
+                    },
             )
             .setProgress(100, (progress * 100).toInt(), progress <= 0f)
+            .setContentIntent(openRouteIntent(applicationContext, Routes.DOWNLOADS, NOTIFICATION_ID))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -84,22 +102,9 @@ class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
                     entry.error ?: applicationContext.getString(R.string.ui_downloads_failed)
                 },
             )
-            .setContentIntent(openApp())
+            .setContentIntent(openRouteIntent(applicationContext, Routes.DOWNLOADS, NOTIFICATION_ID))
             .setAutoCancel(true)
             .build()
-    }
-
-    /** Tapping a finished notification opens the app (the Downloads screen is inside it). */
-    private fun openApp(): PendingIntent {
-        val intent = Intent(applicationContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        return PendingIntent.getActivity(
-            applicationContext,
-            0,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
     }
 
     private fun manager() =

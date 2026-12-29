@@ -1,5 +1,6 @@
 package com.animo.app
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,6 +15,8 @@ import com.animo.app.domain.repo.HindiCatalog
 import com.animo.app.domain.repo.StreamRepository
 import com.animo.app.ui.AnimoNavHost
 import com.animo.app.ui.AppContainer
+import com.animo.app.ui.AppOpenRequests
+import com.animo.app.ui.EXTRA_OPEN_ROUTE
 import com.animo.app.ui.LocalAppContainer
 import com.animo.app.ui.LocalAppContainerOrNull
 import com.animo.app.ui.common.AppWindowRef
@@ -79,11 +82,19 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /** A notification tapped while the app is already open: bring the asked screen to the front. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        AppOpenRequests.request(intent.getStringExtra(EXTRA_OPEN_ROUTE))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         ServiceLocator.install(applicationContext)
         enableEdgeToEdge()
+        AppOpenRequests.request(intent?.getStringExtra(EXTRA_OPEN_ROUTE))
 
         setContent {
             AnimoTheme {

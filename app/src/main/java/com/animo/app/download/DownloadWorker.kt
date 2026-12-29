@@ -11,6 +11,8 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.animo.app.R
 import com.animo.app.di.ServiceLocator
+import com.animo.app.ui.Routes
+import com.animo.app.ui.openRouteIntent
 
 /**
  * Runs one download as a foreground job, so leaving the app (or locking the phone) does not stop it.
@@ -66,6 +68,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             .setContentTitle(title)
             .setContentText(status ?: applicationContext.getString(R.string.ui_downloads_running))
             .setProgress(100, (progress * 100).toInt(), progress <= 0f)
+            .setContentIntent(openRouteIntent(applicationContext, Routes.DOWNLOADS, NOTIFICATION_BASE))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -82,6 +85,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     entry.error ?: applicationContext.getString(R.string.ui_downloads_failed)
                 },
             )
+            .setContentIntent(openRouteIntent(applicationContext, Routes.DOWNLOADS, NOTIFICATION_BASE))
             .setAutoCancel(true)
             .build()
 
