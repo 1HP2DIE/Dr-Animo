@@ -289,6 +289,135 @@ internal object YoutubeParsers {
         YoutubePage(items = parseLockupVideos(root), nextToken = continuationToken(root))
 
     /**
+     * Channel `browse` response → the `params` value of each tab that carries one. Reads both
+     * shapes the web client ships: classic `tabRenderer` entries (title + `endpoint.browseEndpoint`)
+     * and the newer `chipCloudChipRenderer` feed chips ("Latest", "Popular", "Live", …). Labels
+     * that do not name a tab (sort chips, Shorts) are skipped; missing tabs stay absent so the
+     * caller can answer an empty page instead of guessing a param.
+     */
+    fun parseChannelTabParams(root: JsonObject): Map<YoutubeChannelTab, String> {
+        val out = LinkedHashMap<YoutubeChannelTab, String>()
+        for (element in root.walk()) {
+            val obj = element as? JsonObject ?: continue
+            val tab = obj.obj("tabRenderer") ?: obj.obj("chipCloudChipRenderer") ?: continue
+            val label = tab.obj("title")?.text() ?: tab.obj("text")?.text() ?: continue
+            val target = channelTabForLabel(label) ?: continue
+            val params = tab.obj("endpoint")?.obj("browseEndpoint")?.textOf("params")
+                ?: tab.obj("navigationEndpoint")?.obj("browseEndpoint")?.textOf("params")
+                ?: continue
+            out.putIfAbsent(target, params)
+        }
+        return out
+    }
+
+    private fun channelTabForLabel(label: String): YoutubeChannelTab? {
+        val lower = label.trim().lowercase()
+        return when {
+            lower == "home" || lower == "featured" -> YoutubeChannelTab.HOME
+            lower.contains("playlist") -> YoutubeChannelTab.PLAYLISTS
+            lower.contains("live") -> YoutubeChannelTab.LIVE
+            lower.contains("video") -> YoutubeChannelTab.VIDEOS
+            else -> null
+        }
+    }
+
+    /**
+     * Channel Playlists tab cards: `lockupViewModel` entries with
+     * `contentType == "LOCKUP_CONTENT_TYPE_PLAYLIST"`. Titles come from the lockup metadata title;
+     * the thumbnail from its image sources. The playlist's own channel is the first `UC…`
+     * browse endpoint inside the card, and the count is the metadata part mentioning
+     * video/episode. The raw `contentId` is normalized with [normalizePlaylistId] so the id has no
+     * `VL` browse prefix.
+     */
+    fun parsePlaylistLockups(root: JsonObject): List<YoutubePlaylist> {
+        val seen = LinkedHashSet<String>()
+        val out = ArrayList<YoutubePlaylist>()
+        for (element in root.walk()) {
+            val obj = element as? JsonObject ?: continue
+            val lockup = obj.obj("lockupViewModel") ?: continue
+            if (lockup.textOf("contentType") != "LOCKUP_CONTENT_TYPE_PLAYLIST") continue
+            val id = normalizePlaylistId(lockup.textOf("contentId") ?: continue)
+            if (id.isBlank() || !seen.add(id)) continue
+            lockupPlaylist(lockup, id)?.let { out += it }
+        }
+        return out
+    }
+
+    private fun lockupPlaylist(lockup: JsonObject, id: String): YoutubePlaylist? {
+        val meta = lockup.obj("metadata")?.obj("lockupMetadataViewModel") ?: return null
+        val title = meta.obj("title")?.text()?.takeIf { it.isNotBlank() } ?: return null
+        val parts = meta.obj("metadata")
+            ?.obj("contentMetadataViewModel")
+            ?.arr("metadataRows")
+            ?.flatMap { row ->
+                (row as? JsonObject)?.arr("metadataParts").orEmpty().mapNotNull { element ->
+                    (element as? JsonObject)?.obj("text")?.text()
+                }
+            }
+            .orEmpty()
+        val videoCountText = parts.firstOrNull {
+            it.contains("video", ignoreCase = true) || it.contains("episode", ignoreCase = true)
+        }
+        val channelName = parts.firstOrNull { part ->
+            part.isNotBlank() &&
+                part != videoCountText &&
+                !part.equals("playlist", ignoreCase = true)
+        }
+        val channelId = lockup.walk().filterIsInstance<JsonObject>()
+            .mapNotNull { it.obj("browseEndpoint")?.textOf("browseId") }
+            .firstOrNull { it.startsWith("UC") }
+        val thumbnail = lockup.obj("contentImage")
+            ?.obj("thumbnailViewModel")
+            ?.obj("image")
+            ?.arr("sources")
+            ?.let(::bestSourceUrl)
+        return YoutubePlaylist(
+            id = id,
+            title = title,
+            thumbnailUrl = thumbnail,
+            videoCountText = videoCountText,
+            channelName = channelName,
+            channelId = channelId,
+        )
+    }
+
+    /**
+     * Playlist `browse` response (first page or continuation). Modern pages ship
+     * `lockupViewModel` video cards; older/clients still answer `playlistVideoRenderer` rows, so
+     * both are collected in page order and de-duplicated by video id.
+     */
+    fun parsePlaylistVideos(root: JsonObject): YoutubePage {
+        val seen = LinkedHashSet<String>()
+        val out = ArrayList<YoutubeVideo>()
+        for (video in parseLockupVideos(root)) {
+            if (seen.add(video.id)) out += video
+        }
+        for (renderer in renderers(root, "playlistVideoRenderer")) {
+            val id = renderer.textOf("videoId") ?: continue
+            if (!seen.add(id)) continue
+            val title = renderer.obj("title")?.text()?.takeIf { it.isNotBlank() } ?: continue
+            val owner = renderer.obj("shortBylineText") ?: renderer.obj("ownerText")
+            val ownerRun = owner?.arr("runs")?.firstOrNull() as? JsonObject
+            val durationText = renderer.obj("lengthText")?.text()
+            out += YoutubeVideo(
+                id = id,
+                title = title,
+                channelId = ownerRun?.obj("navigationEndpoint")
+                    ?.obj("browseEndpoint")
+                    ?.textOf("browseId"),
+                channelName = ownerRun?.textOf("text") ?: owner?.text(),
+                thumbnailUrl = thumbUrl(renderer.obj("thumbnail")),
+                durationSeconds = parseDurationSeconds(durationText),
+                durationText = durationText,
+            )
+        }
+        return YoutubePage(items = out, nextToken = continuationToken(root))
+    }
+
+    /** `VLPL…` → `PL…`: the playlist id without the InnerTube browse prefix. */
+    fun normalizePlaylistId(raw: String): String = raw.trim().removePrefix("VL")
+
+    /**
      * Watch-page `next` response: related videos / Up next. Current responses ship them as
      * `lockupViewModel` cards; older or alternate surfaces still answer `compactVideoRenderer` /
      * `videoRenderer`, so all three are collected in page order.
@@ -330,7 +459,7 @@ internal object YoutubeParsers {
         return out
     }
 
-    private fun continuationToken(root: JsonObject): String? {
+    fun continuationToken(root: JsonObject): String? {
         for (element in root.walk()) {
             val obj = element as? JsonObject ?: continue
             obj.obj("continuationItemRenderer")
@@ -402,8 +531,84 @@ internal object YoutubeParsers {
             isLive = isLive,
             hlsUrl = streaming?.textOf("hlsManifestUrl"),
             formats = formats,
+            captionTracks = parseCaptionTracks(root),
         )
     }
+
+    /**
+     * Caption tracks from `captions.playerCaptionsTracklistRenderer.captionTracks`. Each track's
+     * name prefers `simpleText` and falls back to the joined `runs`; `kind == "asr"` marks the
+     * auto-generated track. Entries without a `baseUrl` are skipped.
+     */
+    private fun parseCaptionTracks(root: JsonObject): List<YoutubeCaptionTrack> {
+        val list = root.obj("captions")
+            ?.obj("playerCaptionsTracklistRenderer")
+            ?.arr("captionTracks")
+            ?: return emptyList()
+        return list.mapNotNull { element ->
+            val track = element as? JsonObject ?: return@mapNotNull null
+            val url = track.textOf("baseUrl") ?: return@mapNotNull null
+            YoutubeCaptionTrack(
+                url = url,
+                languageCode = track.textOf("languageCode").orEmpty(),
+                name = track.obj("name")?.text().orEmpty(),
+                autoGenerated = track.textOf("kind") == "asr",
+                vssId = track.textOf("vssId").orEmpty(),
+            )
+        }
+    }
+
+    /**
+     * Parses a `fmt=json3` timedtext body into caption cues. Each `events[]` entry carries
+     * `tStartMs`, an optional `dDurationMs`, and `segs[].utf8` pieces that are joined; events
+     * without text (e.g. window/style markers) are skipped. When `dDurationMs` is missing or
+     * non-positive the cue keeps `endMs == startMs` so [YoutubeCaptions.activeCue] can end it at
+     * the next cue's start. Cues are returned sorted by start time.
+     */
+    fun parseCaptionJson3(body: String): List<YoutubeCaptionCue> {
+        val root = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+            ?: return emptyList()
+        val events = root.arr("events") ?: return emptyList()
+        val cues = ArrayList<YoutubeCaptionCue>()
+        for (element in events) {
+            val event = element as? JsonObject ?: continue
+            val start = event.longOf("tStartMs") ?: continue
+            val duration = event.longOf("dDurationMs") ?: 0L
+            val segs = event.arr("segs") ?: continue
+            val text = segs.joinToString("") { seg ->
+                ((seg as? JsonObject)?.textOf("utf8")).orEmpty()
+            }.trim()
+            if (text.isEmpty()) continue
+            val end = if (duration > 0L) start + duration else start
+            cues += YoutubeCaptionCue(startMs = start, endMs = end, text = text)
+        }
+        return cues.sortedBy { it.startMs }
+    }
+
+    // --------------------------------------------------------------- suggest
+
+    /**
+     * Suggestion list from the search-suggest endpoint's `client=firefox` response:
+     * `["query", ["s1", "s2", …], {…}]`. Reads element 1, trims, drops blanks, de-duplicates and
+     * caps at 10 entries. Anything else answers an empty list.
+     */
+    fun parseSuggestions(body: String): List<String> {
+        val root = runCatching { Json.parseToJsonElement(body) as? JsonArray }.getOrNull()
+            ?: return emptyList()
+        val list = root.getOrNull(1) as? JsonArray ?: return emptyList()
+        val seen = LinkedHashSet<String>()
+        for (element in list) {
+            val primitive = element as? JsonPrimitive ?: continue
+            if (!primitive.isString) continue
+            val text = primitive.content.trim()
+            if (text.isEmpty()) continue
+            seen += text
+            if (seen.size >= MAX_SUGGESTIONS) break
+        }
+        return seen.toList()
+    }
+
+    private const val MAX_SUGGESTIONS = 10
 
     private fun parseFormat(
         raw: JsonObject?,
@@ -512,6 +717,7 @@ internal object YoutubeParsers {
         }
         if (merged.isNotEmpty()) return info.copy(formats = merged)
         return synthesizeCaptured(info.videoId, info.title, info.author, info.lengthSeconds, info.thumbnailUrl, captured)
+            .copy(captionTracks = info.captionTracks)
     }
 
     /**
@@ -629,6 +835,12 @@ internal object YoutubeParsers {
             ?.takeIf { it !is JsonNull }
             ?.content
             ?.toIntOrNull()
+
+    private fun JsonObject.longOf(key: String): Long? =
+        (this[key] as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull }
+            ?.content
+            ?.toLongOrNull()
 
     private fun JsonObject.boolOf(key: String): Boolean? =
         (this[key] as? JsonPrimitive)

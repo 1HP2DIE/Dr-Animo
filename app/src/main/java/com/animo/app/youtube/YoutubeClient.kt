@@ -6,6 +6,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,14 +37,40 @@ class YoutubeClient(
     private val saveVisitorData: suspend (String) -> Unit = {},
 ) {
 
+    /** LRU cache of search suggestions keyed by the lowercased query; guarded by its own lock. */
+    private val suggestCache = object : LinkedHashMap<String, List<String>>(16, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, List<String>>?,
+        ): Boolean = size > SUGGEST_CACHE_SIZE
+    }
+
+    /**
+     * Tab browse params read from each channel's home response (`Videos`, `Live`, `Playlists`),
+     * keyed by channel id; guarded by its own lock. Bounded so channel hopping does not grow it.
+     */
+    private val channelTabParams =
+        object : LinkedHashMap<String, Map<YoutubeChannelTab, String>>(16, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, Map<YoutubeChannelTab, String>>?,
+            ): Boolean = size > CHANNEL_TAB_CACHE_SIZE
+        }
+
     // ---------------------------------------------------------------- search
 
-    suspend fun searchVideos(query: String): List<YoutubeVideo> = withContext(Dispatchers.IO) {
+    /**
+     * Video search. [filters] narrows and orders the results via the search `params` protobuf
+     * (sort, upload date, duration, features); the default filters are videos-only, exactly the
+     * request earlier versions sent ([YoutubeClient.VIDEO_FILTER]).
+     */
+    suspend fun searchVideos(
+        query: String,
+        filters: YoutubeSearchFilters = YoutubeSearchFilters(),
+    ): List<YoutubeVideo> = withContext(Dispatchers.IO) {
         val body = withClientContext(
             webContext(),
             buildJsonObject {
                 put("query", query)
-                put("params", VIDEO_FILTER)
+                filters.params()?.let { put("params", it) }
             },
         )
         YoutubeParsers.parseSearchVideos(post(WEB_HOST, "search", body, WEB_UA))
@@ -65,6 +93,51 @@ class YoutubeClient(
             },
         )
         YoutubeParsers.parseSearchChannels(post(WEB_HOST, "search", body, WEB_UA))
+    }
+
+    /**
+     * Remote search suggestions (the search box autocomplete) from YouTube's suggest endpoint.
+     * Blank input answers an empty list without touching the network; results are cached per
+     * client (LRU, [SUGGEST_CACHE_SIZE] queries). Any failure or timeout is logged and answers an
+     * empty list — callers never need to catch.
+     */
+    suspend fun suggestQueries(query: String): List<String> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+        val key = trimmed.lowercase()
+        synchronized(suggestCache) { suggestCache[key] }?.let { return@withContext it }
+        val url = SUGGEST_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("client", "firefox")
+            .addQueryParameter("ds", "yt")
+            .addQueryParameter("hl", "en")
+            .addQueryParameter("q", trimmed)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("User-Agent", WEB_UA)
+            .build()
+        val suggestions = try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    log("youtube suggest failed: HTTP ${response.code}")
+                    null
+                } else {
+                    YoutubeParsers.parseSuggestions(response.body?.string().orEmpty())
+                }
+            }
+        } catch (e: Exception) {
+            log("youtube suggest failed: ${e.message}")
+            null
+        } ?: return@withContext emptyList()
+        synchronized(suggestCache) { suggestCache[key] = suggestions }
+        suggestions
+    }
+
+    /** Drops the per-client search suggestion cache. */
+    fun clearSuggestCache() {
+        synchronized(suggestCache) { suggestCache.clear() }
     }
 
     // ---------------------------------------------------------------- channel
@@ -113,6 +186,155 @@ class YoutubeClient(
         val body = withClientContext(webContext(), buildJsonObject { put("browseId", channelId) })
         return YoutubeParsers.parseChannel(post(WEB_HOST, "browse", body, WEB_UA))
     }
+
+    /**
+     * One page of a channel tab. Pass [continuation] from a previous page's `nextToken` to fetch
+     * the next page of the same tab.
+     *
+     * - [YoutubeChannelTab.HOME]: the channel's first browse page (no tab params), first
+     *   [HOME_PAGE_LIMIT] video cards, no continuation (the home feed is not paged here).
+     * - [YoutubeChannelTab.VIDEOS]: the uploads tab ([VIDEOS_TAB] on the first page).
+     * - [YoutubeChannelTab.LIVE]: the channel's Live tab. Its browse params are read from the
+     *   channel's home response (cached per channel) rather than hardcoded; when the response
+     *   does not expose them the page is empty.
+     * - [YoutubeChannelTab.PLAYLISTS]: the channel's Playlists tab, same param lookup, parsed as
+     *   [YoutubePlaylist] cards with their continuation token.
+     */
+    suspend fun channelTab(
+        channelId: String,
+        tab: YoutubeChannelTab,
+        continuation: String? = null,
+    ): YoutubeChannelTabPage = withContext(Dispatchers.IO) {
+        if (continuation != null) {
+            val root = browseChannelPage(
+                withClientContext(webContext(), buildJsonObject { put("continuation", continuation) }),
+            )
+            return@withContext if (tab == YoutubeChannelTab.PLAYLISTS) {
+                YoutubeChannelTabPage(
+                    playlists = YoutubeParsers.parsePlaylistLockups(root),
+                    nextToken = YoutubeParsers.continuationToken(root),
+                )
+            } else {
+                val page = YoutubeParsers.parseChannelVideos(root)
+                YoutubeChannelTabPage(videos = page.items, nextToken = page.nextToken)
+            }
+        }
+        when (tab) {
+            YoutubeChannelTab.HOME -> {
+                val root = browseChannelPage(channelBrowseBody(channelId, params = null))
+                rememberChannelTabParams(channelId, root)
+                YoutubeChannelTabPage(
+                    videos = YoutubeParsers.parseLockupVideos(root)
+                        .distinctBy { it.id }
+                        .take(HOME_PAGE_LIMIT),
+                )
+            }
+            YoutubeChannelTab.VIDEOS -> {
+                val page = YoutubeParsers.parseChannelVideos(
+                    browseChannelPage(channelBrowseBody(channelId, VIDEOS_TAB)),
+                )
+                YoutubeChannelTabPage(videos = page.items, nextToken = page.nextToken)
+            }
+            YoutubeChannelTab.LIVE, YoutubeChannelTab.PLAYLISTS -> {
+                val params = resolveChannelTabParams(channelId, tab)
+                    ?: return@withContext YoutubeChannelTabPage()
+                val root = browseChannelPage(channelBrowseBody(channelId, params))
+                if (tab == YoutubeChannelTab.PLAYLISTS) {
+                    YoutubeChannelTabPage(
+                        playlists = YoutubeParsers.parsePlaylistLockups(root),
+                        nextToken = YoutubeParsers.continuationToken(root),
+                    )
+                } else {
+                    val page = YoutubeParsers.parseChannelVideos(root)
+                    YoutubeChannelTabPage(videos = page.items, nextToken = page.nextToken)
+                }
+            }
+        }
+    }
+
+    private fun channelBrowseBody(channelId: String, params: String?): JsonObject =
+        withClientContext(
+            webContext(),
+            buildJsonObject {
+                put("browseId", channelId)
+                if (params != null) put("params", params)
+            },
+        )
+
+    private fun browseChannelPage(body: JsonObject): JsonObject = post(WEB_HOST, "browse", body, WEB_UA)
+
+    private fun rememberChannelTabParams(channelId: String, root: JsonObject) {
+        val params = YoutubeParsers.parseChannelTabParams(root)
+        if (params.isNotEmpty()) {
+            synchronized(channelTabParams) { channelTabParams[channelId] = params }
+        }
+    }
+
+    /**
+     * Browse params for [tab] of [channelId]. Cached from an earlier home response when there was
+     * one; otherwise the channel home page is fetched once and parsed for its tab params.
+     */
+    private fun resolveChannelTabParams(channelId: String, tab: YoutubeChannelTab): String? {
+        synchronized(channelTabParams) { channelTabParams[channelId] }?.let { cached ->
+            return cached[tab]
+        }
+        val root = browseChannelPage(channelBrowseBody(channelId, params = null))
+        val params = YoutubeParsers.parseChannelTabParams(root)
+        if (params.isNotEmpty()) {
+            synchronized(channelTabParams) { channelTabParams[channelId] = params }
+        }
+        return params[tab]
+    }
+
+    /**
+     * One page of a playlist's videos, newest listed first by YouTube. [playlistId] may be given
+     * with or without the `VL` browse prefix (`PL…`, `UU…`, `LL…`, …); the browse id is always
+     * sent as `VL` + id. Pass [continuation] from a previous page's `nextToken` for older pages.
+     */
+    suspend fun playlistVideos(playlistId: String, continuation: String? = null): YoutubePage =
+        withContext(Dispatchers.IO) {
+            val body = if (continuation == null) {
+                val id = YoutubeParsers.normalizePlaylistId(playlistId)
+                if (id.isBlank()) return@withContext YoutubePage(emptyList())
+                withClientContext(webContext(), buildJsonObject { put("browseId", "VL$id") })
+            } else {
+                withClientContext(webContext(), buildJsonObject { put("continuation", continuation) })
+            }
+            YoutubeParsers.parsePlaylistVideos(post(WEB_HOST, "browse", body, WEB_UA))
+        }
+
+    // ---------------------------------------------------------------- captions
+
+    /**
+     * Downloads and parses the timed caption cues for [track], requesting the track URL with
+     * `fmt=json3` (replacing any `fmt` the player response put there). Any failure — bad URL,
+     * HTTP error, non-JSON body — is logged and answers an empty list.
+     */
+    suspend fun fetchCaptionCues(track: YoutubeCaptionTrack): List<YoutubeCaptionCue> =
+        withContext(Dispatchers.IO) {
+            val url = track.url.trim().takeIf { it.isNotEmpty() }
+                ?.toHttpUrlOrNull()
+                ?.newBuilder()
+                ?.setQueryParameter("fmt", "json3")
+                ?.build()
+                ?: return@withContext emptyList()
+            val request = Request.Builder()
+                .url(url)
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("User-Agent", WEB_UA)
+                .build()
+            runCatching {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        log("youtube captions failed: HTTP ${response.code}")
+                        emptyList<YoutubeCaptionCue>()
+                    } else {
+                        YoutubeParsers.parseCaptionJson3(response.body?.string().orEmpty())
+                    }
+                }
+            }.onFailure { log("youtube captions failed: ${it.message}") }
+                .getOrDefault(emptyList())
+        }
 
     // ---------------------------------------------------------------- related
 
@@ -364,6 +586,13 @@ class YoutubeClient(
 
         /** Channel browse params selecting the Videos tab. */
         const val VIDEOS_TAB = "EgZ2aWRlb3PyBgQKAjoA"
+
+        /** Google's search-suggest endpoint (`client=firefox` answers a plain JSON array). */
+        const val SUGGEST_URL = "https://suggestqueries.google.com/complete/search"
+
+        const val SUGGEST_CACHE_SIZE = 32
+        const val CHANNEL_TAB_CACHE_SIZE = 32
+        const val HOME_PAGE_LIMIT = 20
 
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 

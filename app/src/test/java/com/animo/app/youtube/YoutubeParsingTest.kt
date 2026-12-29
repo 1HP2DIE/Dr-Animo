@@ -626,4 +626,254 @@ class YoutubeParsingTest {
         assertNull(YoutubeClient.channelUrlFrom("lofi girl"))
         assertNull(YoutubeClient.channelUrlFrom("   "))
     }
+
+    // ------------------------------------------------------------- suggestions
+
+    @Test
+    fun `suggest response keeps trimmed unique string entries capped at ten`() {
+        val body = """
+            ["lofi",["lofi girl","lofi hip hop"," lofi girl ","","lofi beats",123,"LOFI MIX"],{}]
+        """.trimIndent()
+        assertEquals(
+            listOf("lofi girl", "lofi hip hop", "lofi beats", "LOFI MIX"),
+            YoutubeParsers.parseSuggestions(body),
+        )
+
+        val many = (1..12).joinToString(",", prefix = "[\"q\",[", postfix = "],{}]") { "\"s$it\"" }
+        val parsed = YoutubeParsers.parseSuggestions(many)
+        assertEquals(10, parsed.size)
+        assertEquals("s1", parsed.first())
+        assertEquals("s10", parsed.last())
+    }
+
+    @Test
+    fun `suggest parser tolerates malformed bodies`() {
+        assertTrue(YoutubeParsers.parseSuggestions("").isEmpty())
+        assertTrue(YoutubeParsers.parseSuggestions("not json").isEmpty())
+        assertTrue(YoutubeParsers.parseSuggestions("{\"a\":1}").isEmpty())
+        assertTrue(YoutubeParsers.parseSuggestions("[\"q\"]").isEmpty())
+        assertTrue(YoutubeParsers.parseSuggestions("[\"q\",\"not a list\"]").isEmpty())
+    }
+
+    // ------------------------------------------------------------- channel tabs
+
+    @Test
+    fun `channel tab params are read from tabRenderer and chip entries`() {
+        val root = obj(
+            """
+            {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[
+              {"tabRenderer":{
+                "title":{"simpleText":"Home"},
+                "endpoint":{"browseEndpoint":{"browseId":"UCSJ4gkVC6NrvII8umztf0Ow","params":"HOME_PARAMS"}}
+              }},
+              {"tabRenderer":{
+                "title":{"simpleText":"Videos"},
+                "endpoint":{"browseEndpoint":{"browseId":"UCSJ4gkVC6NrvII8umztf0Ow","params":"EgZ2aWRlb3PyBgQKAjoA"}}
+              }},
+              {"tabRenderer":{
+                "title":{"simpleText":"Live"},
+                "endpoint":{"browseEndpoint":{"browseId":"UCSJ4gkVC6NrvII8umztf0Ow","params":"LIVE_PARAMS"}}
+              }},
+              {"tabRenderer":{"title":{"simpleText":"Shorts"},"endpoint":{"browseEndpoint":{"params":"SHORTS_PARAMS"}}}},
+              {"tabRenderer":{
+                "title":{"runs":[{"text":"Playlists"}]},
+                "endpoint":{"browseEndpoint":{"browseId":"UCSJ4gkVC6NrvII8umztf0Ow","params":"PLAYLISTS_PARAMS"}}
+              }}
+            ]}}}
+            """.trimIndent(),
+        )
+
+        val params = YoutubeParsers.parseChannelTabParams(root)
+
+        assertEquals("HOME_PARAMS", params[YoutubeChannelTab.HOME])
+        assertEquals(YoutubeClient.VIDEOS_TAB, params[YoutubeChannelTab.VIDEOS])
+        assertEquals("LIVE_PARAMS", params[YoutubeChannelTab.LIVE])
+        assertEquals("PLAYLISTS_PARAMS", params[YoutubeChannelTab.PLAYLISTS])
+
+        val chips = obj(
+            """
+            {"chipCloud":{"chips":[
+              {"chipCloudChipRenderer":{
+                "text":{"simpleText":"Latest"},
+                "navigationEndpoint":{"browseEndpoint":{"params":"LATEST_PARAMS"}}
+              }},
+              {"chipCloudChipRenderer":{
+                "text":{"simpleText":"Live"},
+                "navigationEndpoint":{"browseEndpoint":{"params":"CHIP_LIVE"}}
+              }}
+            ]}}
+            """.trimIndent(),
+        )
+        val chipParams = YoutubeParsers.parseChannelTabParams(chips)
+        assertEquals(1, chipParams.size)
+        assertEquals("CHIP_LIVE", chipParams[YoutubeChannelTab.LIVE])
+    }
+
+    @Test
+    fun `playlist lockups parse id title thumbnail count channel and strip VL prefix`() {
+        val root = obj(
+            """
+            {"contents":{"richGridRenderer":{"contents":[
+              {"richItemRenderer":{"content":{"lockupViewModel":{
+                "contentId":"VLPLabc123",
+                "contentType":"LOCKUP_CONTENT_TYPE_PLAYLIST",
+                "contentImage":{"thumbnailViewModel":{"image":{"sources":[
+                  {"url":"https://i.ytimg.com/vi/x/hqdefault.jpg","width":360,"height":202},
+                  {"url":"https://i.ytimg.com/vi/x/hq720.jpg","width":720,"height":404}
+                ]}}},
+                "metadata":{"lockupMetadataViewModel":{
+                  "title":{"content":"Cozy Playlist"},
+                  "image":{"decoratedAvatarViewModel":{"rendererContext":{"commandContext":{"onTap":{
+                    "innertubeCommand":{"browseEndpoint":{"browseId":"UCSJ4gkVC6NrvII8umztf0Ow"}}
+                  }}}}},
+                  "metadata":{"contentMetadataViewModel":{"metadataRows":[
+                    {"metadataParts":[{"text":{"content":"Lofi Girl"}}]},
+                    {"metadataParts":[{"text":{"content":"Playlist"}},{"text":{"content":"24 videos"}}]}
+                  ]}}
+                }},
+                "rendererContext":{"commandContext":{"onTap":{
+                  "innertubeCommand":{"browseEndpoint":{"browseId":"VLPLabc123"}}
+                }}}
+              }}}},
+              {"richItemRenderer":{"content":{"lockupViewModel":{
+                "contentId":"video1",
+                "contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+                "metadata":{"lockupMetadataViewModel":{"title":{"content":"Not a playlist"}}}
+              }}}}
+            ]}}}
+            """.trimIndent(),
+        )
+
+        val playlists = YoutubeParsers.parsePlaylistLockups(root)
+
+        assertEquals(1, playlists.size)
+        val playlist = playlists.single()
+        assertEquals("PLabc123", playlist.id)
+        assertEquals("Cozy Playlist", playlist.title)
+        assertEquals("https://i.ytimg.com/vi/x/hq720.jpg", playlist.thumbnailUrl)
+        assertEquals("24 videos", playlist.videoCountText)
+        assertEquals("Lofi Girl", playlist.channelName)
+        assertEquals("UCSJ4gkVC6NrvII8umztf0Ow", playlist.channelId)
+    }
+
+    @Test
+    fun `playlist browse parses lockup and playlistVideoRenderer rows plus continuation`() {
+        val root = obj(
+            """
+            {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+              {"playlistVideoListRenderer":{"contents":[
+                {"playlistVideoRenderer":{
+                  "videoId":"v1",
+                  "title":{"runs":[{"text":"Song One"}]},
+                  "lengthText":{"simpleText":"3:45"},
+                  "thumbnail":{"thumbnails":[
+                    {"url":"https://i.ytimg.com/vi/v1/hqdefault.jpg","width":360,"height":202}
+                  ]},
+                  "shortBylineText":{"runs":[{"text":"Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCartist"}}}]}
+                }},
+                {"lockupViewModel":{
+                  "contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+                  "contentId":"v2",
+                  "contentImage":{"thumbnailViewModel":{"image":{"sources":[
+                    {"url":"https://i.ytimg.com/vi/v2/hqdefault.jpg","width":360,"height":202}
+                  ]},"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[
+                    {"thumbnailBadgeViewModel":{"text":"2:10"}}
+                  ]}}]}},
+                  "metadata":{"lockupMetadataViewModel":{
+                    "title":{"content":"Song Two"},
+                    "metadata":{"contentMetadataViewModel":{"metadataRows":[
+                      {"metadataParts":[{"text":{"content":"53 views"}}]}
+                    ]}}
+                  }}
+                }},
+                {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"PLAYLIST_NEXT"}}}}
+              ]}}
+            ]}}}}]}}}
+            """.trimIndent(),
+        )
+
+        val page = YoutubeParsers.parsePlaylistVideos(root)
+
+        assertEquals(setOf("v1", "v2"), page.items.map { it.id }.toSet())
+        val first = page.items.first { it.id == "v1" }
+        assertEquals("Song One", first.title)
+        assertEquals("Artist", first.channelName)
+        assertEquals("UCartist", first.channelId)
+        assertEquals("3:45", first.durationText)
+        assertEquals(225, first.durationSeconds)
+        val second = page.items.first { it.id == "v2" }
+        assertEquals("Song Two", second.title)
+        assertEquals("2:10", second.durationText)
+        assertEquals(130, second.durationSeconds)
+        assertEquals("53 views", second.viewsText)
+        assertEquals("PLAYLIST_NEXT", page.nextToken)
+    }
+
+    // ------------------------------------------------------------- captions
+
+    @Test
+    fun `player response parses caption tracks including asr and runs names`() {
+        val root = obj(
+            """
+            {"playabilityStatus":{"status":"OK"},
+             "videoDetails":{"videoId":"abc","title":"Title","author":"Author","lengthSeconds":"60"},
+             "captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[
+               {"baseUrl":"https://www.youtube.com/api/timedtext?v=abc&lang=en&fmt=srv3",
+                "name":{"simpleText":"English"},"vssId":".en","languageCode":"en","kind":"asr"},
+               {"baseUrl":"https://www.youtube.com/api/timedtext?v=abc&lang=hi",
+                "name":{"runs":[{"text":"Hindi"},{"text":" (auto)"}]},"vssId":"a.hi","languageCode":"hi"},
+               {"name":{"simpleText":"No url"},"languageCode":"fr"}
+             ]}}}
+            """.trimIndent(),
+        )
+
+        val info = YoutubeParsers.parsePlayer(root, "abc")
+
+        assertEquals(2, info.captionTracks.size)
+        val english = info.captionTracks[0]
+        assertEquals("https://www.youtube.com/api/timedtext?v=abc&lang=en&fmt=srv3", english.url)
+        assertEquals("English", english.name)
+        assertEquals("en", english.languageCode)
+        assertTrue(english.autoGenerated)
+        assertEquals(".en", english.vssId)
+
+        val hindi = info.captionTracks[1]
+        assertEquals("Hindi (auto)", hindi.name)
+        assertEquals("hi", hindi.languageCode)
+        assertFalse(hindi.autoGenerated)
+    }
+
+    @Test
+    fun `player without captions has no tracks`() {
+        val root = obj(
+            """
+            {"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"abc","title":"T","author":"A"}}
+            """.trimIndent(),
+        )
+        assertTrue(YoutubeParsers.parsePlayer(root, "abc").captionTracks.isEmpty())
+    }
+
+    @Test
+    fun `json3 captions join segs skip empty events and sort by start`() {
+        val body = """
+            {"wireMagic":"pb3","events":[
+              {"tStartMs":2500,"dDurationMs":3000,"segs":[{"utf8":"world\n"}]},
+              {"tStartMs":0,"dDurationMs":2500,"segs":[{"utf8":"hello"}]},
+              {"tStartMs":4000,"aAppend":1,"segs":[{"utf8":"\n"}]},
+              {"tStartMs":1000},
+              {"tStartMs":6000,"dDurationMs":1500,"segs":[{"utf8":"line one"},{"utf8":" two\n"}]},
+              {"tStartMs":8000,"segs":[{"utf8":"no duration"}]}
+            ]}
+        """.trimIndent()
+
+        val cues = YoutubeParsers.parseCaptionJson3(body)
+
+        assertEquals(4, cues.size)
+        assertEquals(YoutubeCaptionCue(0, 2500, "hello"), cues[0])
+        assertEquals(YoutubeCaptionCue(2500, 5500, "world"), cues[1])
+        assertEquals(YoutubeCaptionCue(6000, 7500, "line one two"), cues[2])
+        assertEquals(YoutubeCaptionCue(8000, 8000, "no duration"), cues[3])
+        assertTrue(YoutubeParsers.parseCaptionJson3("not json").isEmpty())
+        assertTrue(YoutubeParsers.parseCaptionJson3("{\"events\":[]}").isEmpty())
+    }
 }
