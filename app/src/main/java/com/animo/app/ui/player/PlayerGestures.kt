@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,6 +130,12 @@ fun Modifier.playerGestures(
     }
     val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
+    // The pointerInput block below is only restarted when its keys change, so it keeps the lambda
+    // from the composition that started it. After an Up next switch the player screen re-creates
+    // its controls state; calling the stale lambda toggled a state object the UI no longer reads
+    // and taps silently stopped showing the controls. read the latest callback on every tap.
+    val toggleControls by rememberUpdatedState(onToggleControls)
+    val pinchAction by rememberUpdatedState(onPinch)
     var lastTapAt by remember { mutableStateOf(0L) }
     var streakSide by remember { mutableStateOf(0) }
     var streakSeconds by remember { mutableStateOf(0) }
@@ -184,10 +191,10 @@ fun Modifier.playerGestures(
                         val ratio = distance / pinchStart
                         if (ratio >= PINCH_OUT_RATIO) {
                             pinchFired = true
-                            onPinch(true)
+                            pinchAction(true)
                         } else if (ratio <= PINCH_IN_RATIO) {
                             pinchFired = true
-                            onPinch(false)
+                            pinchAction(false)
                         }
                     }
                     pressed.forEach { it.consume() }
@@ -264,7 +271,7 @@ fun Modifier.playerGestures(
                     // the chrome before the seek landed.
                     scope.launch {
                         delay(DOUBLE_TAP_WINDOW_MS)
-                        if (lastTapAt == now) onToggleControls()
+                        if (lastTapAt == now) toggleControls()
                     }
                 }
             }
