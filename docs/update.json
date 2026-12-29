@@ -1,23 +1,42 @@
 {
   "schema": 1,
-  "generated": "2026-12-29T18:33:10Z",
+  "generated": "2026-12-29T18:47:50Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
-  "totalReleases": 16,
+  "totalReleases": 17,
   "latest": {
-    "version": "1.19.0",
-    "versionCode": 31,
+    "version": "1.19.1",
+    "versionCode": 32,
     "date": "30 Dec 2026",
-    "headline": "The YouTube hub gets YouTube\u2019s full toolkit \u2014 search filters, playlists, a Library for Watch later and playlists, captions, a queue, autoplay, channel tabs, sharper thumbnails, faster merges and downloads you can control from the notification.",
-    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.19.0.apk",
-    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.19.0/Animo-1.19.0.apk",
-    "apkName": "Animo-1.19.0.apk",
+    "headline": "Tapping the video now always brings the controls back, even after an Up next video has started.",
+    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.19.1.apk",
+    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.19.1/Animo-1.19.1.apk",
+    "apkName": "Animo-1.19.1.apk",
     "sizeBytes": 6475795,
-    "sha256": "b6300b2f2358e4c0ec0f22a38814d771cb9ee43febc743d2252a4024e0750dab",
-    "publishedAt": "2026-12-29T18:32:55Z",
-    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.19.0"
+    "sha256": "dced0c94d1a75d79d7065bee1a30c007e9b932daf11ec693bf123725f012df6f",
+    "publishedAt": "2026-12-29T18:47:33Z",
+    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.19.1"
   },
   "releases": [
+    {
+      "version": "1.19.1",
+      "versionCode": 32,
+      "tag": "v1.19.1",
+      "date": "30 Dec 2026",
+      "publishedAt": "2026-12-29T18:47:33Z",
+      "headline": "Tapping the video now always brings the controls back, even after an Up next video has started.",
+      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.19.1/Animo-1.19.1.apk",
+      "apkName": "Animo-1.19.1.apk",
+      "sizeBytes": 6475795,
+      "sha256": "dced0c94d1a75d79d7065bee1a30c007e9b932daf11ec693bf123725f012df6f",
+      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.19.1",
+      "changes": [
+        {
+          "kind": "FIXED",
+          "text": "Tapping the video no longer stops showing the controls after switching to the next video \u2014 the tap-to-show wiring stayed tied to the previous video"
+        }
+      ]
+    },
     {
       "version": "1.19.0",
       "versionCode": 31,
@@ -231,105 +250,6 @@
         {
           "kind": "FIXED",
           "text": "An episode whose saved player link had expired with a 'stream being restored' notice now gets a fresh link on its own and plays again instead of dropping to another server"
-        }
-      ]
-    },
-    {
-      "version": "1.16.0",
-      "versionCode": 27,
-      "tag": "v1.16.0",
-      "date": "27 Dec 2026",
-      "publishedAt": "2026-12-27T13:39:51Z",
-      "headline": "A cleaner Animo: browse by language, genre or country, a new Hindi movies and dramas catalogue that plays, extra servers, and a compact episode list you can mark and select.",
-      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.16.0/Animo-1.16.0.apk",
-      "apkName": "Animo-1.16.0.apk",
-      "sizeBytes": 6174639,
-      "sha256": "08fe74dcb61ade53b847d566584df71ee7b191a375bb9a46fa302d036ceb6c29",
-      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.16.0",
-      "changes": [
-        {
-          "kind": "NEW",
-          "text": "A new catalogue of Hindi movies and dramas \u2014 series play episode by episode in the same player, with resume and Continue watching"
-        },
-        {
-          "kind": "NEW",
-          "text": "An Asian drama catalogue with full episode lists; switch it on from Providers (catalogue only for now)"
-        },
-        {
-          "kind": "NEW",
-          "text": "A dedicated Movies & TV page with a Movies / Series switch, reachable from See all on the Home shelf"
-        },
-        {
-          "kind": "NEW",
-          "text": "A Dramas category that puts every drama series in one list"
-        },
-        {
-          "kind": "NEW",
-          "text": "Filter Browse by type, language, genre, year or production country \u2014 country and audio language are separate, so a Korean drama dubbed in Hindi shows under both"
-        },
-        {
-          "kind": "NEW",
-          "text": "More servers when the main one has no match: VixSrc for films and series, and ReAnime, AnimEgg and AniZone for anime"
-        },
-        {
-          "kind": "NEW",
-          "text": "Search also looks online when what you typed is not in your list yet, so newer titles show up straight away"
-        },
-        {
-          "kind": "NEW",
-          "text": "A title whose poster was missing now finds its artwork instead of showing a blank card"
-        },
-        {
-          "kind": "NEW",
-          "text": "A compact episode list with 1\u201350 ranges, Go to episode and newest-first order \u2014 and on longer series the playing episode moves to the top so the next one is right there"
-        },
-        {
-          "kind": "NEW",
-          "text": "Long-press an episode to mark it watched, mark all up to here, or download the next 5 \u2014 or select several and mark or download them together"
-        },
-        {
-          "kind": "NEW",
-          "text": "A Library split into Watching and History with minutes left on every resume row, and All / A\u2013Z sort on History and Favourites"
-        },
-        {
-          "kind": "NEW",
-          "text": "Schedule splits each day into Aired and Up next, with a countdown to the next episode and a play button once it has aired"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "A cleaner look across Home, Browse, title pages, Schedule, Favourites, Library and Settings, with a shorter menu that no longer repeats the bottom tabs"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "Audio choices on a title are spelled out \u2014 Japanese \u00b7 Sub, English \u00b7 Dub, Hindi \u2014 instead of just SUB / DUB"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "Drama titles fill in their genres, description, audio language and origin country \u2014 right after a sync and overnight"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "A fresh sync gets through far more of the films and series catalogue in one go, and Movies & TV refreshes more titles per sync"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "Language chips spell out their names \u2014 Thai, Turkish, Spanish, Arabic and more \u2014 instead of showing a code"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Back now closes the menu instead of leaving the app"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Some films and series now play in an extra stream format, and streams that hand out a one-time pass open instead of failing"
-        },
-        {
-          "kind": "FIXED",
-          "text": "A server that answered with a promo clip instead of the film no longer plays it \u2014 the app moves on to the next server"
-        },
-        {
-          "kind": "FIXED",
-          "text": "A dub and its origin country no longer overwrite each other, so a Hindi dub of a Korean show is no longer listed as Korean audio"
         }
       ]
     }

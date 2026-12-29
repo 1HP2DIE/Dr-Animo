@@ -9,7 +9,7 @@
   <a href="https://1hp2die.github.io/Dr-Animo/">Website</a> ·
   <a href="https://1hp2die.github.io/Dr-Animo/update.json">Update feed</a> ·
   <!-- release-meta:start -->
-  v1.19.0 · 6.2 MB · Android 7.0+ · MIT
+  v1.19.1 · 6.2 MB · Android 7.0+ · MIT
 <!-- release-meta:end -->
 </p>
 
@@ -202,15 +202,15 @@ anything.
 <!-- download-table:start -->
 | | |
 |---|---|
-| **Version** | 1.19.0 (versionCode 31) · 30 Dec 2026 |
-| **File** | `Animo-1.19.0.apk` — 6,475,795 bytes (6.2 MB download, 10.1 MB installed) |
-| **Mirror** | https://1hp2die.github.io/Dr-Animo/download/Animo-1.19.0.apk |
-| **GitHub release** | https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.19.0 |
+| **Version** | 1.19.1 (versionCode 32) · 30 Dec 2026 |
+| **File** | `Animo-1.19.1.apk` — 6,475,795 bytes (6.2 MB download, 10.1 MB installed) |
+| **Mirror** | https://1hp2die.github.io/Dr-Animo/download/Animo-1.19.1.apk |
+| **GitHub release** | https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.19.1 |
 | **Latest release** | https://github.com/1HP2DIE/Dr-Animo/releases/latest |
 | **Package** | `com.animo.app` |
 | **Requires** | Android 7.0 (API 24) or newer; compile/target SDK 35 |
 | **License** | MIT |
-| **SHA-256** | `b6300b2f2358e4c0ec0f22a38814d771cb9ee43febc743d2252a4024e0750dab` |
+| **SHA-256** | `dced0c94d1a75d79d7065bee1a30c007e9b932daf11ec693bf123725f012df6f` |
 <!-- download-table:end -->
 
 Dr Animo is distributed **APK-only** — there is no Play Store listing.
@@ -224,14 +224,14 @@ Dr Animo is distributed **APK-only** — there is no Play Store listing.
 Check the file before installing:
 
 ```bash
-sha256sum Animo-1.19.0.apk
-# b6300b2f2358e4c0ec0f22a38814d771cb9ee43febc743d2252a4024e0750dab  Animo-1.19.0.apk
+sha256sum Animo-1.19.1.apk
+# dced0c94d1a75d79d7065bee1a30c007e9b932daf11ec693bf123725f012df6f  Animo-1.19.1.apk
 ```
 
 Install from a computer:
 
 ```bash
-adb install -r Animo-1.19.0.apk
+adb install -r Animo-1.19.1.apk
 ```
 <!-- install-commands:end -->
 
