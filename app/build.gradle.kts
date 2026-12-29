@@ -129,8 +129,8 @@ android {
         applicationId = "com.animo.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 30
-        versionName = "1.18.1"
+        versionCode = 31
+        versionName = "1.19.0"
 
         // No endpoint ever reaches BuildConfig: every host is resolved from the encrypted
         // provider vault at runtime (see ProviderVault), so a string dump of the APK or a
