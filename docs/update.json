@@ -1,23 +1,110 @@
 {
   "schema": 1,
-  "generated": "2026-12-28T09:25:02Z",
+  "generated": "2026-12-29T17:19:18Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
-  "totalReleases": 13,
+  "totalReleases": 14,
   "latest": {
-    "version": "1.17.0",
-    "versionCode": 28,
-    "date": "28 Dec 2026",
-    "headline": "Series episodes play the right season again, and a saved player link that had expired now refreshes itself instead of playing from another server.",
-    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.17.0.apk",
-    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.17.0/Animo-1.17.0.apk",
-    "apkName": "Animo-1.17.0.apk",
-    "sizeBytes": 6191023,
-    "sha256": "b182e3e622a2a62fc21a7f94672f0bb1d38e950e78d721f600020a84712bfdcf",
-    "publishedAt": "2026-12-28T09:24:49Z",
-    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.17.0"
+    "version": "1.18.0",
+    "versionCode": 29,
+    "date": "29 Dec 2026",
+    "headline": "The YouTube hub now looks and works like the YouTube app \u2014 history page, recent searches and suggestions, a mini player, a Love list and offline downloads \u2014 and downloads let you choose where to save and which server to use.",
+    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.18.0.apk",
+    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.18.0/Animo-1.18.0.apk",
+    "apkName": "Animo-1.18.0.apk",
+    "sizeBytes": 6342763,
+    "sha256": "295460019cdd3e464b8deeac3c46cee7b44bcef40a04e5b14d982af7472dbe1c",
+    "publishedAt": "2026-12-29T17:19:04Z",
+    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.18.0"
   },
   "releases": [
+    {
+      "version": "1.18.0",
+      "versionCode": 29,
+      "tag": "v1.18.0",
+      "date": "29 Dec 2026",
+      "publishedAt": "2026-12-29T17:19:04Z",
+      "headline": "The YouTube hub now looks and works like the YouTube app \u2014 history page, recent searches and suggestions, a mini player, a Love list and offline downloads \u2014 and downloads let you choose where to save and which server to use.",
+      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.18.0/Animo-1.18.0.apk",
+      "apkName": "Animo-1.18.0.apk",
+      "sizeBytes": 6342763,
+      "sha256": "295460019cdd3e464b8deeac3c46cee7b44bcef40a04e5b14d982af7472dbe1c",
+      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.18.0",
+      "changes": [
+        {
+          "kind": "NEW",
+          "text": "A rebuilt YouTube hub with a big featured card and a two-column grid, New badges and durations, and its own Home / Videos / Music / Subscriptions / Love bar"
+        },
+        {
+          "kind": "NEW",
+          "text": "A full YouTube History page: Today and Yesterday groups, All / Watching / Watched chips, search inside history, Share and Remove from the \u22ee menu, and clear-all with a confirmation"
+        },
+        {
+          "kind": "NEW",
+          "text": "Search in YouTube remembers your recent searches and completes what you type, with a fill arrow that copies a suggestion into the box"
+        },
+        {
+          "kind": "NEW",
+          "text": "A mini player keeps the YouTube video docked at the bottom of the hub while you browse"
+        },
+        {
+          "kind": "NEW",
+          "text": "A Love list: heart a video or song from the player or the \u22ee menu, and find them again under Love with Videos and Music filters"
+        },
+        {
+          "kind": "NEW",
+          "text": "Download YouTube videos up to 1080p or audio only as M4A to watch offline \u2014 with pause, resume, retry, live progress and a finished notification"
+        },
+        {
+          "kind": "NEW",
+          "text": "YouTube downloads sit on the Downloads page beside downloaded episodes and count towards the same storage total"
+        },
+        {
+          "kind": "NEW",
+          "text": "Home chips for video categories and music moods \u2014 Gaming, News, Movies, Cricket, Comedy, Technology, and moods like Relax, Workout, Party and Bollywood"
+        },
+        {
+          "kind": "NEW",
+          "text": "Episode downloads let you choose the save folder, the best server, the quality and Sub or Dub before starting"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "A failed Up next switch shows its message and a Retry button right over the video in landscape too, and loading shows a progress bar"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "Search results in YouTube show the channel avatar, and the \u22ee menu offers Download and Add to Love"
+        },
+        {
+          "kind": "FIXED",
+          "text": "A YouTube download that was running when the app closed now carries on instead of quietly pausing for good"
+        },
+        {
+          "kind": "FIXED",
+          "text": "A mismatched or partial network reply can no longer corrupt a YouTube download; the part is fetched again"
+        },
+        {
+          "kind": "FIXED",
+          "text": "Pause and delete on a YouTube download respond right away even while a large file is being saved"
+        },
+        {
+          "kind": "FIXED",
+          "text": "Watching a downloaded YouTube video now records it in History and Continue watching"
+        },
+        {
+          "kind": "FIXED",
+          "text": "The notification's Previous button no longer skips past the player when pressed quickly, and Next with nothing queued no longer jumps 10 seconds ahead"
+        },
+        {
+          "kind": "FIXED",
+          "text": "The background-play switch, Up next and Previous during a switch, and the sleep timer's screen-on state now behave reliably"
+        },
+        {
+          "kind": "FIXED",
+          "text": "Your Love list and YouTube download list survive storage hiccups instead of losing saved items"
+        }
+      ]
+    },
     {
       "version": "1.17.0",
       "versionCode": 28,
@@ -243,53 +330,6 @@
         {
           "kind": "FIXED",
           "text": "Some streams that wrapped their video segments in PNG now play instead of failing"
-        }
-      ]
-    },
-    {
-      "version": "1.13.0",
-      "versionCode": 24,
-      "tag": "v1.13.0",
-      "date": "16 Dec 2026",
-      "publishedAt": "2026-12-16T07:52:57Z",
-      "headline": "More ways to watch: extra playback servers, category shortcuts on Home, and one refresh that updates every catalogue.",
-      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.13.0/Animo-1.13.0.apk",
-      "apkName": "Animo-1.13.0.apk",
-      "sizeBytes": 5787107,
-      "sha256": "20eeba59aaefaaa4b2b983ad431f2f2ffebd22e1ebb2b7828569adca7c567ffd",
-      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.13.0",
-      "changes": [
-        {
-          "kind": "NEW",
-          "text": "Extra playback servers for films and series \u2014 with multi-language audio and subtitles \u2014 so a title still plays when its main server is down"
-        },
-        {
-          "kind": "NEW",
-          "text": "A new server for anime, adding extra sources and languages to the server menu"
-        },
-        {
-          "kind": "NEW",
-          "text": "Home category shortcuts: Anime, Dubbed [EN], Hindi [Anime], Movies, Movies [HI] and Categories, which opens the genre chooser"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "Pull down on Home or tap Sync now in the drawer to refresh every enabled catalogue \u2014 anime, Hindi and films \u2014 in one go"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "The Hindi catalogue now picks up newly added titles on every sync, not only the first one"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "A server that does not have a title now says so instead of playing a different film with a similar name"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "The server menu names each extra server and lists the languages it really carries"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Some film and series episode lists failed to load even though the title page worked"
         }
       ]
     }
