@@ -2,4 +2,6 @@
 <paths>
     <external-files-path name="movies" path="Movies/" />
     <files-path name="internal_movies" path="Movies/" />
+    <!-- YouTube downloads in the public Downloads folder on Android 7-9. -->
+    <external-path name="youtube_downloads" path="Download/Animo/YouTube/" />
 </paths>

@@ -78,6 +78,8 @@ data class YoutubeFormat(
     val bitrate: Int = 0,
     val audioOnly: Boolean = false,
     val videoOnly: Boolean = false,
+    /** Size of the whole file in bytes, when the player response says it. */
+    val contentLength: Long? = null,
 )
 
 /** One selectable video quality, e.g. 720p. [usesMerge] = video-only + a separate audio track. */

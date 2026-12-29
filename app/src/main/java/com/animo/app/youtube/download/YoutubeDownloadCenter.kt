@@ -1,0 +1,374 @@
+package com.animo.app.youtube.download
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import com.animo.app.AppLog
+import com.animo.app.R
+import com.animo.app.download.DownloadFiles
+import com.animo.app.download.DownloadFolders
+import com.animo.app.player.Media3Factory
+import com.animo.app.ui.settings.SettingsPreferences
+import com.animo.app.youtube.YoutubeException
+import com.animo.app.youtube.YoutubeStreamInfo
+import com.animo.app.youtube.YoutubeVideo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * YouTube downloads: the list, the queue (one WorkManager job that drains it, [PARALLEL] at a time),
+ * and the finished files. Parts are staged in the app's private folder, merged there and published
+ * with the same [DownloadFiles] the episode downloader uses.
+ */
+class YoutubeDownloadCenter(
+    private val context: Context,
+    /** Fresh stream info for a video id; throws with a readable message. */
+    private val resolve: suspend (String) -> YoutubeStreamInfo,
+) {
+    private val store = YoutubeDownloadStore(File(context.filesDir, "youtube_downloads.json"))
+    private val files = DownloadFiles(context)
+    private val preferences = SettingsPreferences(context)
+    private val fetcher = YoutubeRangeFetcher(Media3Factory.playbackClient, Media3Factory.DEFAULT_USER_AGENT)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val jobs = ConcurrentHashMap<String, Job>()
+
+    /** Pause, resume and delete run one after another, so a resume never overtakes its pause. */
+    private val actions = Mutex()
+
+    val entries: StateFlow<List<YoutubeDownloadEntry>> = store.entries
+
+    init {
+        scope.launch {
+            store.entries.value
+                .filter { it.status == YoutubeDownloadStatus.DONE && !files.exists(it.filePath) }
+                .forEach { entry ->
+                    store.update(entry.id) {
+                        it.copy(
+                            status = YoutubeDownloadStatus.FAILED,
+                            filePath = null,
+                            bytesDone = 0L,
+                            error = context.getString(R.string.ui_youtube_dl_error_gone),
+                        )
+                    }
+                }
+        }
+    }
+
+    suspend fun options(videoId: String): Result<List<YoutubeDownloadOption>> = try {
+        val info = resolve(videoId)
+        val options = YoutubeDownloadRules.options(info)
+        when {
+            info.isLive -> Result.failure(YoutubeException(context.getString(R.string.ui_youtube_dl_error_live)))
+            options.isEmpty() -> Result.failure(YoutubeException(context.getString(R.string.ui_youtube_dl_error_none)))
+            else -> Result.success(options)
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Throwable) {
+        Result.failure(YoutubeException(describe(error), error))
+    }
+
+    fun enqueue(video: YoutubeVideo, height: Int?) = act {
+        val id = YoutubeDownloadRules.entryId(video.id, height)
+        val previous = store.get(id)
+        if (previous != null) {
+            requeue(previous)
+        } else {
+            store.upsert(
+                YoutubeDownloadEntry(
+                    id = id,
+                    videoId = video.id,
+                    title = video.title,
+                    channelName = video.channelName.orEmpty(),
+                    thumbnailUrl = video.thumbnailUrl,
+                    height = height,
+                    createdAtMs = System.currentTimeMillis(),
+                ),
+            )
+            schedule()
+        }
+    }
+
+    /** Resume a paused row or retry a failed one. */
+    fun resume(id: String) = act { store.get(id)?.let { requeue(it) } }
+
+    fun pause(id: String) = act {
+        store.update(id, { it.status == YoutubeDownloadStatus.QUEUED || it.status == YoutubeDownloadStatus.RUNNING }) {
+            it.copy(status = YoutubeDownloadStatus.PAUSED, stage = YoutubeDownloadStage.FETCHING, speedBps = 0L)
+        }
+        jobs[id]?.cancelAndJoin()
+    }
+
+    /** Cancels if needed, then removes the file, the parts and the row. */
+    fun delete(id: String) = act {
+        store.update(id) { it.copy(status = YoutubeDownloadStatus.PAUSED) }
+        jobs[id]?.cancelAndJoin()
+        store.get(id)?.let { files.delete(it.filePath) }
+        staging(id).deleteRecursively()
+        store.remove(id)
+    }
+
+    /** `ACTION_VIEW` on the finished file, or `null` when it is gone. */
+    fun openIntent(entry: YoutubeDownloadEntry): Intent? = runCatching {
+        val path = entry.filePath?.takeIf { files.exists(it) } ?: return null
+        val uri = if (DownloadFiles.isContent(path)) {
+            Uri.parse(path)
+        } else {
+            FileProvider.getUriForFile(context, "${context.packageName}.downloads", File(path))
+        }
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, entry.mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra("title", entry.title)
+        }
+    }.onFailure { AppLog.w("youtube download cannot be opened", it) }.getOrNull()
+
+    private fun act(block: suspend () -> Unit) {
+        scope.launch { actions.withLock { block() } }
+    }
+
+    private suspend fun requeue(entry: YoutubeDownloadEntry) {
+        val done = entry.status == YoutubeDownloadStatus.DONE && files.exists(entry.filePath)
+        if (done || entry.status == YoutubeDownloadStatus.RUNNING) return
+        store.update(entry.id) {
+            it.copy(status = YoutubeDownloadStatus.QUEUED, filePath = null, error = null)
+        }
+        schedule()
+    }
+
+    // Appending (not KEEP) so a row added while the running job is finishing is still picked up.
+    private fun schedule() {
+        val request = OneTimeWorkRequestBuilder<YoutubeDownloadWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    }
+
+    /** Called by [YoutubeDownloadWorker]: runs until nothing is queued or running. */
+    internal suspend fun drain(
+        onTick: (List<YoutubeDownloadEntry>) -> Unit,
+        onFinished: (YoutubeDownloadEntry) -> Unit,
+    ): Unit = coroutineScope {
+        while (true) {
+            while (jobs.size < PARALLEL) {
+                val entry = store.claimNext(System.nanoTime()) ?: break
+                val job = launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                    run(entry.id, entry.runToken)
+                    store.get(entry.id)
+                        ?.takeIf { it.status == YoutubeDownloadStatus.DONE || it.status == YoutubeDownloadStatus.FAILED }
+                        ?.let(onFinished)
+                }
+                jobs[entry.id] = job
+                job.invokeOnCompletion { jobs.remove(entry.id, job) }
+                // Paused between the claim and the job being visible to pause().
+                if (store.get(entry.id)?.status == YoutubeDownloadStatus.RUNNING) job.start() else job.cancel()
+            }
+            if (jobs.isEmpty()) break
+            onTick(entries.value.filter { it.status == YoutubeDownloadStatus.RUNNING })
+            delay(TICK_MS)
+        }
+    }
+
+    private suspend fun run(id: String, token: Long) {
+        // Every write goes through this, so a paused or replaced run cannot touch the row.
+        suspend fun mine(change: (YoutubeDownloadEntry) -> YoutubeDownloadEntry): Boolean =
+            store.update(id, { it.status == YoutubeDownloadStatus.RUNNING && it.runToken == token }, change)
+
+        try {
+            val entry = store.get(id) ?: return
+            val directory = staging(id).apply { mkdirs() }
+            val name = YoutubeDownloadRules.fileName(entry.title, entry.videoId, entry.height)
+            // A finished merge that could not be saved is kept, so a retry only saves it.
+            val output = File(directory, if (entry.isAudio) "output.m4a" else "output.mp4")
+            if (!output.exists()) produce(entry, directory, output, ::mine)
+            val length = output.length()
+            mine { it.copy(stage = YoutubeDownloadStage.SAVING, bytesDone = length, bytesTotal = length, speedBps = 0L) }
+            val folder = DownloadFolders.parse(preferences.downloadFolderUri.first())
+            // The copy cannot be interrupted; a pause or delete during it discards the result.
+            withContext(NonCancellable) {
+                val published = files.publish(output, FOLDER, name, entry.mime, folder)
+                val kept = mine {
+                    it.copy(status = YoutubeDownloadStatus.DONE, filePath = published, error = null)
+                }
+                if (kept) directory.deleteRecursively() else files.delete(published)
+            }
+        } catch (cancelled: CancellationException) {
+            // Stopped by the system (not by the viewer): wait in the queue for the rescheduled job.
+            withContext(NonCancellable) {
+                mine { it.copy(status = YoutubeDownloadStatus.QUEUED, speedBps = 0L) }
+            }
+            throw cancelled
+        } catch (error: Throwable) {
+            AppLog.w("youtube download $id failed", error)
+            mine { it.copy(status = YoutubeDownloadStatus.FAILED, error = describe(error), speedBps = 0L) }
+        }
+    }
+
+    /** Fetches the track(s) for [entry] and leaves the finished file at [output]. */
+    private suspend fun produce(
+        entry: YoutubeDownloadEntry,
+        directory: File,
+        output: File,
+        mine: suspend ((YoutubeDownloadEntry) -> YoutubeDownloadEntry) -> Boolean,
+    ) {
+        suspend fun choose(): YoutubeDownloadOption = options(entry.videoId).getOrThrow()
+            .firstOrNull { it.height == entry.height }
+            ?: throw YoutubeException(context.getString(R.string.ui_youtube_dl_error_quality))
+
+        val option = choose()
+        mine { it.copy(stage = YoutubeDownloadStage.FETCHING) }
+        val videoPart = File(directory, "video.part")
+        val audioPart = File(directory, "audio.part")
+
+        // Keep a part only when it came from the same format and length as what is served now.
+        fun total(part: File, itag: Int, stored: Long, fresh: Int, length: Long?): Long? {
+            val same = itag == fresh && (length == null || stored == 0L || stored == length)
+            if (!same) part.delete()
+            return length ?: stored.takeIf { same && it > 0L }
+        }
+
+        var videoTotal = option.video?.let {
+            total(videoPart, entry.videoItag, entry.videoBytes, it.itag, it.contentLength)
+        }
+        var audioTotal = option.audio?.let {
+            total(audioPart, entry.audioItag, entry.audioBytes, it.itag, it.contentLength)
+        }
+        mine {
+            it.copy(
+                videoItag = option.video?.itag ?: 0,
+                videoBytes = videoTotal ?: 0L,
+                audioItag = option.audio?.itag ?: 0,
+                audioBytes = audioTotal ?: 0L,
+            )
+        }
+        checkSpace(directory, option.sizeBytes, videoPart.length() + audioPart.length())
+
+        var sampleAt = System.currentTimeMillis()
+        var sampleBytes = videoPart.length() + audioPart.length()
+        suspend fun report() {
+            val now = System.currentTimeMillis()
+            val done = videoPart.length() + audioPart.length()
+            val known = (option.video == null || videoTotal != null) && (option.audio == null || audioTotal != null)
+            val speed = if (now > sampleAt) (done - sampleBytes).coerceAtLeast(0L) * 1000 / (now - sampleAt) else 0L
+            sampleAt = now
+            sampleBytes = done
+            mine {
+                it.copy(
+                    bytesDone = done,
+                    bytesTotal = if (known) (videoTotal ?: 0L) + (audioTotal ?: 0L) else 0L,
+                    speedBps = speed,
+                    videoBytes = videoTotal ?: 0L,
+                    audioBytes = audioTotal ?: 0L,
+                )
+            }
+        }
+
+        option.video?.let { format ->
+            videoTotal = fetcher.fetch(
+                part = videoPart,
+                initial = YoutubeSource(format.url, format.itag, format.contentLength),
+                knownTotal = videoTotal,
+                refresh = {
+                    val fresh = choose().video ?: throw YoutubeException(context.getString(R.string.ui_youtube_dl_error_quality))
+                    YoutubeSource(fresh.url, fresh.itag, fresh.contentLength)
+                },
+                onProgress = { _, size ->
+                    videoTotal = size
+                    report()
+                },
+            )
+        }
+        option.audio?.let { format ->
+            audioTotal = fetcher.fetch(
+                part = audioPart,
+                initial = YoutubeSource(format.url, format.itag, format.contentLength),
+                knownTotal = audioTotal,
+                refresh = {
+                    val fresh = choose().audio ?: throw YoutubeException(context.getString(R.string.ui_youtube_dl_error_quality))
+                    YoutubeSource(fresh.url, fresh.itag, fresh.contentLength)
+                },
+                onProgress = { _, size ->
+                    audioTotal = size
+                    report()
+                },
+            )
+        }
+
+        if (option.audio == null) {
+            if (!videoPart.renameTo(output)) throw YoutubeException(context.getString(R.string.ui_youtube_dl_error_save))
+            return
+        }
+        mine { it.copy(stage = YoutubeDownloadStage.MERGING, speedBps = 0L) }
+        val parts = videoPart.length() + audioPart.length()
+        checkSpace(directory, parts, parts)
+        val merged = File(directory, "merge.tmp")
+        try {
+            YoutubeMuxer.mux(videoPart.takeIf { option.video != null }, audioPart, merged)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            AppLog.w("youtube merge failed", error)
+            // Damaged parts would fail every retry: fetch them again. A full disk keeps them.
+            if (directory.usableSpace > parts + SPACE_MARGIN) {
+                videoPart.delete()
+                audioPart.delete()
+            }
+            throw YoutubeException(context.getString(R.string.ui_youtube_dl_error_merge), error)
+        }
+        if (!merged.renameTo(output)) throw YoutubeException(context.getString(R.string.ui_youtube_dl_error_save))
+        videoPart.delete()
+        audioPart.delete()
+    }
+
+    /** Room for what is still to fetch plus one more copy (the merge, then the published file). */
+    private fun checkSpace(directory: File, size: Long?, have: Long) {
+        if (size == null) return
+        if (directory.usableSpace < (size - have).coerceAtLeast(0L) + size + SPACE_MARGIN) {
+            throw YoutubeException(context.getString(R.string.ui_youtube_dl_error_space))
+        }
+    }
+
+    private fun describe(error: Throwable): String = when {
+        error is YoutubeException -> error.message.orEmpty()
+        error.message?.contains("ENOSPC") == true -> context.getString(R.string.ui_youtube_dl_error_space)
+        error is java.net.UnknownHostException || error is java.net.ConnectException ||
+            error is java.net.SocketTimeoutException -> context.getString(R.string.ui_youtube_dl_error_network)
+        else -> error.message ?: error.javaClass.simpleName
+    }
+
+    private fun staging(id: String): File =
+        File(context.filesDir, "youtube-parts").resolve(id.replace(Regex("""[^A-Za-z0-9._-]"""), "_"))
+
+    private companion object {
+        const val FOLDER = "YouTube"
+        const val WORK_NAME = "youtube-downloads"
+        const val PARALLEL = 2
+        const val TICK_MS = 1_000L
+        const val SPACE_MARGIN = 50L * 1024L * 1024L
+    }
+}

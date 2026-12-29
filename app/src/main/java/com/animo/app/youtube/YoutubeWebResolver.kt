@@ -246,7 +246,7 @@ class YoutubeWebResolver(
             "if(ps.status!=='OK'){window.__ytVis=JSON.stringify({playabilityStatus:ps});return;}" +
             "var pick=function(f){return {itag:f.itag,url:f.url,mimeType:f.mimeType,height:f.height," +
             "width:f.width,qualityLabel:f.qualityLabel,fps:f.fps,averageBitrate:f.averageBitrate," +
-            "bitrate:f.bitrate}};" +
+            "bitrate:f.bitrate,contentLength:f.contentLength}};" +
             "var sd=d.streamingData||{};var vd=d.videoDetails||{};" +
             "var th=((vd.thumbnail||{}).thumbnails||[]).slice(-1);" +
             "window.__ytVis=JSON.stringify({playabilityStatus:{status:ps.status}," +

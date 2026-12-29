@@ -436,6 +436,7 @@ internal object YoutubeParsers {
             bitrate = o.intOf("averageBitrate") ?: o.intOf("bitrate") ?: 0,
             audioOnly = isAudio && !isVideo,
             videoOnly = fromAdaptive && isVideo,
+            contentLength = o.textOf("contentLength")?.toLongOrNull(),
         )
     }
 

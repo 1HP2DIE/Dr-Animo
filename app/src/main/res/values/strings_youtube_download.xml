@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_youtube_dl_action">Download</string>
+    <string name="ui_youtube_dl_loading">Checking available qualities…</string>
+    <string name="ui_youtube_dl_retry">Retry</string>
+    <string name="ui_youtube_dl_video">%1$dp · MP4</string>
+    <string name="ui_youtube_dl_audio">Audio only (M4A)</string>
+    <string name="ui_youtube_dl_audio_short">M4A</string>
+    <string name="ui_youtube_dl_state_done">Downloaded</string>
+    <string name="ui_youtube_dl_state_queued">In queue</string>
+    <string name="ui_youtube_dl_state_running">Downloading</string>
+    <string name="ui_youtube_dl_state_paused">Paused · tap to resume</string>
+    <string name="ui_youtube_dl_state_failed">Failed · tap to retry</string>
+    <string name="ui_youtube_dl_added">Added to downloads</string>
+    <string name="ui_youtube_dl_done">Downloaded · saved on this phone</string>
+
+    <string name="ui_youtube_dl_section">YouTube</string>
+    <string name="ui_youtube_dl_empty_body">Download an episode, or a YouTube video or song, to watch it offline</string>
+    <string name="ui_youtube_dl_paused">Paused</string>
+    <string name="ui_youtube_dl_merging">Merging…</string>
+    <string name="ui_youtube_dl_saving">Saving…</string>
+    <string name="ui_youtube_dl_pause">Pause</string>
+    <string name="ui_youtube_dl_resume">Resume</string>
+    <string name="ui_youtube_dl_delete_title">Delete this download?</string>
+    <string name="ui_youtube_dl_delete_body">“%1$s” will be removed from this phone.</string>
+    <string name="ui_youtube_dl_no_app">No app on this phone can open this file</string>
+
+    <string name="ui_youtube_dl_error_live">Live streams can’t be downloaded</string>
+    <string name="ui_youtube_dl_error_none">This video has no downloadable file</string>
+    <string name="ui_youtube_dl_error_quality">This quality is no longer available. Delete it and pick another.</string>
+    <string name="ui_youtube_dl_error_space">Not enough free space on this phone</string>
+    <string name="ui_youtube_dl_error_merge">Could not merge video and audio. Retry, or pick another quality.</string>
+    <string name="ui_youtube_dl_error_save">Could not save the file</string>
+    <string name="ui_youtube_dl_error_network">No connection. Retry when you are online.</string>
+    <string name="ui_youtube_dl_error_gone">The file is no longer on this phone. Download it again.</string>
+</resources>

@@ -13,4 +13,7 @@
     <exclude
         domain="file"
         path="downloads.json" />
+    <exclude
+        domain="file"
+        path="youtube_downloads.json" />
 </full-backup-content>

@@ -154,6 +154,19 @@ object ServiceLocator {
         com.animo.app.youtube.YoutubeWebResolver(requireContext(), youtubeHttp)
     }
 
+    /** YouTube video and audio downloads; resolves the same way the player does. */
+    val youtubeDownloads: com.animo.app.youtube.download.YoutubeDownloadCenter by lazy {
+        com.animo.app.youtube.download.YoutubeDownloadCenter(
+            context = requireContext(),
+            resolve = { videoId ->
+                val primary = runCatching { youtubeClient.playerInfo(videoId) }
+                primary.getOrNull()
+                    ?: youtubeWebResolver.resolve(videoId)
+                    ?: throw primary.exceptionOrNull()!!
+            },
+        )
+    }
+
     val api: AnikotoApi by lazy { AnikotoApi(client = httpClient, json = json) }
 
     val database: AnimoDatabase by lazy { AnimoDatabase.build(requireContext()) }
