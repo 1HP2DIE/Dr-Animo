@@ -88,4 +88,8 @@
     <string name="ui_youtube_history_filter_watched">Watched</string>
     <string name="ui_youtube_history_no_match_title">No matches</string>
     <string name="ui_youtube_history_no_match_body">Try different words or another filter.</string>
+    <string name="ui_youtube_watch_later">Watch later</string>
+    <string name="ui_youtube_watch_later_add">Watch later</string>
+    <string name="ui_youtube_watch_later_remove">Remove from Watch later</string>
+    <string name="ui_youtube_not_interested">Not interested</string>
 </resources>

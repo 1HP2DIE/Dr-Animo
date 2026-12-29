@@ -75,6 +75,31 @@ class YoutubeHubModelsTest {
     }
 
     @Test
+    fun withoutIgnoredStripsShelvesResultsAndKeepsSavedLists() {
+        val state = YoutubeUiState(
+            videoShelves = mapOf(
+                YoutubeCategory.ALL to YoutubeShelf(items = videos("keep", "hide", "also")),
+            ),
+            musicShelves = mapOf(
+                YoutubeMood.QUICK_PICKS to YoutubeShelf(items = videos("hide", "song")),
+            ),
+            subsShelf = YoutubeShelf(items = videos("sub", "hide")),
+            results = videos("result", "hide"),
+            watchLater = videos("hide", "saved"),
+            ignored = setOf("hide"),
+        )
+
+        val cleaned = state.withoutIgnored(setOf("hide"))
+
+        assertEquals(listOf("keep", "also"), cleaned.homeShelf.items.ids())
+        assertEquals(listOf("song"), cleaned.musicShelf.items.ids())
+        assertEquals(listOf("sub"), cleaned.subsShelf.items.ids())
+        assertEquals(listOf("result"), cleaned.results.ids())
+        assertEquals(listOf("hide", "saved"), cleaned.watchLater.ids())
+        assertEquals(state, state.withoutIgnored(emptySet()))
+    }
+
+    @Test
     fun aFailedRefreshWithNoMessageStillLoadsAgainAndASuccessClearsTheError() {
         val refreshed = YoutubeShelf().succeeded(videos("a")).startLoading().failed(null)
 

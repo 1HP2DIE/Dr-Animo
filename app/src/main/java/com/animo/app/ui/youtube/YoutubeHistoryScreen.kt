@@ -21,11 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -64,8 +62,9 @@ import java.util.Locale
 /**
  * Watch history for the YouTube hub, laid out like the YouTube app's History page:
  * back / title / search / clear in the top bar, filter chips, day headings ("Today", "Yesterday",
- * a date) and 16:9 rows with the watched bar on the thumbnail. Each row has a ⋮ sheet
- * (Share, Remove from watch history) and the whole list can be cleared after a confirmation.
+ * a date) and 16:9 rows with the watched bar on the thumbnail. Each row has the shared ⋮ sheet
+ * (Watch later, Download, Share, Not interested, Love, Remove from watch history) and the whole
+ * list can be cleared after a confirmation.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +76,9 @@ internal fun YoutubeHistoryScreen(
     onClearAll: () -> Unit,
     lovedIds: Set<String> = emptySet(),
     onToggleLove: (YoutubeVideo) -> Unit = {},
+    watchLaterIds: Set<String> = emptySet(),
+    onToggleWatchLater: (YoutubeVideo) -> Unit = {},
+    onIgnore: (YoutubeVideo) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -263,29 +265,31 @@ internal fun YoutubeHistoryScreen(
     sheetVideo?.let { video ->
         YoutubeActionSheet(
             title = video.title,
-            actions = listOf(
-                YoutubeSheetAction(
-                    label = stringResource(R.string.ui_youtube_share),
-                    icon = Icons.Rounded.Share,
-                ) {
+            actions = youtubeVideoSheetActions(
+                inWatchLater = video.id in watchLaterIds,
+                loved = video.id in lovedIds,
+                inHistory = true,
+                onWatchLater = {
                     sheetVideo = null
-                    shareYoutubeVideo(context, video)
+                    onToggleWatchLater(video)
                 },
-                YoutubeSheetAction(
-                    label = stringResource(R.string.ui_youtube_dl_action),
-                    icon = Icons.Rounded.Download,
-                ) {
+                onDownload = {
                     sheetVideo = null
                     downloadTarget = video
                 },
-                youtubeLoveAction(loved = video.id in lovedIds) {
+                onShare = {
+                    sheetVideo = null
+                    shareYoutubeVideo(context, video)
+                },
+                onNotInterested = {
+                    sheetVideo = null
+                    onIgnore(video)
+                },
+                onToggleLove = {
                     sheetVideo = null
                     onToggleLove(video)
                 },
-                YoutubeSheetAction(
-                    label = stringResource(R.string.ui_youtube_history_remove),
-                    icon = Icons.Rounded.DeleteOutline,
-                ) {
+                onRemoveHistory = {
                     sheetVideo = null
                     onRemove(video.id)
                 },

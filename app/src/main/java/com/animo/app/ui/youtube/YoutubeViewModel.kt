@@ -9,6 +9,7 @@ import com.animo.app.player.YoutubePlaybackBridge
 import com.animo.app.youtube.YoutubeChannel
 import com.animo.app.youtube.YoutubeClient
 import com.animo.app.youtube.YoutubeException
+import com.animo.app.youtube.YoutubeIgnored
 import com.animo.app.youtube.YoutubeLovedItem
 import com.animo.app.youtube.YoutubePlayback
 import com.animo.app.youtube.YoutubePreferences
@@ -37,7 +38,7 @@ import kotlinx.coroutines.withContext
 enum class YoutubeTab { HOME, VIDEOS, MUSIC, SUBS, LOVE }
 
 /** What the hub is showing: its home, or one of the sub-pages opened from the top bar. */
-enum class YoutubeHubPage { HOME, SEARCH, CHANNELS, HISTORY }
+enum class YoutubeHubPage { HOME, SEARCH, CHANNELS, HISTORY, WATCH_LATER }
 
 data class YoutubeUiState(
     val tab: YoutubeTab = YoutubeTab.HOME,
@@ -49,6 +50,10 @@ data class YoutubeUiState(
     /** Latest uploads of the subscribed channels. */
     val subsShelf: YoutubeShelf = YoutubeShelf(),
     val loved: List<YoutubeLovedItem> = emptyList(),
+    /** Saved videos, newest first. */
+    val watchLater: List<YoutubeVideo> = emptyList(),
+    /** Ids hidden by "Not interested": filtered from feeds, results and suggestions. */
+    val ignored: Set<String> = emptySet(),
     val query: String = "",
     val searching: Boolean = false,
     val searched: Boolean = false,
@@ -121,6 +126,16 @@ class YoutubeViewModel(
         viewModelScope.launch {
             prefs.loved.collect { loved -> _state.update { it.copy(loved = loved) } }
         }
+        viewModelScope.launch {
+            prefs.watchLater.collect { list -> _state.update { it.copy(watchLater = list) } }
+        }
+        viewModelScope.launch {
+            prefs.ignoredIds.collect { ignored ->
+                _state.update { current ->
+                    current.copy(ignored = ignored).withoutIgnored(ignored).refreshedSuggestions()
+                }
+            }
+        }
     }
 
     /** A bottom bar tap: also leaves whatever sub-page is open. */
@@ -147,7 +162,10 @@ class YoutubeViewModel(
     /** Opens the full-screen History page; the hub's own top bar and tabs step aside. */
     fun openHistory() = openPage(YoutubeHubPage.HISTORY)
 
-    /** Back from Search / Channels / History to the home of the selected tab. */
+    /** Opens the full-screen Watch later page. */
+    fun openWatchLater() = openPage(YoutubeHubPage.WATCH_LATER)
+
+    /** Back from Search / Channels / History / Watch later to the home of the selected tab. */
     fun closePage() = openPage(YoutubeHubPage.HOME)
 
     private fun openPage(page: YoutubeHubPage) {
@@ -251,7 +269,7 @@ class YoutubeViewModel(
         _state.update { write(it, read(it).startLoading()) }
         shelfJobs[key] = viewModelScope.launch {
             try {
-                val videos = fetch()
+                val videos = YoutubeIgnored.filter(fetch(), _state.value.ignored)
                 _state.update { write(it, read(it).succeeded(videos)) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -336,6 +354,33 @@ class YoutubeViewModel(
     fun toggleLoved(video: YoutubeVideo, music: Boolean) {
         viewModelScope.launch { runCatching { prefs.toggleLoved(video, music) } }
     }
+
+    fun toggleWatchLater(video: YoutubeVideo) {
+        viewModelScope.launch { runCatching { prefs.toggleWatchLater(video) } }
+    }
+
+    /**
+     * Hides [video] from every feed surface at once: the shelves and results are stripped in
+     * memory, and the id is stored so future loads skip it too.
+     */
+    fun ignoreVideo(video: YoutubeVideo) {
+        val id = video.id
+        if (id.isBlank()) return
+        _state.update { current ->
+            current.copy(ignored = current.ignored + id)
+                .withoutIgnored(setOf(id))
+                .refreshedSuggestions()
+        }
+        viewModelScope.launch { runCatching { prefs.ignoreVideo(id) } }
+    }
+
+    /** Re-derives suggestions after the source lists changed while the viewer is still typing. */
+    private fun YoutubeUiState.refreshedSuggestions(): YoutubeUiState =
+        if (query.isNotBlank() && !queryCommitted) {
+            copy(suggestions = suggestFor(query, this))
+        } else {
+            this
+        }
 
     fun removeHistory(videoId: String) {
         viewModelScope.launch { runCatching { prefs.removeWatch(videoId) } }
@@ -436,14 +481,17 @@ class YoutubeViewModel(
             val clean = title.trim()
             if (clean.isNotEmpty()) titles.add(clean)
         }
+        fun offerVideo(video: YoutubeVideo) {
+            if (video.id !in state.ignored) offer(video.title)
+        }
         state.videoShelves.values.forEach { shelf ->
-            shelf.items.take(SUGGESTIONS_PER_SHELF).forEach { offer(it.title) }
+            shelf.items.take(SUGGESTIONS_PER_SHELF).forEach { offerVideo(it) }
         }
         state.musicShelves.values.forEach { shelf ->
-            shelf.items.take(SUGGESTIONS_PER_SHELF).forEach { offer(it.title) }
+            shelf.items.take(SUGGESTIONS_PER_SHELF).forEach { offerVideo(it) }
         }
-        state.subsShelf.items.take(SUGGESTION_SOURCE_LIMIT).forEach { offer(it.title) }
-        state.history.take(SUGGESTION_SOURCE_LIMIT).forEach { offer(it.video.title) }
+        state.subsShelf.items.take(SUGGESTION_SOURCE_LIMIT).forEach { offerVideo(it) }
+        state.history.take(SUGGESTION_SOURCE_LIMIT).forEach { offerVideo(it.video) }
         state.channels.take(SUGGESTION_SOURCE_LIMIT).forEach { offer(it.title) }
         return YoutubeHistoryRules.suggestions(query, state.recentSearches, titles.toList())
     }
@@ -477,7 +525,7 @@ class YoutubeViewModel(
             if (current.tab != tab) return@update current
             current.copy(
                 searching = false,
-                results = videos,
+                results = YoutubeIgnored.filter(videos, current.ignored),
             )
         }
     }
@@ -696,6 +744,10 @@ data class YoutubePlayerUiState(
     val channels: List<YoutubeChannel> = emptyList(),
     /** Ids on the love list, shared with the hub. */
     val lovedIds: Set<String> = emptySet(),
+    /** Ids saved to Watch later, shared with the hub. */
+    val watchLaterIds: Set<String> = emptySet(),
+    /** Ids hidden by "Not interested", shared with the hub. */
+    val ignoredIds: Set<String> = emptySet(),
     /** The Up next video that failed to load, so Retry goes for it rather than the current one. */
     val failedVideo: YoutubeVideo? = null,
     /** Playing a downloaded file: no other stream to switch to. */
@@ -785,6 +837,21 @@ class YoutubePlayerViewModel(
                     _state.update { it.copy(lovedIds = list.map { item -> item.video.id }.toSet()) }
                 }
             }
+            viewModelScope.launch {
+                store.watchLater.collect { list ->
+                    _state.update { it.copy(watchLaterIds = list.map { video -> video.id }.toSet()) }
+                }
+            }
+            viewModelScope.launch {
+                store.ignoredIds.collect { ignored ->
+                    _state.update { current ->
+                        current.copy(
+                            ignoredIds = ignored,
+                            related = YoutubeIgnored.filter(current.related, ignored),
+                        )
+                    }
+                }
+            }
         }
         load()
         loadRelated()
@@ -807,11 +874,36 @@ class YoutubePlayerViewModel(
 
     /** Loved from audio-only mode counts as a song. */
     fun toggleLoved() {
-        val store = prefs ?: return
         val current = _state.value
-        val video = current.asVideo()
-        if (video.title.isBlank()) return
-        viewModelScope.launch { runCatching { store.toggleLoved(video, current.audioOnly) } }
+        toggleLoved(current.asVideo(), current.audioOnly)
+    }
+
+    /** Toggles Love for one Up next video; audio-only mode counts it as a song. */
+    fun toggleLoved(video: YoutubeVideo, music: Boolean) {
+        val store = prefs ?: return
+        if (video.id.isBlank() || video.title.isBlank()) return
+        viewModelScope.launch { runCatching { store.toggleLoved(video, music) } }
+    }
+
+    /** Toggles Watch later for one Up next video. */
+    fun toggleWatchLater(video: YoutubeVideo) {
+        val store = prefs ?: return
+        if (video.id.isBlank()) return
+        viewModelScope.launch { runCatching { store.toggleWatchLater(video) } }
+    }
+
+    /** "Not interested" on an Up next video: drops it from the rail and stores the id. */
+    fun ignoreVideo(video: YoutubeVideo) {
+        val store = prefs ?: return
+        val id = video.id
+        if (id.isBlank()) return
+        _state.update { current ->
+            current.copy(
+                ignoredIds = current.ignoredIds + id,
+                related = YoutubeIgnored.filter(current.related, setOf(id)),
+            )
+        }
+        viewModelScope.launch { runCatching { store.ignoreVideo(id) } }
     }
 
     fun load(freshSession: Boolean = false) {
@@ -936,7 +1028,8 @@ class YoutubePlayerViewModel(
                 if (seq != relatedSeq || current.videoId != targetVideoId) return@update current
                 current.copy(
                     relatedLoading = false,
-                    related = list.distinctBy { video -> video.id }.take(20),
+                    related = YoutubeIgnored.filter(list.distinctBy { video -> video.id }, current.ignoredIds)
+                        .take(20),
                     relatedError = if (list.isEmpty()) {
                         lastError?.message ?: "No related videos"
                     } else {

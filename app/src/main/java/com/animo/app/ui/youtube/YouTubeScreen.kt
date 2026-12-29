@@ -27,15 +27,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.WatchLater
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -115,9 +113,13 @@ fun YouTubeScreen(
     WithYoutubeMiniPlayer(
         onExpand = onExpandPlayer,
         modifier = modifier,
-        // Full-screen History has its own page chrome; above a keyboard the bar would only eat
-        // the little room the page has left.
-        bottomBar = if (keyboardOpen || state.page == YoutubeHubPage.HISTORY) {
+        // Full-screen History and Watch later have their own page chrome; above a keyboard the
+        // bar would only eat the little room the page has left.
+        bottomBar = if (
+            keyboardOpen ||
+            state.page == YoutubeHubPage.HISTORY ||
+            state.page == YoutubeHubPage.WATCH_LATER
+        ) {
             null
         } else {
             { YoutubeHubBar(selected = state.tab, onSelect = viewModel::onTabChange) }
@@ -135,6 +137,7 @@ fun YouTubeScreen(
             onOpenSearch = viewModel::openSearch,
             onOpenChannels = viewModel::openChannels,
             onOpenHistory = viewModel::openHistory,
+            onOpenWatchLater = viewModel::openWatchLater,
             onClosePage = viewModel::closePage,
             onCategoryChange = viewModel::onCategoryChange,
             onMoodChange = viewModel::onMoodChange,
@@ -155,6 +158,8 @@ fun YouTubeScreen(
             onClearHistory = viewModel::clearHistory,
             onRefreshHome = viewModel::refreshHome,
             onToggleLove = viewModel::toggleLoved,
+            onToggleWatchLater = viewModel::toggleWatchLater,
+            onIgnoreVideo = viewModel::ignoreVideo,
             onOpenDrawer = onOpenDrawer,
             modifier = contentModifier,
         )
@@ -182,6 +187,7 @@ internal fun YouTubeScreenContent(
     onOpenSearch: () -> Unit = {},
     onOpenChannels: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
+    onOpenWatchLater: () -> Unit = {},
     onClosePage: () -> Unit = {},
     onCategoryChange: (YoutubeCategory) -> Unit = {},
     onMoodChange: (YoutubeMood) -> Unit = {},
@@ -189,13 +195,15 @@ internal fun YouTubeScreenContent(
     onClearHistory: () -> Unit = {},
     onRefreshHome: () -> Unit = {},
     onToggleLove: (YoutubeVideo, Boolean) -> Unit = { _, _ -> },
+    onToggleWatchLater: (YoutubeVideo) -> Unit = {},
+    onIgnoreVideo: (YoutubeVideo) -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    // The ⋮ sheet on a hub row: Share always, plus Remove from watch history for a watched video.
-    // [sheetMusic] says whether it is a song, which the love list remembers. Both targets are
-    // saveable so rotating with a sheet open keeps it open.
+    // The ⋮ sheet on a hub row: the YouTube-style action list for one video. [sheetMusic] says
+    // whether it is a song, which the love list remembers. Both targets are saveable so rotating
+    // with a sheet open keeps it open.
     var sheetVideo by rememberSaveable(stateSaver = youtubeVideoSaver) {
         mutableStateOf<YoutubeVideo?>(null)
     }
@@ -204,6 +212,7 @@ internal fun YouTubeScreenContent(
         mutableStateOf<YoutubeVideo?>(null)
     }
     val lovedIds = remember(state.loved) { state.loved.map { it.video.id }.toSet() }
+    val watchLaterIds = remember(state.watchLater) { state.watchLater.map { it.id }.toSet() }
     val watchedIds = remember(state.history) { state.history.map { it.video.id }.toSet() }
     // Keeps each home's scroll position while a sub-page covers it.
     val homeStates = rememberSaveableStateHolder()
@@ -222,6 +231,20 @@ internal fun YouTubeScreenContent(
             onClearAll = onClearHistory,
             lovedIds = lovedIds,
             onToggleLove = { video -> onToggleLove(video, false) },
+            watchLaterIds = watchLaterIds,
+            onToggleWatchLater = onToggleWatchLater,
+            onIgnore = onIgnoreVideo,
+            modifier = modifier,
+        )
+    } else if (state.page == YoutubeHubPage.WATCH_LATER) {
+        YoutubeWatchLaterScreen(
+            videos = state.watchLater,
+            onBack = onClosePage,
+            onPlay = { video -> onPlay(video, false) },
+            onMore = { video ->
+                sheetMusic = false
+                sheetVideo = video
+            },
             modifier = modifier,
         )
     } else {
@@ -249,6 +272,11 @@ internal fun YouTubeScreenContent(
                         onOpenDrawer = onOpenDrawer,
                         actions = {
                             TopBarAction(Icons.Rounded.Search, R.string.ui_action_search, onOpenSearch)
+                            TopBarAction(
+                                Icons.Rounded.WatchLater,
+                                R.string.ui_youtube_watch_later,
+                                onOpenWatchLater,
+                            )
                             TopBarAction(
                                 Icons.Rounded.History,
                                 R.string.ui_youtube_history_title,
@@ -355,43 +383,35 @@ internal fun YouTubeScreenContent(
         val music = sheetMusic
         YoutubeActionSheet(
             title = video.title,
-            actions = buildList {
-                add(
-                    YoutubeSheetAction(
-                        label = stringResource(R.string.ui_youtube_share),
-                        icon = Icons.Rounded.Share,
-                    ) {
-                        sheetVideo = null
-                        shareYoutubeVideo(context, video)
-                    },
-                )
-                add(
-                    YoutubeSheetAction(
-                        label = stringResource(R.string.ui_youtube_dl_action),
-                        icon = Icons.Rounded.Download,
-                    ) {
-                        sheetVideo = null
-                        downloadTarget = video
-                    },
-                )
-                add(
-                    youtubeLoveAction(loved = video.id in lovedIds) {
-                        sheetVideo = null
-                        onToggleLove(video, music)
-                    },
-                )
-                if (video.id in watchedIds) {
-                    add(
-                        YoutubeSheetAction(
-                            label = stringResource(R.string.ui_youtube_history_remove),
-                            icon = Icons.Rounded.DeleteOutline,
-                        ) {
-                            sheetVideo = null
-                            onRemoveHistory(video.id)
-                        },
-                    )
-                }
-            },
+            actions = youtubeVideoSheetActions(
+                inWatchLater = video.id in watchLaterIds,
+                loved = video.id in lovedIds,
+                inHistory = video.id in watchedIds,
+                onWatchLater = {
+                    sheetVideo = null
+                    onToggleWatchLater(video)
+                },
+                onDownload = {
+                    sheetVideo = null
+                    downloadTarget = video
+                },
+                onShare = {
+                    sheetVideo = null
+                    shareYoutubeVideo(context, video)
+                },
+                onNotInterested = {
+                    sheetVideo = null
+                    onIgnoreVideo(video)
+                },
+                onToggleLove = {
+                    sheetVideo = null
+                    onToggleLove(video, music)
+                },
+                onRemoveHistory = {
+                    sheetVideo = null
+                    onRemoveHistory(video.id)
+                },
+            ),
             onDismiss = { sheetVideo = null },
         )
     }

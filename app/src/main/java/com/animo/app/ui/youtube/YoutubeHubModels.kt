@@ -1,5 +1,6 @@
 package com.animo.app.ui.youtube
 
+import com.animo.app.youtube.YoutubeIgnored
 import com.animo.app.youtube.YoutubeVideo
 
 /** The Videos home chips. [query] is what the chip searches; [ALL] is the mixed feed instead. */
@@ -48,6 +49,23 @@ data class YoutubeShelf(
     /** A failed refresh keeps the rows already on screen. */
     fun failed(message: String?): YoutubeShelf = copy(loading = false, error = message.orEmpty())
 }
+
+/**
+ * Removes ignored videos from every feed surface (shelves, results). The saved lists — Love,
+ * Watch later and History — deliberately keep them: the viewer chose to keep those.
+ */
+fun YoutubeUiState.withoutIgnored(ids: Set<String>): YoutubeUiState {
+    if (ids.isEmpty()) return this
+    return copy(
+        videoShelves = videoShelves.mapValues { (_, shelf) -> shelf.withoutIgnored(ids) },
+        musicShelves = musicShelves.mapValues { (_, shelf) -> shelf.withoutIgnored(ids) },
+        subsShelf = subsShelf.withoutIgnored(ids),
+        results = YoutubeIgnored.filter(results, ids),
+    )
+}
+
+private fun YoutubeShelf.withoutIgnored(ids: Set<String>): YoutubeShelf =
+    if (items.isEmpty()) this else copy(items = YoutubeIgnored.filter(items, ids))
 
 object YoutubeFeedMixer {
 

@@ -34,4 +34,6 @@
     <string name="ui_youtube_love_videos_empty_body">Videos you love show up here. Tap the heart on a video, or pick Add to Love from its menu.</string>
     <string name="ui_youtube_love_music_empty_title">No loved songs yet</string>
     <string name="ui_youtube_love_music_empty_body">Songs loved in Music mode show up here. Tap the heart on a song, or pick Add to Love from its menu.</string>
+    <string name="ui_youtube_watch_later_empty_title">No saved videos yet</string>
+    <string name="ui_youtube_watch_later_empty_body">Open the ⋮ menu on a video and pick Watch later to keep it here.</string>
 </resources>

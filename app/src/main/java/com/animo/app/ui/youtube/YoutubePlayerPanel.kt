@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -73,6 +74,9 @@ internal fun YoutubePlayerPanel(
     onToggleBackgroundPlay: () -> Unit,
     onToggleSubscribed: () -> Unit,
     onToggleLoved: () -> Unit,
+    onToggleLovedVideo: (YoutubeVideo) -> Unit,
+    onToggleWatchLater: (YoutubeVideo) -> Unit,
+    onIgnoreVideo: (YoutubeVideo) -> Unit,
     onOpenSettings: () -> Unit,
     onPlayVideo: (YoutubeVideo) -> Unit,
     onRetry: () -> Unit,
@@ -82,8 +86,17 @@ internal fun YoutubePlayerPanel(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var downloadOpen by rememberSaveable(state.videoId) { mutableStateOf(false) }
+    var sheetVideo by rememberSaveable(stateSaver = youtubeVideoSaver) {
+        mutableStateOf<YoutubeVideo?>(null)
+    }
+    var sheetDownload by rememberSaveable(stateSaver = youtubeVideoSaver) {
+        mutableStateOf<YoutubeVideo?>(null)
+    }
     if (downloadOpen) {
         YoutubeDownloadSheet(video = state.asVideo(), onDismiss = { downloadOpen = false })
+    }
+    sheetDownload?.let { video ->
+        YoutubeDownloadSheet(video = video, onDismiss = { sheetDownload = null })
     }
     LazyColumn(
         modifier = modifier,
@@ -230,11 +243,51 @@ internal fun YoutubePlayerPanel(
         }
         items(items = state.related, key = { "video-${it.id}" }) { video ->
             if (state.audioOnly) {
-                YoutubeVideoRow(video = video, onClick = { onPlayVideo(video) }, square = true)
+                YoutubeVideoRow(
+                    video = video,
+                    onClick = { onPlayVideo(video) },
+                    square = true,
+                    onMore = { sheetVideo = video },
+                )
             } else {
-                UpNextCard(video = video, onClick = { onPlayVideo(video) })
+                UpNextCard(
+                    video = video,
+                    onClick = { onPlayVideo(video) },
+                    onMore = { sheetVideo = video },
+                )
             }
         }
+    }
+    sheetVideo?.let { video ->
+        YoutubeActionSheet(
+            title = video.title,
+            actions = youtubeVideoSheetActions(
+                inWatchLater = video.id in state.watchLaterIds,
+                loved = video.id in state.lovedIds,
+                inHistory = false,
+                onWatchLater = {
+                    sheetVideo = null
+                    onToggleWatchLater(video)
+                },
+                onDownload = {
+                    sheetVideo = null
+                    sheetDownload = video
+                },
+                onShare = {
+                    sheetVideo = null
+                    shareYoutubeVideo(context, video)
+                },
+                onNotInterested = {
+                    sheetVideo = null
+                    onIgnoreVideo(video)
+                },
+                onToggleLove = {
+                    sheetVideo = null
+                    onToggleLovedVideo(video)
+                },
+            ),
+            onDismiss = { sheetVideo = null },
+        )
     }
 }
 
@@ -340,7 +393,7 @@ private fun ActionPill(
 }
 
 @Composable
-private fun UpNextCard(video: YoutubeVideo, onClick: () -> Unit) {
+private fun UpNextCard(video: YoutubeVideo, onClick: () -> Unit, onMore: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
@@ -367,7 +420,7 @@ private fun UpNextCard(video: YoutubeVideo, onClick: () -> Unit) {
                     .padding(8.dp),
             )
         }
-        Row(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) {
+        Row(modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp)) {
             val channel = video.channelName.orEmpty()
             YoutubeAvatar(
                 url = null,
@@ -389,6 +442,13 @@ private fun UpNextCard(video: YoutubeVideo, onClick: () -> Unit) {
                     color = colors.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onMore) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.ui_youtube_more_actions),
+                    tint = colors.onSurfaceVariant,
                 )
             }
         }

@@ -10,8 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.NotInterested
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.WatchLater
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -143,6 +148,68 @@ internal fun youtubeLoveAction(loved: Boolean, onClick: () -> Unit) = YoutubeShe
     icon = if (loved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
     onClick = onClick,
 )
+
+/**
+ * The "More actions" rows for one video, in the YouTube app's order: Watch later, Download,
+ * Share, Not interested, Love, and — for a video in the watch history — Remove from watch
+ * history. Callers close their sheet inside the callbacks.
+ */
+@Composable
+internal fun youtubeVideoSheetActions(
+    inWatchLater: Boolean,
+    loved: Boolean,
+    inHistory: Boolean,
+    onWatchLater: () -> Unit,
+    onDownload: () -> Unit,
+    onShare: () -> Unit,
+    onToggleLove: () -> Unit,
+    onNotInterested: (() -> Unit)? = null,
+    onRemoveHistory: (() -> Unit)? = null,
+): List<YoutubeSheetAction> = buildList {
+    add(
+        YoutubeSheetAction(
+            label = stringResource(
+                if (inWatchLater) R.string.ui_youtube_watch_later_remove
+                else R.string.ui_youtube_watch_later_add,
+            ),
+            icon = Icons.Rounded.WatchLater,
+            onClick = onWatchLater,
+        ),
+    )
+    add(
+        YoutubeSheetAction(
+            label = stringResource(R.string.ui_youtube_dl_action),
+            icon = Icons.Rounded.Download,
+            onClick = onDownload,
+        ),
+    )
+    add(
+        YoutubeSheetAction(
+            label = stringResource(R.string.ui_youtube_share),
+            icon = Icons.Rounded.Share,
+            onClick = onShare,
+        ),
+    )
+    if (onNotInterested != null) {
+        add(
+            YoutubeSheetAction(
+                label = stringResource(R.string.ui_youtube_not_interested),
+                icon = Icons.Rounded.NotInterested,
+                onClick = onNotInterested,
+            ),
+        )
+    }
+    add(youtubeLoveAction(loved = loved, onClick = onToggleLove))
+    if (inHistory && onRemoveHistory != null) {
+        add(
+            YoutubeSheetAction(
+                label = stringResource(R.string.ui_youtube_history_remove),
+                icon = Icons.Rounded.DeleteOutline,
+                onClick = onRemoveHistory,
+            ),
+        )
+    }
+}
 
 /** Share one video through the system chooser — the same sheet the YouTube app opens. */
 internal fun shareYoutubeVideo(context: Context, video: YoutubeVideo) {
