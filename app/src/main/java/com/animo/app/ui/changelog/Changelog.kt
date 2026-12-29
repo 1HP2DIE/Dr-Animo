@@ -28,6 +28,31 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.18.0",
+            date = "29 Dec 2026",
+            headline = "The YouTube hub now looks and works like the YouTube app — history page, recent searches and suggestions, a mini player, a Love list and offline downloads — and downloads let you choose where to save and which server to use.",
+            changes = listOf(
+                Change(ChangeKind.NEW, "A rebuilt YouTube hub with a big featured card and a two-column grid, New badges and durations, and its own Home / Videos / Music / Subscriptions / Love bar"),
+                Change(ChangeKind.NEW, "A full YouTube History page: Today and Yesterday groups, All / Watching / Watched chips, search inside history, Share and Remove from the ⋮ menu, and clear-all with a confirmation"),
+                Change(ChangeKind.NEW, "Search in YouTube remembers your recent searches and completes what you type, with a fill arrow that copies a suggestion into the box"),
+                Change(ChangeKind.NEW, "A mini player keeps the YouTube video docked at the bottom of the hub while you browse"),
+                Change(ChangeKind.NEW, "A Love list: heart a video or song from the player or the ⋮ menu, and find them again under Love with Videos and Music filters"),
+                Change(ChangeKind.NEW, "Download YouTube videos up to 1080p or audio only as M4A to watch offline — with pause, resume, retry, live progress and a finished notification"),
+                Change(ChangeKind.NEW, "YouTube downloads sit on the Downloads page beside downloaded episodes and count towards the same storage total"),
+                Change(ChangeKind.NEW, "Home chips for video categories and music moods — Gaming, News, Movies, Cricket, Comedy, Technology, and moods like Relax, Workout, Party and Bollywood"),
+                Change(ChangeKind.NEW, "Episode downloads let you choose the save folder, the best server, the quality and Sub or Dub before starting"),
+                Change(ChangeKind.IMPROVED, "A failed Up next switch shows its message and a Retry button right over the video in landscape too, and loading shows a progress bar"),
+                Change(ChangeKind.IMPROVED, "Search results in YouTube show the channel avatar, and the ⋮ menu offers Download and Add to Love"),
+                Change(ChangeKind.FIXED, "A YouTube download that was running when the app closed now carries on instead of quietly pausing for good"),
+                Change(ChangeKind.FIXED, "A mismatched or partial network reply can no longer corrupt a YouTube download; the part is fetched again"),
+                Change(ChangeKind.FIXED, "Pause and delete on a YouTube download respond right away even while a large file is being saved"),
+                Change(ChangeKind.FIXED, "Watching a downloaded YouTube video now records it in History and Continue watching"),
+                Change(ChangeKind.FIXED, "The notification's Previous button no longer skips past the player when pressed quickly, and Next with nothing queued no longer jumps 10 seconds ahead"),
+                Change(ChangeKind.FIXED, "The background-play switch, Up next and Previous during a switch, and the sleep timer's screen-on state now behave reliably"),
+                Change(ChangeKind.FIXED, "Your Love list and YouTube download list survive storage hiccups instead of losing saved items"),
+            ),
+        ),
+        Release(
             version = "1.17.0",
             date = "28 Dec 2026",
             headline = "Series episodes play the right season again, and a saved player link that had expired now refreshes itself instead of playing from another server.",
