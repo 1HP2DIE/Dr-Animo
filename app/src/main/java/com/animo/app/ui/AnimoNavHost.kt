@@ -4,12 +4,14 @@ import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.animo.app.domain.model.AudioTrack
@@ -26,8 +28,12 @@ import com.animo.app.ui.shell.MainScaffold
 import com.animo.app.ui.shell.openGenre
 import com.animo.app.ui.shell.openTopLevel
 import com.animo.app.ui.youtube.YouTubePlayerScreen
+import com.animo.app.ui.youtube.WithYoutubeMiniPlayer
 import com.animo.app.ui.youtube.YouTubeScreen
 import com.animo.app.ui.youtube.YoutubeChannelScreen
+import com.animo.app.ui.youtube.YoutubePlayerUiState
+import com.animo.app.ui.youtube.YoutubeSessionEffects
+import com.animo.app.ui.youtube.YoutubeSessionHolder
 import com.animo.app.ui.youtube.YoutubeVerifyScreen
 import com.animo.app.ui.theme.AnimoAppTheme
 import com.animo.app.ui.theme.LocalThemePreference
@@ -161,6 +167,19 @@ fun AnimoNavHost(
 
     AnimoAppTheme(themePreference) {
         CompositionLocalProvider(LocalThemePreference provides themePreference) {
+            val backStackEntry by navController.currentBackStackEntryAsState()
+            YoutubeSessionEffects(route = backStackEntry?.destination?.route)
+            val expandYoutube: (YoutubePlayerUiState) -> Unit = { playing ->
+                YoutubeSessionHolder.expand()
+                navController.navigate(
+                    Routes.youtubePlay(
+                        videoId = playing.videoId,
+                        title = playing.title,
+                        channel = playing.channelName,
+                        audioOnly = playing.audioOnly,
+                    ),
+                ) { launchSingleTop = true }
+            }
             MainScaffold(navController = navController, modifier = modifier) { openDrawer ->
                 NavHost(
                     navController = navController,
@@ -304,6 +323,16 @@ fun AnimoNavHost(
                             onPlay = { animeId, episodeId, audio ->
                                 navController.navigate(Routes.watch(animeId, episodeId, audio))
                             },
+                            onPlayYoutube = { download ->
+                                navController.navigate(
+                                    Routes.youtubePlay(
+                                        videoId = download.videoId,
+                                        title = download.title,
+                                        channel = download.channelName,
+                                        audioOnly = download.isAudio,
+                                    ),
+                                )
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -350,11 +379,13 @@ fun AnimoNavHost(
                     }
 
                     composable(Routes.YOUTUBE) {
+                        // The hub docks the mini player itself, between its pages and its own bar.
                         YouTubeScreen(
                             onOpenChannel = { channel ->
                                 navController.navigate(Routes.youtubeChannel(channel.id))
                             },
                             onPlay = { video, audioOnly ->
+                                YoutubeSessionHolder.hint(video)
                                 navController.navigate(
                                     Routes.youtubePlay(
                                         videoId = video.id,
@@ -365,6 +396,7 @@ fun AnimoNavHost(
                                 )
                             },
                             onResume = { video, positionMs ->
+                                YoutubeSessionHolder.hint(video)
                                 navController.navigate(
                                     Routes.youtubePlay(
                                         videoId = video.id,
@@ -375,8 +407,8 @@ fun AnimoNavHost(
                                     ),
                                 )
                             },
+                            onExpandPlayer = expandYoutube,
                             onOpenDrawer = openDrawer,
-                            modifier = Modifier.fillMaxSize(),
                         )
                     }
 
@@ -388,21 +420,24 @@ fun AnimoNavHost(
                     ) { entry ->
                         val channelId = entry.arguments?.getString(ARG_CHANNEL_ID)
                             ?: return@composable
-                        YoutubeChannelScreen(
-                            channelId = channelId,
-                            onBack = { navController.backIfResumed() },
-                            onPlay = { video ->
-                                navController.navigate(
-                                    Routes.youtubePlay(
-                                        videoId = video.id,
-                                        title = video.title,
-                                        channel = video.channelName,
-                                        audioOnly = false,
-                                    ),
-                                )
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        WithYoutubeMiniPlayer(onExpand = expandYoutube) { contentModifier ->
+                            YoutubeChannelScreen(
+                                channelId = channelId,
+                                onBack = { navController.backIfResumed() },
+                                onPlay = { video ->
+                                    YoutubeSessionHolder.hint(video)
+                                    navController.navigate(
+                                        Routes.youtubePlay(
+                                            videoId = video.id,
+                                            title = video.title,
+                                            channel = video.channelName,
+                                            audioOnly = false,
+                                        ),
+                                    )
+                                },
+                                modifier = contentModifier,
+                            )
+                        }
                     }
 
                     composable(
@@ -437,21 +472,12 @@ fun AnimoNavHost(
                             audioOnly = arguments.getBoolean(ARG_AUDIO_ONLY),
                             title = title,
                             channel = arguments.getString(ARG_CHANNEL_NAME).orEmpty(),
+                            requestKey = entry.id,
                             startMs = arguments.getLong(ARG_START_MS),
                             onBack = { navController.backIfResumed() },
                             onPrevious = { navController.popBackStack() },
                             onVerify = {
                                 navController.navigate(Routes.youtubeVerify(videoId, title))
-                            },
-                            onPlayRelated = { video ->
-                                navController.navigate(
-                                    Routes.youtubePlay(
-                                        videoId = video.id,
-                                        title = video.title,
-                                        channel = video.channelName,
-                                        audioOnly = false,
-                                    ),
-                                )
                             },
                             modifier = Modifier.fillMaxSize(),
                         )

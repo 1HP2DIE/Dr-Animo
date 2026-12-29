@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,8 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.animo.app.R
 import com.animo.app.youtube.YoutubeVideo
 
 /** One row inside the shared "More actions" sheet: icon + label, like the YouTube app. */
@@ -85,6 +90,14 @@ internal fun YoutubeActionSheet(
         }
     }
 }
+
+/** The "Add to Love" / "Remove from Love" row of the sheet. */
+@Composable
+internal fun youtubeLoveAction(loved: Boolean, onClick: () -> Unit) = YoutubeSheetAction(
+    label = stringResource(if (loved) R.string.ui_youtube_love_remove else R.string.ui_youtube_love_add),
+    icon = if (loved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+    onClick = onClick,
+)
 
 /** Share one video through the system chooser — the same sheet the YouTube app opens. */
 internal fun shareYoutubeVideo(context: Context, video: YoutubeVideo) {

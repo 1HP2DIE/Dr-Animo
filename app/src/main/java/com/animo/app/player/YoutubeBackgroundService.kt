@@ -22,8 +22,8 @@ import com.animo.app.R
 /**
  * Background playback + media controller notification for the YouTube player.
  *
- * The ExoPlayer stays owned by `YouTubePlayerScreen` (single-screen quality swaps, gestures,
- * resume); [YoutubePlaybackBridge] links this foreground service to that live player. The
+ * The ExoPlayer is owned by `YoutubeSession`, which outlives the player page;
+ * [YoutubePlaybackBridge] links this foreground service to that live player. The
  * MediaSessionCompat drives the notification's play/pause, previous/next, ±10 s buttons and the
  * system seek bar; the service keeps the process foreground and refreshes the session position so
  * the seek bar tracks playback.

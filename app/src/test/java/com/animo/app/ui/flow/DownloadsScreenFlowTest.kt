@@ -96,7 +96,7 @@ class DownloadsScreenFlowTest {
 
         compose.onNodeWithText("Downloads").assertIsDisplayed()
         compose.onNodeWithText("No downloads yet").assertIsDisplayed()
-        compose.onNodeWithText("Tap the download button on any episode to watch it offline").assertIsDisplayed()
+        compose.onNodeWithText("Download an episode, or a YouTube video or song, to watch it offline").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
 
         assertEquals(1, backs)

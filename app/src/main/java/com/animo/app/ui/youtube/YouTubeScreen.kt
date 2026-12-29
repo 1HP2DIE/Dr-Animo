@@ -6,28 +6,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthWest
@@ -37,27 +38,28 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -82,19 +84,21 @@ import com.animo.app.ui.shell.AnimoTopBar
 import com.animo.app.youtube.YoutubeChannel
 import com.animo.app.youtube.YoutubePreferences
 import com.animo.app.youtube.YoutubeVideo
-import com.animo.app.youtube.YoutubeWatchProgress
 
 /**
- * YouTube hub: search videos, search music (YouTube Music) and manage subscribed channels.
+ * YouTube hub: Home, Videos, Music, Subs and Love behind its own bottom bar, with Search and
+ * History opening from the top bar and channel management from Subs.
  *
  * Rows open the native player — music rows open it in audio-only mode. Channels are added by
  * pasting a link / `@handle` / `UC…` id (resolved directly) or by typing a name (channel search).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun YouTubeScreen(
     onOpenChannel: (YoutubeChannel) -> Unit,
     onPlay: (video: YoutubeVideo, audioOnly: Boolean) -> Unit,
     onResume: (video: YoutubeVideo, positionMs: Long) -> Unit,
+    onExpandPlayer: (YoutubePlayerUiState) -> Unit,
     onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -104,39 +108,57 @@ fun YouTubeScreen(
     val factory = remember(client, prefs) { youtubeViewModelFactory(client, prefs) }
     val viewModel: YoutubeViewModel = viewModel(factory = factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Above a keyboard the bar would only eat the little room the page has left.
+    val keyboardOpen = WindowInsets.isImeVisible
 
-    YouTubeScreenContent(
-        state = state,
-        onTabChange = viewModel::onTabChange,
-        onQueryChange = viewModel::onQueryChange,
-        onSearch = viewModel::search,
-        onPickSuggestion = viewModel::pickSuggestion,
-        onFillSuggestion = viewModel::fillSuggestion,
-        onRemoveRecentSearch = viewModel::removeRecentSearch,
-        onClearRecentSearches = viewModel::clearRecentSearches,
-        onOpenHistory = viewModel::openHistory,
-        onCloseHistory = viewModel::closeHistory,
-        onAddInputChange = viewModel::onAddInputChange,
-        onAddChannel = viewModel::addChannel,
-        onSubscribe = viewModel::subscribe,
-        onUnsubscribe = viewModel::unsubscribe,
-        onOpenChannel = onOpenChannel,
-        onPlay = { video, audioOnly ->
-            viewModel.rememberQuery()
-            onPlay(video, audioOnly)
-        },
-        onResume = { video, positionMs ->
-            viewModel.rememberQuery()
-            onResume(video, positionMs)
-        },
-        onRemoveHistory = viewModel::removeHistory,
-        onClearHistory = viewModel::clearHistory,
-        onRefreshHome = { viewModel.loadHome(force = true) },
-        onOpenDrawer = onOpenDrawer,
+    WithYoutubeMiniPlayer(
+        onExpand = onExpandPlayer,
         modifier = modifier,
-    )
+        bottomBar = if (keyboardOpen) {
+            null
+        } else {
+            { YoutubeHubBar(selected = state.tab, onSelect = viewModel::onTabChange) }
+        },
+    ) { contentModifier ->
+        YouTubeScreenContent(
+            state = state,
+            onTabChange = viewModel::onTabChange,
+            onQueryChange = viewModel::onQueryChange,
+            onSearch = viewModel::search,
+            onPickSuggestion = viewModel::pickSuggestion,
+            onFillSuggestion = viewModel::fillSuggestion,
+            onRemoveRecentSearch = viewModel::removeRecentSearch,
+            onClearRecentSearches = viewModel::clearRecentSearches,
+            onOpenSearch = viewModel::openSearch,
+            onOpenChannels = viewModel::openChannels,
+            onOpenHistory = viewModel::openHistory,
+            onClosePage = viewModel::closePage,
+            onCategoryChange = viewModel::onCategoryChange,
+            onMoodChange = viewModel::onMoodChange,
+            onAddInputChange = viewModel::onAddInputChange,
+            onAddChannel = viewModel::addChannel,
+            onSubscribe = viewModel::subscribe,
+            onUnsubscribe = viewModel::unsubscribe,
+            onOpenChannel = onOpenChannel,
+            onPlay = { video, audioOnly ->
+                viewModel.rememberQuery()
+                onPlay(video, audioOnly)
+            },
+            onResume = { video, positionMs ->
+                viewModel.rememberQuery()
+                onResume(video, positionMs)
+            },
+            onRemoveHistory = viewModel::removeHistory,
+            onClearHistory = viewModel::clearHistory,
+            onRefreshHome = viewModel::refreshHome,
+            onToggleLove = viewModel::toggleLoved,
+            onOpenDrawer = onOpenDrawer,
+            modifier = contentModifier,
+        )
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun YouTubeScreenContent(
     state: YoutubeUiState,
@@ -154,28 +176,43 @@ internal fun YouTubeScreenContent(
     onFillSuggestion: (String) -> Unit = onQueryChange,
     onRemoveRecentSearch: (String) -> Unit = {},
     onClearRecentSearches: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onOpenChannels: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
-    onCloseHistory: () -> Unit = {},
+    onClosePage: () -> Unit = {},
+    onCategoryChange: (YoutubeCategory) -> Unit = {},
+    onMoodChange: (YoutubeMood) -> Unit = {},
     onRemoveHistory: (String) -> Unit = {},
     onClearHistory: () -> Unit = {},
     onRefreshHome: () -> Unit = {},
+    onToggleLove: (YoutubeVideo, Boolean) -> Unit = { _, _ -> },
     onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     // The ⋮ sheet on a hub row: Share always, plus Remove from watch history for a watched video.
-    var sheetVideo by remember { mutableStateOf<YoutubeVideo?>(null) }
+    // The flag says whether it is a song, which the love list remembers.
+    var sheetTarget by remember { mutableStateOf<Pair<YoutubeVideo, Boolean>?>(null) }
+    var downloadTarget by remember { mutableStateOf<YoutubeVideo?>(null) }
+    val lovedIds = remember(state.loved) { state.loved.map { it.video.id }.toSet() }
     val watchedIds = remember(state.history) { state.history.map { it.video.id }.toSet() }
+    // Keeps each home's scroll position while a sub-page covers it.
+    val homeStates = rememberSaveableStateHolder()
 
-    BackHandler(enabled = state.historyOpen) { onCloseHistory() }
+    // Back leaves a sub-page first, then returns to the Home tab, then leaves YouTube.
+    BackHandler(enabled = state.page != YoutubeHubPage.HOME || state.tab != YoutubeTab.HOME) {
+        if (state.page != YoutubeHubPage.HOME) onClosePage() else onTabChange(YoutubeTab.HOME)
+    }
 
-    if (state.historyOpen) {
+    if (state.page == YoutubeHubPage.HISTORY) {
         YoutubeHistoryScreen(
             history = state.history,
-            onBack = onCloseHistory,
+            onBack = onClosePage,
             onWatch = { item -> onResume(item.video, if (item.resumable) item.positionMs else 0L) },
             onRemove = onRemoveHistory,
             onClearAll = onClearHistory,
+            lovedIds = lovedIds,
+            onToggleLove = { video -> onToggleLove(video, false) },
             modifier = modifier,
         )
     } else {
@@ -183,93 +220,101 @@ internal fun YouTubeScreenContent(
             modifier = modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                AnimoTopBar(
-                    title = stringResource(R.string.ui_youtube_title),
-                    onOpenDrawer = onOpenDrawer,
-                )
+                when (state.page) {
+                    YoutubeHubPage.SEARCH -> SearchTopBar(
+                        state = state,
+                        onQueryChange = onQueryChange,
+                        onSearch = onSearch,
+                        onBack = onClosePage,
+                    )
+                    YoutubeHubPage.CHANNELS -> TopAppBar(
+                        title = { Text(stringResource(R.string.ui_youtube_hub_channels)) },
+                        navigationIcon = { BackButton(onClick = onClosePage) },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    )
+                    else -> AnimoTopBar(
+                        title = stringResource(R.string.ui_youtube_title),
+                        onOpenDrawer = onOpenDrawer,
+                        actions = {
+                            TopBarAction(Icons.Rounded.Search, R.string.ui_action_search, onOpenSearch)
+                            TopBarAction(
+                                Icons.Rounded.History,
+                                R.string.ui_youtube_history_title,
+                                onOpenHistory,
+                            )
+                        },
+                    )
+                }
             },
         ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                ) {
-                    YoutubeTab.entries.forEachIndexed { index, tab ->
-                        SegmentedButton(
-                            selected = state.tab == tab,
-                            onClick = { onTabChange(tab) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = YoutubeTab.entries.size,
-                            ),
-                            label = { Text(text = youtubeTabLabel(tab)) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                if (state.tab == YoutubeTab.HOME) {
-                    HomeTab(
-                        state = state,
-                        onResume = onResume,
-                        onOpenHistory = onOpenHistory,
-                        onMore = { video -> sheetVideo = video },
-                        onRefreshHome = onRefreshHome,
-                        onPlay = onPlay,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else if (state.tab == YoutubeTab.CHANNELS) {
-                    ChannelsTab(
-                        state = state,
-                        onAddInputChange = onAddInputChange,
-                        onAddChannel = onAddChannel,
-                        onSubscribe = onSubscribe,
-                        onUnsubscribe = onUnsubscribe,
-                        onOpenChannel = onOpenChannel,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    val musicMode = state.tab == YoutubeTab.MUSIC
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        SearchField(
-                            value = state.query,
-                            onValueChange = onQueryChange,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            placeholder = stringResource(
-                                if (musicMode) R.string.ui_youtube_search_music
-                                else R.string.ui_youtube_search_videos,
-                            ),
-                            onSearch = onSearch,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        when {
-                            state.query.isBlank() && state.recentSearches.isNotEmpty() -> RecentSearchesPane(
-                                searches = state.recentSearches,
-                                onPick = onPickSuggestion,
-                                onRemove = onRemoveRecentSearch,
-                                onClear = onClearRecentSearches,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            state.query.isNotBlank() && !state.queryCommitted &&
-                                state.suggestions.isNotEmpty() -> SuggestionsPane(
-                                query = state.query,
-                                suggestions = state.suggestions,
-                                onPick = onPickSuggestion,
-                                onFill = onFillSuggestion,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            else -> VideoResults(
+            val pageModifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+            when (state.page) {
+                YoutubeHubPage.SEARCH -> SearchPage(
+                    state = state,
+                    onSearch = onSearch,
+                    onPickSuggestion = onPickSuggestion,
+                    onFillSuggestion = onFillSuggestion,
+                    onRemoveRecentSearch = onRemoveRecentSearch,
+                    onClearRecentSearches = onClearRecentSearches,
+                    onPlay = onPlay,
+                    onMore = { video -> sheetTarget = video to (state.tab == YoutubeTab.MUSIC) },
+                    modifier = pageModifier,
+                )
+                YoutubeHubPage.CHANNELS -> ChannelsTab(
+                    state = state,
+                    onAddInputChange = onAddInputChange,
+                    onAddChannel = onAddChannel,
+                    onSubscribe = onSubscribe,
+                    onUnsubscribe = onUnsubscribe,
+                    onOpenChannel = onOpenChannel,
+                    modifier = pageModifier,
+                )
+                else -> Box(modifier = pageModifier) {
+                    homeStates.SaveableStateProvider(state.tab.name) {
+                        when (state.tab) {
+                            YoutubeTab.HOME -> YoutubeFeedHome(
                                 state = state,
-                                musicMode = musicMode,
-                                onRetry = onSearch,
-                                onPlay = { video -> onPlay(video, musicMode) },
-                                onMore = { video -> sheetVideo = video },
+                                onPlay = { video -> onPlay(video, false) },
+                                onResume = onResume,
+                                onMore = { video -> sheetTarget = video to false },
+                                onOpenHistory = onOpenHistory,
+                                onRefresh = onRefreshHome,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            YoutubeTab.VIDEOS -> YoutubeVideoHome(
+                                state = state,
+                                onCategoryChange = onCategoryChange,
+                                onPlay = { video -> onPlay(video, false) },
+                                onMore = { video -> sheetTarget = video to false },
+                                onRefresh = onRefreshHome,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            YoutubeTab.MUSIC -> YoutubeMusicHome(
+                                state = state,
+                                onMoodChange = onMoodChange,
+                                onPlay = { video -> onPlay(video, true) },
+                                onMore = { video -> sheetTarget = video to true },
+                                onRefresh = onRefreshHome,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            YoutubeTab.SUBS -> YoutubeSubsHome(
+                                state = state,
+                                onOpenChannel = onOpenChannel,
+                                onManageChannels = onOpenChannels,
+                                onPlay = { video -> onPlay(video, false) },
+                                onMore = { video -> sheetTarget = video to false },
+                                onRefresh = onRefreshHome,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            YoutubeTab.LOVE -> YoutubeLoveHome(
+                                items = state.loved,
+                                onPlay = { item -> onPlay(item.video, item.music) },
+                                onMore = { item -> sheetTarget = item.video to item.music },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -277,293 +322,144 @@ internal fun YouTubeScreenContent(
                 }
             }
         }
+    }
 
-        sheetVideo?.let { video ->
-            YoutubeActionSheet(
-                title = video.title,
-                actions = buildList {
+    sheetTarget?.let { (video, music) ->
+        YoutubeActionSheet(
+            title = video.title,
+            actions = buildList {
+                add(
+                    YoutubeSheetAction(
+                        label = stringResource(R.string.ui_youtube_share),
+                        icon = Icons.Rounded.Share,
+                    ) {
+                        sheetTarget = null
+                        shareYoutubeVideo(context, video)
+                    },
+                )
+                add(
+                    YoutubeSheetAction(
+                        label = stringResource(R.string.ui_youtube_dl_action),
+                        icon = Icons.Rounded.Download,
+                    ) {
+                        sheetTarget = null
+                        downloadTarget = video
+                    },
+                )
+                add(
+                    youtubeLoveAction(loved = video.id in lovedIds) {
+                        sheetTarget = null
+                        onToggleLove(video, music)
+                    },
+                )
+                if (video.id in watchedIds) {
                     add(
                         YoutubeSheetAction(
-                            label = stringResource(R.string.ui_youtube_share),
-                            icon = Icons.Rounded.Share,
+                            label = stringResource(R.string.ui_youtube_history_remove),
+                            icon = Icons.Rounded.DeleteOutline,
                         ) {
-                            sheetVideo = null
-                            shareYoutubeVideo(context, video)
+                            sheetTarget = null
+                            onRemoveHistory(video.id)
                         },
                     )
-                    if (video.id in watchedIds) {
-                        add(
-                            YoutubeSheetAction(
-                                label = stringResource(R.string.ui_youtube_history_remove),
-                                icon = Icons.Rounded.DeleteOutline,
-                            ) {
-                                sheetVideo = null
-                                onRemoveHistory(video.id)
-                            },
-                        )
-                    }
-                },
-                onDismiss = { sheetVideo = null },
-            )
-        }
-    }
-}
-
-@Composable
-private fun youtubeTabLabel(tab: YoutubeTab): String = stringResource(
-    when (tab) {
-        YoutubeTab.HOME -> R.string.ui_youtube_tab_home
-        YoutubeTab.VIDEOS -> R.string.ui_youtube_tab_videos
-        YoutubeTab.MUSIC -> R.string.ui_youtube_tab_music
-        YoutubeTab.CHANNELS -> R.string.ui_youtube_tab_channels
-    },
-)
-
-@Composable
-private fun HomeTab(
-    state: YoutubeUiState,
-    onResume: (YoutubeVideo, Long) -> Unit,
-    onOpenHistory: () -> Unit,
-    onMore: (YoutubeVideo) -> Unit,
-    onRefreshHome: () -> Unit,
-    onPlay: (YoutubeVideo, Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Ages ("2h ago") are composed once per history change, not re-ticked every second.
-    val nowMs = remember(state.history) { System.currentTimeMillis() }
-    val feed = state.feed
-    val hero = feed.firstOrNull()
-    val rest = feed.drop(1)
-
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        if (state.continueWatching.isNotEmpty()) {
-            item(key = "continue-header", span = { GridItemSpan(maxLineSpan) }) {
-                SectionHeader(
-                    title = stringResource(R.string.ui_youtube_continue_watching),
-                    modifier = Modifier.padding(top = 2.dp, bottom = 0.dp),
-                )
-            }
-            item(key = "continue-rail", span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(
-                    contentPadding = PaddingValues(end = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(items = state.continueWatching, key = { "continue-${it.video.id}" }) { item ->
-                        ContinueWatchingCard(
-                            item = item,
-                            onClick = { onResume(item.video, item.positionMs) },
-                        )
-                    }
                 }
-            }
-        }
-
-        if (state.recent.isNotEmpty()) {
-            item(key = "recent-header", span = { GridItemSpan(maxLineSpan) }) {
-                SectionHeader(
-                    title = stringResource(R.string.ui_youtube_recent),
-                    actionLabel = stringResource(R.string.ui_youtube_see_all),
-                    onAction = onOpenHistory,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 0.dp),
-                )
-            }
-            gridItems(
-                items = state.recent.take(3),
-                key = { "recent-${it.video.id}" },
-                span = { GridItemSpan(maxLineSpan) },
-            ) { item ->
-                YoutubeHistoryRow(
-                    item = item,
-                    nowMs = nowMs,
-                    onClick = {
-                        onResume(item.video, if (item.resumable) item.positionMs else 0L)
-                    },
-                    onMore = { onMore(item.video) },
-                )
-            }
-        }
-
-        item(key = "feed-header", span = { GridItemSpan(maxLineSpan) }) {
-            val title = when (state.feedSource) {
-                YoutubeFeedSource.CHANNELS -> stringResource(R.string.ui_youtube_feed_channels)
-                YoutubeFeedSource.RELATED -> stringResource(R.string.ui_youtube_feed_related)
-                YoutubeFeedSource.TRENDING -> stringResource(R.string.ui_youtube_feed_trending)
-                null -> stringResource(R.string.ui_youtube_feed_suggested)
-            }
-            SectionHeader(
-                title = title,
-                actionLabel = stringResource(R.string.ui_youtube_refresh),
-                onAction = onRefreshHome,
-                modifier = Modifier.padding(top = 2.dp, bottom = 0.dp),
-            )
-        }
-
-        when {
-            state.feedLoading && feed.isEmpty() -> item(
-                key = "feed-loading",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                LoadingState(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp),
-                    label = stringResource(R.string.ui_youtube_loading),
-                )
-            }
-            state.feedError != null && feed.isEmpty() && state.history.isEmpty() -> item(
-                key = "feed-error",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                ErrorState(
-                    message = state.feedError,
-                    onRetry = onRefreshHome,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                )
-            }
-            state.feedError != null && feed.isEmpty() -> item(
-                key = "feed-inline-error",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.ui_youtube_feed_failed),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onRefreshHome) {
-                        Text(stringResource(R.string.ui_youtube_player_retry))
-                    }
-                }
-            }
-            feed.isEmpty() && !state.feedLoading && state.feedLoaded -> item(
-                key = "feed-empty",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                EmptyState(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                    title = stringResource(R.string.ui_youtube_empty_title),
-                    body = stringResource(R.string.ui_youtube_empty_videos_body),
-                    icon = Icons.Rounded.PlayCircle,
-                )
-            }
-            else -> {
-                if (state.feedLoading) {
-                    item(key = "feed-refreshing", span = { GridItemSpan(maxLineSpan) }) {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                        )
-                    }
-                }
-                hero?.let { video ->
-                    item(key = "feed-hero", span = { GridItemSpan(maxLineSpan) }) {
-                        YoutubeHeroCard(
-                            video = video,
-                            onClick = { onPlay(video, false) },
-                            onMore = { onMore(video) },
-                        )
-                    }
-                }
-                gridItems(
-                    items = rest,
-                    key = { "feed-${it.id}" },
-                ) { video ->
-                    YoutubeVideoCard(
-                        video = video,
-                        onClick = { onPlay(video, false) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContinueWatchingCard(
-    item: YoutubeWatchProgress,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .width(238.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        ) {
-            if (!item.video.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = item.video.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
-            item.video.durationText?.let { duration ->
-                Text(
-                    text = duration,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xCC000000))
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                )
-            }
-            LinearProgressIndicator(
-                progress = { item.fraction },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(3.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = Color.White.copy(alpha = 0.3f),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = item.video.title,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            },
+            onDismiss = { sheetTarget = null },
         )
-        if (!item.video.channelName.isNullOrBlank()) {
-            Text(
-                text = item.video.channelName.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
+    }
+
+    downloadTarget?.let { video ->
+        YoutubeDownloadSheet(video = video, onDismiss = { downloadTarget = null })
+    }
+}
+
+@Composable
+private fun TopBarAction(icon: ImageVector, label: Int, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(imageVector = icon, contentDescription = stringResource(label))
+    }
+}
+
+@Composable
+private fun BackButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = stringResource(R.string.ui_action_back),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+// ---------------------------------------------------------------- search mode
+
+@Composable
+private fun SearchTopBar(
+    state: YoutubeUiState,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BackButton(onClick = onBack)
+        SearchField(
+            value = state.query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.weight(1f),
+            placeholder = stringResource(
+                if (state.tab == YoutubeTab.MUSIC) R.string.ui_youtube_search_music
+                else R.string.ui_youtube_search_videos,
+            ),
+            // Coming back from the player to a finished search must not pop the keyboard.
+            autoFocus = state.query.isEmpty(),
+            onSearch = onSearch,
+        )
+    }
+}
+
+@Composable
+private fun SearchPage(
+    state: YoutubeUiState,
+    onSearch: () -> Unit,
+    onPickSuggestion: (String) -> Unit,
+    onFillSuggestion: (String) -> Unit,
+    onRemoveRecentSearch: (String) -> Unit,
+    onClearRecentSearches: () -> Unit,
+    onPlay: (YoutubeVideo, Boolean) -> Unit,
+    onMore: (YoutubeVideo) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val musicMode = state.tab == YoutubeTab.MUSIC
+    Box(modifier = modifier) {
+        when {
+            state.query.isBlank() && state.recentSearches.isNotEmpty() -> RecentSearchesPane(
+                searches = state.recentSearches,
+                onPick = onPickSuggestion,
+                onRemove = onRemoveRecentSearch,
+                onClear = onClearRecentSearches,
+                modifier = Modifier.fillMaxSize(),
+            )
+            state.query.isNotBlank() && !state.queryCommitted &&
+                state.suggestions.isNotEmpty() -> SuggestionsPane(
+                query = state.query,
+                suggestions = state.suggestions,
+                onPick = onPickSuggestion,
+                onFill = onFillSuggestion,
+                modifier = Modifier.fillMaxSize(),
+            )
+            else -> VideoResults(
+                state = state,
+                musicMode = musicMode,
+                onRetry = onSearch,
+                onPlay = { video -> onPlay(video, musicMode) },
+                onMore = onMore,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
@@ -777,204 +673,6 @@ private fun SuggestionText(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
-    )
-}
-
-// ---------------------------------------------------------------- feed cards
-
-/** The feed's first item as a full-width card: thumbnail, title, channel row, ⋮ sheet. */
-@Composable
-private fun YoutubeHeroCard(
-    video: YoutubeVideo,
-    onClick: () -> Unit,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.surfaceContainerHigh),
-        ) {
-            if (!video.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = video.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
-            if (YoutubeHistoryRules.isNew(video.publishedText)) {
-                NewBadge(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp),
-                )
-            }
-            VideoDurationPill(
-                text = video.durationText,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(10.dp),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = video.title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            YoutubeAvatar(
-                url = null,
-                title = video.channelName ?: video.title,
-                size = 34.dp,
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                video.channelName?.takeIf { it.isNotBlank() }?.let { channel ->
-                    Text(
-                        text = channel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val meta = listOfNotNull(
-                    video.viewsText?.takeIf { it.isNotBlank() },
-                    video.publishedText?.takeIf { it.isNotBlank() },
-                ).joinToString(" · ")
-                if (meta.isNotBlank()) {
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            IconButton(onClick = onMore) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.ui_youtube_more_actions),
-                    tint = colors.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-/** One 2-column grid card: 16:9 thumbnail + duration pill, two-line title, channel · views · age. */
-@Composable
-private fun YoutubeVideoCard(
-    video: YoutubeVideo,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainerHigh),
-        ) {
-            if (!video.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = video.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
-            if (YoutubeHistoryRules.isNew(video.publishedText)) {
-                NewBadge(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp),
-                )
-            }
-            VideoDurationPill(
-                text = video.durationText,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = video.title,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val meta = listOfNotNull(
-            video.channelName?.takeIf { it.isNotBlank() },
-            video.viewsText?.takeIf { it.isNotBlank() },
-            video.publishedText?.takeIf { it.isNotBlank() },
-        ).joinToString(" · ")
-        if (meta.isNotBlank()) {
-            Text(
-                text = meta,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-    }
-}
-
-/** Duration tag in the thumbnail's bottom corner. */
-@Composable
-private fun VideoDurationPill(text: String?, modifier: Modifier = Modifier) {
-    if (text.isNullOrBlank()) return
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
-        color = Color.White,
-        modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xCC000000))
-            .padding(horizontal = 4.dp, vertical = 1.dp),
-    )
-}
-
-/** The small "New" tag YouTube puts on a fresh upload's thumbnail. */
-@Composable
-private fun NewBadge(modifier: Modifier = Modifier) {
-    Text(
-        text = stringResource(R.string.ui_youtube_new_badge),
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
-        color = Color.Black,
-        modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color.White)
-            .padding(horizontal = 5.dp, vertical = 1.dp),
     )
 }
 

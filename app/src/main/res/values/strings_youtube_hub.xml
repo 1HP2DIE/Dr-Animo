@@ -1,0 +1,33 @@
+<resources>
+    <string name="ui_youtube_hub_channels">Channels</string>
+    <string name="ui_youtube_hub_load_failed">Could not load videos</string>
+    <string name="ui_youtube_hub_empty_title">Nothing here yet</string>
+    <string name="ui_youtube_hub_empty_body">Pull down to refresh.</string>
+
+    <string name="ui_youtube_category_all">All</string>
+    <string name="ui_youtube_category_gaming">Gaming</string>
+    <string name="ui_youtube_category_news">News</string>
+    <string name="ui_youtube_category_movies">Movies</string>
+    <string name="ui_youtube_category_cricket">Cricket</string>
+    <string name="ui_youtube_category_comedy">Comedy</string>
+    <string name="ui_youtube_category_technology">Technology</string>
+
+    <string name="ui_youtube_mood_quick_picks">Quick picks</string>
+    <string name="ui_youtube_mood_relax">Relax</string>
+    <string name="ui_youtube_mood_workout">Workout</string>
+    <string name="ui_youtube_mood_romance">Romance</string>
+    <string name="ui_youtube_mood_party">Party</string>
+    <string name="ui_youtube_mood_focus">Focus</string>
+    <string name="ui_youtube_mood_bollywood">Bollywood</string>
+    <string name="ui_youtube_mood_bangla">Bangla</string>
+
+    <string name="ui_youtube_tab_subs">Subs</string>
+    <string name="ui_youtube_tab_love">Love</string>
+    <string name="ui_youtube_subs_empty_body">Add channels to see their latest uploads here.</string>
+    <string name="ui_youtube_subs_add">Add channels</string>
+    <string name="ui_youtube_subs_manage">Manage channels</string>
+    <string name="ui_youtube_love_add">Add to Love</string>
+    <string name="ui_youtube_love_remove">Remove from Love</string>
+    <string name="ui_youtube_love_empty_title">Nothing loved yet</string>
+    <string name="ui_youtube_love_empty_body">Open the ⋮ menu on a video or song and pick Add to Love, or tap the heart on the player.</string>
+</resources>

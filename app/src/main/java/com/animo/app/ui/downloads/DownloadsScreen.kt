@@ -71,6 +71,9 @@ import com.animo.app.download.formatTimeLeft
 import com.animo.app.ui.common.BadgeTone
 import com.animo.app.ui.common.EmptyState
 import com.animo.app.ui.common.PillBadge
+import com.animo.app.ui.youtube.YoutubeSessionHolder
+import com.animo.app.youtube.download.YoutubeDownloadEntry
+import com.animo.app.youtube.download.YoutubeDownloadStatus
 import kotlinx.coroutines.launch
 
 /**
@@ -80,11 +83,15 @@ import kotlinx.coroutines.launch
 @Composable
 fun DownloadsScreen(
     onBack: () -> Unit,
+    onPlayYoutube: (YoutubeDownloadEntry) -> Unit,
     onPlay: (animeId: Int, episodeId: Long, audio: AudioTrack) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val center = ServiceLocator.downloads
     val entries by center.entries.collectAsStateWithLifecycle()
+    val youtubeCenter = ServiceLocator.youtubeDownloads
+    val youtubeEntries by youtubeCenter.entries.collectAsStateWithLifecycle()
+    val noApp = stringResource(R.string.ui_youtube_dl_no_app)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var switching by remember { mutableStateOf<DownloadEntry?>(null) }
@@ -115,6 +122,21 @@ fun DownloadsScreen(
         onChangeServer = { entry -> switching = entry },
         onDelete = { entry -> scope.launch { center.delete(entry.id) } },
         modifier = modifier,
+        youtube = youtubeEntries,
+        youtubeActions = YoutubeDownloadActions(
+            onOpen = { entry ->
+                val uri = youtubeCenter.openIntent(entry)?.data
+                if (uri == null) {
+                    Toast.makeText(context, noApp, Toast.LENGTH_SHORT).show()
+                } else {
+                    YoutubeSessionHolder.local(entry.videoId, uri.toString())
+                    onPlayYoutube(entry)
+                }
+            },
+            onPause = { youtubeCenter.pause(it.id) },
+            onResume = { youtubeCenter.resume(it.id) },
+            onDelete = { youtubeCenter.delete(it.id) },
+        ),
     )
 
     switching?.let { entry ->
@@ -140,9 +162,15 @@ internal fun DownloadsScreenContent(
     onChangeServer: (DownloadEntry) -> Unit,
     onDelete: (DownloadEntry) -> Unit,
     modifier: Modifier = Modifier,
+    youtube: List<YoutubeDownloadEntry> = emptyList(),
+    youtubeActions: YoutubeDownloadActions = YoutubeDownloadActions(),
 ) {
+    val youtubeSorted = remember(youtube) { youtube.sortedByDescending { it.createdAtMs } }
     val sorted = remember(entries) { entries.sortedByDescending { it.createdAtMs } }
-    val totalBytes = remember(entries) { entries.filter { it.status == DownloadStatus.DONE }.sumOf { it.bytesTotal } }
+    val totalBytes = remember(entries, youtube) {
+        entries.filter { it.status == DownloadStatus.DONE }.sumOf { it.bytesTotal } +
+            youtube.filter { it.status == YoutubeDownloadStatus.DONE }.sumOf { it.bytesTotal }
+    }
 
     Scaffold(
         modifier = modifier,
@@ -170,10 +198,10 @@ internal fun DownloadsScreenContent(
             )
         },
     ) { padding ->
-        if (sorted.isEmpty()) {
+        if (sorted.isEmpty() && youtubeSorted.isEmpty()) {
             EmptyState(
                 title = stringResource(R.string.ui_downloads_empty_title),
-                body = stringResource(R.string.ui_downloads_empty_body),
+                body = stringResource(R.string.ui_youtube_dl_empty_body),
                 icon = Icons.Rounded.DownloadForOffline,
                 modifier = Modifier.padding(padding),
             )
@@ -196,6 +224,7 @@ internal fun DownloadsScreenContent(
                     onDelete = { onDelete(entry) },
                 )
             }
+            youtubeDownloadSection(youtubeSorted, youtubeActions)
         }
     }
 }

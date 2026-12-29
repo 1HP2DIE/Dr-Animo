@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
@@ -58,6 +59,7 @@ import coil3.compose.AsyncImage
 import com.animo.app.R
 import com.animo.app.ui.common.EmptyState
 import com.animo.app.ui.common.SearchField
+import com.animo.app.youtube.YoutubeVideo
 import com.animo.app.youtube.YoutubeWatchProgress
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -76,6 +78,8 @@ internal fun YoutubeHistoryScreen(
     onWatch: (YoutubeWatchProgress) -> Unit,
     onRemove: (String) -> Unit,
     onClearAll: () -> Unit,
+    lovedIds: Set<String> = emptySet(),
+    onToggleLove: (YoutubeVideo) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -84,6 +88,7 @@ internal fun YoutubeHistoryScreen(
     var filter by rememberSaveable { mutableStateOf(YoutubeHistoryFilter.ALL) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var sheetItem by remember { mutableStateOf<YoutubeWatchProgress?>(null) }
+    var downloadTarget by remember { mutableStateOf<com.animo.app.youtube.YoutubeVideo?>(null) }
 
     // Ages are composed once per change of the list — a stale "2h ago" beats a ticking clock.
     val nowMs = remember(history) { System.currentTimeMillis() }
@@ -266,6 +271,17 @@ internal fun YoutubeHistoryScreen(
                     shareYoutubeVideo(context, item.video)
                 },
                 YoutubeSheetAction(
+                    label = stringResource(R.string.ui_youtube_dl_action),
+                    icon = Icons.Rounded.Download,
+                ) {
+                    sheetItem = null
+                    downloadTarget = item.video
+                },
+                youtubeLoveAction(loved = item.video.id in lovedIds) {
+                    sheetItem = null
+                    onToggleLove(item.video)
+                },
+                YoutubeSheetAction(
                     label = stringResource(R.string.ui_youtube_history_remove),
                     icon = Icons.Rounded.DeleteOutline,
                 ) {
@@ -275,6 +291,10 @@ internal fun YoutubeHistoryScreen(
             ),
             onDismiss = { sheetItem = null },
         )
+    }
+
+    downloadTarget?.let { video ->
+        YoutubeDownloadSheet(video = video, onDismiss = { downloadTarget = null })
     }
 }
 

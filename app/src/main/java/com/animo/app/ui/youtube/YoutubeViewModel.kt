@@ -9,6 +9,7 @@ import com.animo.app.player.YoutubePlaybackBridge
 import com.animo.app.youtube.YoutubeChannel
 import com.animo.app.youtube.YoutubeClient
 import com.animo.app.youtube.YoutubeException
+import com.animo.app.youtube.YoutubeLovedItem
 import com.animo.app.youtube.YoutubePlayback
 import com.animo.app.youtube.YoutubePreferences
 import com.animo.app.youtube.YoutubeQuality
@@ -18,24 +19,36 @@ import com.animo.app.youtube.YoutubeWatchProgress
 import com.animo.app.youtube.formatYoutubeDuration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-enum class YoutubeTab { HOME, VIDEOS, MUSIC, CHANNELS }
+/** The hub's bottom bar, in display order. */
+enum class YoutubeTab { HOME, VIDEOS, MUSIC, SUBS, LOVE }
 
-/** Where the Home suggestion feed came from; also the section title shown above it. */
-enum class YoutubeFeedSource { CHANNELS, RELATED, TRENDING }
+/** What the hub is showing: its home, or one of the sub-pages opened from the top bar. */
+enum class YoutubeHubPage { HOME, SEARCH, CHANNELS, HISTORY }
 
 data class YoutubeUiState(
     val tab: YoutubeTab = YoutubeTab.HOME,
+    val page: YoutubeHubPage = YoutubeHubPage.HOME,
+    val category: YoutubeCategory = YoutubeCategory.GAMING,
+    val mood: YoutubeMood = YoutubeMood.QUICK_PICKS,
+    val videoShelves: Map<YoutubeCategory, YoutubeShelf> = emptyMap(),
+    val musicShelves: Map<YoutubeMood, YoutubeShelf> = emptyMap(),
+    /** Latest uploads of the subscribed channels. */
+    val subsShelf: YoutubeShelf = YoutubeShelf(),
+    val loved: List<YoutubeLovedItem> = emptyList(),
     val query: String = "",
     val searching: Boolean = false,
     val searched: Boolean = false,
@@ -54,26 +67,25 @@ data class YoutubeUiState(
     val suggestions: List<String> = emptyList(),
     /** True once the query was submitted (keyboard search / suggestion tap), false while typing. */
     val queryCommitted: Boolean = false,
-    /** The full-screen History page is open over the hub. */
-    val historyOpen: Boolean = false,
-    val feed: List<YoutubeVideo> = emptyList(),
-    val feedSource: YoutubeFeedSource? = null,
-    val feedLoading: Boolean = false,
-    val feedLoaded: Boolean = false,
-    val feedError: String? = null,
 ) {
+    /** The Home tab's mixed feed. */
+    val homeShelf: YoutubeShelf
+        get() = videoShelves[YoutubeCategory.ALL] ?: YoutubeShelf()
+
+    val videoShelf: YoutubeShelf
+        get() = videoShelves[category] ?: YoutubeShelf()
+
+    val musicShelf: YoutubeShelf
+        get() = musicShelves[mood] ?: YoutubeShelf()
+
     /** Started-but-unfinished entries, newest first, for the Continue Watching rail. */
     val continueWatching: List<YoutubeWatchProgress>
         get() = history.filter { it.resumable }.take(12)
-
-    /** Everything watched, newest first (finished entries included). */
-    val recent: List<YoutubeWatchProgress>
-        get() = history.take(30)
 }
 
 /**
- * YouTube hub state: search per tab (videos / music / channels) plus the subscribed-channel list
- * and the add-channel flow (direct link/@handle resolution first, channel search as fallback).
+ * YouTube hub state: the chip shelves of the videos / music home, search per tab, the
+ * subscribed-channel list and the add-channel flow (direct link/@handle resolution first, channel search as fallback).
  */
 class YoutubeViewModel(
     private val client: YoutubeClient,
@@ -85,7 +97,7 @@ class YoutubeViewModel(
 
     private var searchJob: Job? = null
     private var searchSeq = 0
-    private var feedJob: Job? = null
+    private val shelfJobs = mutableMapOf<Any, Job>()
 
     init {
         viewModelScope.launch {
@@ -97,127 +109,232 @@ class YoutubeViewModel(
                 .collect { (channels, history, searches) ->
                     val channelIdsChanged = channels.map { it.id } != _state.value.channels.map { it.id }
                     _state.update { it.copy(channels = channels, history = history, recentSearches = searches) }
-                    if (!_state.value.feedLoaded && !_state.value.feedLoading) {
-                        loadHome()
-                    } else if (channelIdsChanged && _state.value.feedLoaded) {
-                        loadHome(force = true)
+                    val all = _state.value.videoShelves[YoutubeCategory.ALL]
+                    if (all == null) {
+                        loadCategory(YoutubeCategory.ALL)
+                    } else if (channelIdsChanged) {
+                        loadCategory(YoutubeCategory.ALL, force = true)
                     }
+                    if (channelIdsChanged) reloadSubs()
                 }
+        }
+        viewModelScope.launch {
+            prefs.loved.collect { loved -> _state.update { it.copy(loved = loved) } }
         }
     }
 
+    /** A bottom bar tap: also leaves whatever sub-page is open. */
     fun onTabChange(tab: YoutubeTab) {
-        if (_state.value.tab == tab) return
-        searchJob?.cancel()
-        searchSeq++
+        val current = _state.value
+        if (current.tab == tab && current.page == YoutubeHubPage.HOME) return
+        resetSearch()
         _state.update {
             it.copy(
                 tab = tab,
-                query = "",
-                queryCommitted = false,
-                suggestions = emptyList(),
-                historyOpen = false,
-                results = emptyList(),
+                page = YoutubeHubPage.HOME,
                 channelHits = emptyList(),
-                searched = false,
-                searching = false,
-                error = null,
                 addMessage = null,
                 addError = null,
             )
         }
-        if (tab == YoutubeTab.HOME && !_state.value.feedLoaded && !_state.value.feedLoading) {
-            loadHome()
+        loadCurrent()
+    }
+
+    fun openSearch() = openPage(YoutubeHubPage.SEARCH)
+
+    fun openChannels() = openPage(YoutubeHubPage.CHANNELS)
+
+    /** Opens the full-screen History page; the hub's own top bar and tabs step aside. */
+    fun openHistory() = openPage(YoutubeHubPage.HISTORY)
+
+    /** Back from Search / Channels / History to the home of the selected tab. */
+    fun closePage() = openPage(YoutubeHubPage.HOME)
+
+    private fun openPage(page: YoutubeHubPage) {
+        resetSearch()
+        _state.update {
+            it.copy(page = page, channelHits = emptyList(), addMessage = null, addError = null)
+        }
+    }
+
+    private fun resetSearch() {
+        searchJob?.cancel()
+        searchSeq++
+        _state.update {
+            it.copy(
+                query = "",
+                queryCommitted = false,
+                suggestions = emptyList(),
+                results = emptyList(),
+                searched = false,
+                searching = false,
+                error = null,
+            )
         }
     }
 
     // ---------------------------------------------------------------- home
 
-    /**
-     * Suggestions feed with a fallback ladder:
-     * 1. newest uploads from subscribed channels (fetched in parallel, a failing channel skipped),
-     * 2. related videos for the most recently watched video,
-     * 3. a broad search feed so Home is never empty when the network works.
-     */
-    fun loadHome(force: Boolean = false) {
-        if (!force && (_state.value.feedLoading || _state.value.feedLoaded)) return
-        feedJob?.cancel()
-        val channels = _state.value.channels
-        val history = _state.value.history
-        feedJob = viewModelScope.launch {
-            _state.update { it.copy(feedLoading = true, feedError = null) }
-            var lastError: Throwable? = null
-            val result = runCatching { buildHomeFeed(channels, history) }
-            result.onFailure { lastError = it }
-            val built = result.getOrNull()
-            if (built == null || built.first.isEmpty()) {
-                _state.update {
-                    it.copy(
-                        feedLoading = false,
-                        feedLoaded = true,
-                        feed = emptyList(),
-                        feedSource = null,
-                        feedError = lastError?.message?.takeIf { msg -> msg.isNotBlank() }
-                            ?: "No suggestions yet",
-                    )
-                }
-                return@launch
+    fun onCategoryChange(category: YoutubeCategory) {
+        _state.update { it.copy(category = category) }
+        loadCategory(category)
+    }
+
+    fun onMoodChange(mood: YoutubeMood) {
+        _state.update { it.copy(mood = mood) }
+        loadMood(mood)
+    }
+
+    /** Pull-to-refresh and Retry: reloads the chip that is on screen. */
+    fun refreshHome() = loadCurrent(force = true)
+
+    private fun loadCurrent(force: Boolean = false) {
+        when (_state.value.tab) {
+            YoutubeTab.HOME -> loadCategory(YoutubeCategory.ALL, force)
+            YoutubeTab.VIDEOS -> loadCategory(_state.value.category, force)
+            YoutubeTab.MUSIC -> loadMood(_state.value.mood, force)
+            YoutubeTab.SUBS -> loadSubs(force)
+            YoutubeTab.LOVE -> Unit
+        }
+    }
+
+    private fun loadSubs(force: Boolean = false) {
+        if (_state.value.channels.isEmpty()) return
+        loadShelf(
+            key = YoutubeTab.SUBS,
+            force = force,
+            read = { it.subsShelf },
+            write = { state, shelf -> state.copy(subsShelf = shelf) },
+            fetch = { buildSubsFeed(_state.value.channels) },
+        )
+    }
+
+    /** The subscriptions changed: the cached uploads no longer match them. */
+    private fun reloadSubs() {
+        shelfJobs.remove(YoutubeTab.SUBS)?.cancel()
+        _state.update { it.copy(subsShelf = YoutubeShelf()) }
+        if (_state.value.tab == YoutubeTab.SUBS) loadSubs()
+    }
+
+    private fun loadCategory(category: YoutubeCategory, force: Boolean = false) = loadShelf(
+        key = category,
+        force = force,
+        read = { it.videoShelves[category] ?: YoutubeShelf() },
+        write = { state, shelf -> state.copy(videoShelves = state.videoShelves + (category to shelf)) },
+        fetch = {
+            val query = category.query
+            if (query == null) {
+                buildHomeFeed(_state.value.channels, _state.value.history)
+            } else {
+                client.searchVideos(query).distinctBy { it.id }
             }
-            _state.update {
-                it.copy(
-                    feedLoading = false,
-                    feedLoaded = true,
-                    feed = built.first,
-                    feedSource = built.second,
-                    feedError = null,
-                )
+        },
+    )
+
+    private fun loadMood(mood: YoutubeMood, force: Boolean = false) = loadShelf(
+        key = mood,
+        force = force,
+        read = { it.musicShelves[mood] ?: YoutubeShelf() },
+        write = { state, shelf -> state.copy(musicShelves = state.musicShelves + (mood to shelf)) },
+        fetch = { client.searchMusic(mood.query).distinctBy { it.id } },
+    )
+
+    private fun loadShelf(
+        key: Any,
+        force: Boolean,
+        read: (YoutubeUiState) -> YoutubeShelf,
+        write: (YoutubeUiState, YoutubeShelf) -> YoutubeUiState,
+        fetch: suspend () -> List<YoutubeVideo>,
+    ) {
+        if (!read(_state.value).needsLoad(force)) return
+        shelfJobs[key]?.cancel()
+        _state.update { write(it, read(it).startLoading()) }
+        shelfJobs[key] = viewModelScope.launch {
+            try {
+                val videos = fetch()
+                _state.update { write(it, read(it).succeeded(videos)) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update { write(it, read(it).failed(error.message)) }
             }
         }
     }
 
+    /**
+     * The "All" feed: subscribed-channel uploads interleaved with videos related to the most
+     * recently watched one. With neither, a mix of a few category searches.
+     */
     private suspend fun buildHomeFeed(
         channels: List<YoutubeChannel>,
         history: List<YoutubeWatchProgress>,
-    ): Pair<List<YoutubeVideo>, YoutubeFeedSource> = coroutineScope {
-        var lastError: Throwable? = null
-        val fromChannels = channels.take(8).map { channel ->
-            async {
-                runCatching { client.channelVideos(channel.id) }
-                    .onFailure { lastError = it }
-                    .getOrNull()
-                    ?.items
-                    .orEmpty()
-                    .map { video ->
-                        video.copy(
-                            channelId = channel.id,
-                            channelName = video.channelName?.takeIf { it.isNotBlank() } ?: channel.title,
-                        )
+    ): List<YoutubeVideo> = coroutineScope {
+        var lastError: Exception? = null
+        suspend fun attempt(block: suspend () -> List<YoutubeVideo>): List<YoutubeVideo> = try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            lastError = error
+            emptyList()
+        }
+
+        val uploads = channels.take(8).map { channel ->
+            async { attempt { channelUploads(channel) } }
+        }
+        val seedId = history.firstOrNull()?.video?.id
+        val related = async { seedId?.let { attempt { client.relatedVideos(it) } }.orEmpty() }
+        val watched = setOfNotNull(seedId)
+        val mixed = YoutubeFeedMixer.interleave(
+            listOf(YoutubeFeedMixer.interleave(uploads.awaitAll()), related.await()),
+            exclude = watched,
+        )
+        if (mixed.isNotEmpty()) return@coroutineScope mixed
+
+        val searches = FALLBACK_CATEGORIES.mapNotNull { it.query }
+            .map { query -> async { attempt { client.searchVideos(query) } } }
+            .awaitAll()
+        val fallback = YoutubeFeedMixer.interleave(searches, exclude = watched)
+        if (fallback.isEmpty()) lastError?.let { throw it }
+        fallback
+    }
+
+    private suspend fun channelUploads(channel: YoutubeChannel): List<YoutubeVideo> =
+        client.channelVideos(channel.id).items.map { video ->
+            video.copy(
+                channelId = channel.id,
+                channelName = video.channelName?.takeIf { it.isNotBlank() } ?: channel.title,
+            )
+        }
+
+    /**
+     * Every subscribed channel's uploads taking turns, so the newest of each lead. Channels are
+     * fetched a few at a time; one failing channel does not fail the feed.
+     */
+    private suspend fun buildSubsFeed(channels: List<YoutubeChannel>): List<YoutubeVideo> =
+        coroutineScope {
+            var lastError: Exception? = null
+            val uploads = channels.chunked(SUBS_PARALLEL_FETCHES).flatMap { chunk ->
+                chunk.map { channel ->
+                    async {
+                        try {
+                            channelUploads(channel)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            lastError = error
+                            emptyList()
+                        }
                     }
+                }.awaitAll()
             }
-        }.awaitAll().flatten().distinctBy { it.id }
-        if (fromChannels.isNotEmpty()) {
-            return@coroutineScope fromChannels.take(40) to YoutubeFeedSource.CHANNELS
+            val feed = YoutubeFeedMixer.interleave(uploads, limit = maxOf(SUBS_FEED_LIMIT, channels.size))
+            if (feed.isEmpty()) lastError?.let { throw it }
+            feed
         }
-        history.firstOrNull()?.let { recent ->
-            val related = runCatching { client.relatedVideos(recent.video.id) }
-                .onFailure { lastError = it }
-                .getOrNull()
-                .orEmpty()
-                .filterNot { it.id == recent.video.id }
-            if (related.isNotEmpty()) {
-                return@coroutineScope related.take(40) to YoutubeFeedSource.RELATED
-            }
-        }
-        val searchFeed = runCatching { client.searchVideos("trending now") }
-            .onFailure { lastError = it }
-            .getOrNull()
-            .orEmpty()
-            .distinctBy { it.id }
-        if (searchFeed.isNotEmpty()) {
-            return@coroutineScope searchFeed.take(40) to YoutubeFeedSource.TRENDING
-        }
-        lastError?.let { throw it }
-        emptyList<YoutubeVideo>() to YoutubeFeedSource.TRENDING
+
+    fun toggleLoved(video: YoutubeVideo, music: Boolean) {
+        viewModelScope.launch { runCatching { prefs.toggleLoved(video, music) } }
     }
 
     fun removeHistory(videoId: String) {
@@ -226,15 +343,6 @@ class YoutubeViewModel(
 
     fun clearHistory() {
         viewModelScope.launch { runCatching { prefs.clearWatchHistory() } }
-    }
-
-    /** Opens the full-screen History page; the hub's own top bar and tabs step aside. */
-    fun openHistory() {
-        _state.update { it.copy(historyOpen = true) }
-    }
-
-    fun closeHistory() {
-        _state.update { it.copy(historyOpen = false) }
     }
 
     fun removeRecentSearch(query: String) {
@@ -263,7 +371,6 @@ class YoutubeViewModel(
             _state.update {
                 it.copy(
                     results = emptyList(),
-                    channelHits = emptyList(),
                     searched = false,
                     searching = false,
                     error = null,
@@ -313,7 +420,6 @@ class YoutubeViewModel(
     /** A result was opened from the current query — keep it in Recent searches too. */
     fun rememberQuery() {
         val current = _state.value
-        if (current.tab == YoutubeTab.CHANNELS) return
         val query = current.query.trim()
         if (query.isEmpty()) return
         viewModelScope.launch { runCatching { prefs.addRecentSearch(query) } }
@@ -323,7 +429,9 @@ class YoutubeViewModel(
     private fun suggestFor(query: String, state: YoutubeUiState): List<String> {
         if (query.isBlank()) return emptyList()
         val titles = buildList {
-            addAll(state.feed.map { it.title })
+            state.videoShelves.values.forEach { shelf -> addAll(shelf.items.map { it.title }) }
+            state.musicShelves.values.forEach { shelf -> addAll(shelf.items.map { it.title }) }
+            addAll(state.subsShelf.items.map { it.title })
             addAll(state.history.map { it.video.title })
             addAll(state.channels.map { it.title })
         }
@@ -333,22 +441,12 @@ class YoutubeViewModel(
     private suspend fun runSearch(tab: YoutubeTab, query: String) {
         val seq = ++searchSeq
         _state.update { it.copy(searching = true, searched = true, error = null) }
-        val videos: List<YoutubeVideo>?
-        val channels: List<YoutubeChannel>?
+        val videos: List<YoutubeVideo>
         try {
-            when (tab) {
-                YoutubeTab.HOME, YoutubeTab.VIDEOS -> {
-                    videos = client.searchVideos(query)
-                    channels = null
-                }
-                YoutubeTab.MUSIC -> {
-                    videos = client.searchMusic(query)
-                    channels = null
-                }
-                YoutubeTab.CHANNELS -> {
-                    videos = null
-                    channels = client.searchChannels(query)
-                }
+            videos = if (tab == YoutubeTab.MUSIC) {
+                client.searchMusic(query)
+            } else {
+                client.searchVideos(query)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -359,7 +457,6 @@ class YoutubeViewModel(
                 current.copy(
                     searching = false,
                     results = emptyList(),
-                    channelHits = emptyList(),
                     error = error.message ?: "Search failed",
                 )
             }
@@ -370,8 +467,7 @@ class YoutubeViewModel(
             if (current.tab != tab) return@update current
             current.copy(
                 searching = false,
-                results = videos.orEmpty(),
-                channelHits = channels.orEmpty(),
+                results = videos,
             )
         }
     }
@@ -440,6 +536,14 @@ class YoutubeViewModel(
 
     companion object {
         private const val SEARCH_DEBOUNCE_MS = 450L
+        private const val SUBS_PARALLEL_FETCHES = 6
+        private const val SUBS_FEED_LIMIT = 60
+        private val FALLBACK_CATEGORIES = listOf(
+            YoutubeCategory.NEWS,
+            YoutubeCategory.COMEDY,
+            YoutubeCategory.TECHNOLOGY,
+            YoutubeCategory.CRICKET,
+        )
     }
 }
 
@@ -573,7 +677,33 @@ data class YoutubePlayerUiState(
     val related: List<YoutubeVideo> = emptyList(),
     val relatedLoading: Boolean = false,
     val relatedError: String? = null,
+    val viewsText: String? = null,
+    val publishedText: String? = null,
+    /** Subscriptions, shared with the hub. */
+    val channels: List<YoutubeChannel> = emptyList(),
+    /** Ids on the love list, shared with the hub. */
+    val lovedIds: Set<String> = emptySet(),
+    /** The Up next video that failed to load, so Retry goes for it rather than the current one. */
+    val failedVideo: YoutubeVideo? = null,
+    /** Playing a downloaded file: no other stream to switch to. */
+    val local: Boolean = false,
 ) {
+    val loved: Boolean get() = videoId in lovedIds
+
+    val savedChannel: YoutubeChannel? get() = channels.firstOrNull { it.id == info?.channelId }
+
+    fun asVideo(): YoutubeVideo = YoutubeVideo(
+        id = videoId,
+        title = title,
+        channelId = info?.channelId,
+        channelName = channelName,
+        thumbnailUrl = thumbnailUrl,
+        durationSeconds = info?.lengthSeconds?.takeIf { it > 0 },
+        durationText = info?.lengthSeconds?.takeIf { it > 0 }?.let(::formatYoutubeDuration),
+        viewsText = viewsText,
+        publishedText = publishedText,
+    )
+
     val qualities: List<YoutubeQuality> get() = info?.qualities.orEmpty()
     val activeQuality: YoutubeQuality?
         get() = qualities.firstOrNull { it.height == selectedHeight } ?: info?.defaultQuality()
@@ -588,6 +718,10 @@ class YoutubePlayerViewModel(
     titleHint: String,
     channelHint: String,
     startPositionMs: Long = 0L,
+    viewsText: String? = null,
+    publishedText: String? = null,
+    /** A downloaded file to play in place of [videoId]'s stream. */
+    val localUri: String? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -598,6 +732,8 @@ class YoutubePlayerViewModel(
             thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
             audioOnly = audioOnly,
             startPositionMs = startPositionMs.coerceAtLeast(0L),
+            viewsText = viewsText,
+            publishedText = publishedText,
         ),
     )
     val state: StateFlow<YoutubePlayerUiState> = _state.asStateFlow()
@@ -610,13 +746,64 @@ class YoutubePlayerViewModel(
     private val previousVideos = ArrayDeque<YoutubeVideo>()
 
     init {
+        prefs?.let { store ->
+            viewModelScope.launch {
+                store.channels.collect { list -> _state.update { it.copy(channels = list) } }
+            }
+            viewModelScope.launch {
+                store.loved.collect { list ->
+                    _state.update { it.copy(lovedIds = list.map { item -> item.video.id }.toSet()) }
+                }
+            }
+        }
         load()
         loadRelated()
     }
 
-    fun load(freshSession: Boolean = false) {
+    fun toggleSubscribed() {
+        val store = prefs ?: return
+        val current = _state.value
+        val channelId = current.info?.channelId ?: return
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null) }
+            if (current.savedChannel != null) {
+                store.removeChannel(channelId)
+            } else {
+                store.addChannel(
+                    YoutubeChannel(id = channelId, title = current.channelName.ifBlank { channelId }),
+                )
+            }
+        }
+    }
+
+    /** Loved from audio-only mode counts as a song. */
+    fun toggleLoved() {
+        val store = prefs ?: return
+        val current = _state.value
+        val video = current.asVideo()
+        if (video.title.isBlank()) return
+        viewModelScope.launch { runCatching { store.toggleLoved(video, current.audioOnly) } }
+    }
+
+    fun load(freshSession: Boolean = false) {
+        // A downloaded file needs nothing from the network.
+        if (localUri != null && _state.value.videoId == videoId) {
+            _state.update {
+                it.copy(
+                    loading = false,
+                    error = null,
+                    failedVideo = null,
+                    local = true,
+                    playback = if (it.audioOnly) {
+                        YoutubePlayback(audioUrl = localUri)
+                    } else {
+                        YoutubePlayback(videoUrl = localUri)
+                    },
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, error = null, failedVideo = null) }
             try {
                 val targetId = _state.value.videoId
                 val info = resolveInfo(targetId, freshSession)
@@ -728,6 +915,13 @@ class YoutubePlayerViewModel(
         }
     }
 
+    /** An Up next card: plays in the same player. A newer tap wins over one still loading. */
+    fun playVideo(video: YoutubeVideo) {
+        switchJob?.cancel()
+        switchJob = null
+        switchToVideo(video, pushCurrent = true)
+    }
+
     /** Notification / media-button next: play the first Up next video in place, or skip +10 s. */
     fun playNextVideo() {
         val next = _state.value.related.firstOrNull()
@@ -740,7 +934,7 @@ class YoutubePlayerViewModel(
 
     /**
      * Notification / media-button previous: back through videos opened with next, otherwise allow
-     * the screen's own previous fallback (back navigation).
+     * the session's own previous fallback (back navigation).
      */
     fun playPreviousVideo(): Boolean {
         val previous = previousVideos.removeLastOrNull() ?: return false
@@ -749,9 +943,9 @@ class YoutubePlayerViewModel(
     }
 
     /**
-     * Loads another video's stream and swaps it into the live player from 0:00 without rebuilding
-     * the screen. Works while the app is in the background too, so notification Next/Previous
-     * really change videos and the service notification updates its title.
+     * Loads another video's stream; the session swaps it into the live player from 0:00. Works
+     * without a player page too, so notification and mini player Next/Previous really change
+     * videos.
      */
     private fun switchToVideo(video: YoutubeVideo, pushCurrent: Boolean) {
         val current = _state.value
@@ -778,6 +972,7 @@ class YoutubePlayerViewModel(
                 it.copy(
                     loading = true,
                     error = null,
+                    failedVideo = null,
                     relatedLoading = true,
                     relatedError = null,
                     related = emptyList(),
@@ -808,7 +1003,8 @@ class YoutubePlayerViewModel(
                     }
                 }
                 val info = resolveInfo(video.id, freshSession = false)
-                val playback = info.playback(current.selectedHeight, current.audioOnly)
+                ensureActive()
+                val playback = info.playback(_state.value.selectedHeight, _state.value.audioOnly)
                     ?: throw YoutubeException("No playable stream for this video")
                 val nextTitle = info.title.ifBlank { video.title }
                 val nextChannel = info.author.ifBlank { video.channelName.orEmpty() }
@@ -821,26 +1017,31 @@ class YoutubePlayerViewModel(
                         thumbnailUrl = nextThumbnail ?: state.thumbnailUrl,
                         info = info,
                         playback = playback,
+                        local = false,
                         loading = false,
                         error = null,
                         startPositionMs = 0L,
+                        viewsText = video.viewsText,
+                        publishedText = video.publishedText,
                     )
                 }
-                YoutubePlaybackBridge.updateMeta(nextTitle, nextChannel)
-                val key = "${playback.videoUrl}|${playback.audioUrl}|${playback.hlsUrl}|" +
-                    "${_state.value.reloadToken}"
-                YoutubePlaybackBridge.switchTo(playback, key)
                 loadRelatedFor(video.id, nextTitle)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
+                // Still on the old video, so it is not a "previous" one.
+                if (pushCurrent && previousVideos.lastOrNull()?.id == current.videoId) {
+                    previousVideos.removeLast()
+                }
                 _state.update {
                     it.copy(
                         loading = false,
                         relatedLoading = false,
                         error = e.message ?: "Could not load this video",
+                        failedVideo = video,
                     )
                 }
+                loadRelated()
             }
         }
     }
@@ -870,13 +1071,19 @@ class YoutubePlayerViewModel(
             thumbnailUrl = info.thumbnailUrl ?: current.thumbnailUrl,
             durationSeconds = durationSeconds,
             durationText = formatYoutubeDuration(durationSeconds),
+            viewsText = current.viewsText,
+            publishedText = current.publishedText,
         )
         viewModelScope.launch {
-            runCatching { store.recordWatch(video, positionMs, durationMs) }
+            // The last save happens as the session closes; it must survive the scope ending.
+            withContext(NonCancellable) {
+                runCatching { store.recordWatch(video, positionMs, durationMs) }
+            }
         }
     }
 
     fun retry() {
+        _state.value.failedVideo?.let { return playVideo(it) }
         _state.update { it.copy(reloadToken = it.reloadToken + 1) }
         load()
     }
@@ -902,6 +1109,7 @@ class YoutubePlayerViewModel(
 
     /** Music mode: audio-only playback (falls back to video when no audio-only format exists). */
     fun toggleAudioOnly() {
+        if (_state.value.local) return
         _state.update { current ->
             val info = current.info ?: return@update current.copy(audioOnly = !current.audioOnly)
             val nextAudioOnly = !current.audioOnly
@@ -924,6 +1132,9 @@ fun youtubePlayerViewModelFactory(
     title: String,
     channel: String,
     startPositionMs: Long = 0L,
+    viewsText: String? = null,
+    publishedText: String? = null,
+    localUri: String? = null,
 ): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         YoutubePlayerViewModel(
@@ -935,6 +1146,9 @@ fun youtubePlayerViewModelFactory(
             title,
             channel,
             startPositionMs,
+            viewsText,
+            publishedText,
+            localUri,
         )
     }
 }
