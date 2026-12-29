@@ -91,7 +91,9 @@ fun DownloadsScreen(
     val entries by center.entries.collectAsStateWithLifecycle()
     val youtubeCenter = ServiceLocator.youtubeDownloads
     val youtubeEntries by youtubeCenter.entries.collectAsStateWithLifecycle()
-    val noApp = stringResource(R.string.ui_youtube_dl_no_app)
+    // A finished file can be removed from Files while the app stays open; re-check on entry.
+    LaunchedEffect(youtubeCenter) { youtubeCenter.reconcile() }
+    val gone = stringResource(R.string.ui_youtube_dl_error_gone)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var switching by remember { mutableStateOf<DownloadEntry?>(null) }
@@ -125,9 +127,10 @@ fun DownloadsScreen(
         youtube = youtubeEntries,
         youtubeActions = YoutubeDownloadActions(
             onOpen = { entry ->
-                val uri = youtubeCenter.openIntent(entry)?.data
+                val uri = youtubeCenter.openUri(entry)
                 if (uri == null) {
-                    Toast.makeText(context, noApp, Toast.LENGTH_SHORT).show()
+                    youtubeCenter.reconcile()
+                    Toast.makeText(context, gone, Toast.LENGTH_SHORT).show()
                 } else {
                     YoutubeSessionHolder.local(entry.videoId, uri.toString())
                     onPlayYoutube(entry)

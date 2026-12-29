@@ -58,8 +58,32 @@ internal fun YoutubeDownloadSheet(video: YoutubeVideo, onDismiss: () -> Unit) {
         result = null
         result = center.options(video.id)
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val added = stringResource(R.string.ui_youtube_dl_added)
+    val storageDenied = stringResource(R.string.ui_youtube_dl_error_storage_permission)
+    // The option waiting on the permission dialog, if any; the launcher outlives the dialog
+    // because the sheet stays composed until the answer arrives.
+    var pending by remember(video.id) { mutableStateOf<YoutubeDownloadOption?>(null) }
+    var askedFor by remember(video.id) { mutableStateOf<String?>(null) }
+    var permissionError by remember(video.id) { mutableStateOf<String?>(null) }
+    fun start(option: YoutubeDownloadOption) {
+        center.enqueue(video, option.height)
+        Toast.makeText(context, added, Toast.LENGTH_SHORT).show()
+        onDismiss()
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val option = pending
+        val needed = askedFor
+        pending = null
+        askedFor = null
+        when {
+            option == null -> Unit
+            // Storage on Android 7-9 is required to save the file; without it a download could only
+            // fail after the whole file was fetched.
+            needed == Manifest.permission.WRITE_EXTERNAL_STORAGE && !granted ->
+                permissionError = storageDenied
+            else -> start(option)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -111,30 +135,45 @@ internal fun YoutubeDownloadSheet(video: YoutubeVideo, onDismiss: () -> Unit) {
                         Text(stringResource(R.string.ui_youtube_dl_retry))
                     }
                 }
-                else -> options.forEach { option ->
-                    val status = entries
-                        .firstOrNull { it.id == YoutubeDownloadRules.entryId(video.id, option.height) }
-                        ?.status
-                    val busy = status == YoutubeDownloadStatus.DONE ||
-                        status == YoutubeDownloadStatus.QUEUED ||
-                        status == YoutubeDownloadStatus.RUNNING
-                    OptionRow(
-                        label = option.height?.let { stringResource(R.string.ui_youtube_dl_video, it) }
-                            ?: stringResource(R.string.ui_youtube_dl_audio),
-                        detail = when (status) {
-                            null -> option.sizeBytes?.let { Formatter.formatShortFileSize(context, it) }.orEmpty()
-                            YoutubeDownloadStatus.DONE -> stringResource(R.string.ui_youtube_dl_state_done)
-                            YoutubeDownloadStatus.QUEUED -> stringResource(R.string.ui_youtube_dl_state_queued)
-                            YoutubeDownloadStatus.RUNNING -> stringResource(R.string.ui_youtube_dl_state_running)
-                            YoutubeDownloadStatus.PAUSED -> stringResource(R.string.ui_youtube_dl_state_paused)
-                            YoutubeDownloadStatus.FAILED -> stringResource(R.string.ui_youtube_dl_state_failed)
-                        },
-                        enabled = !busy,
-                    ) {
-                        missingDownloadPermission(context)?.let(permission::launch)
-                        center.enqueue(video, option.height)
-                        Toast.makeText(context, added, Toast.LENGTH_SHORT).show()
-                        onDismiss()
+                else -> {
+                    options.forEach { option ->
+                        val status = entries
+                            .firstOrNull { it.id == YoutubeDownloadRules.entryId(video.id, option.height) }
+                            ?.status
+                        val busy = status == YoutubeDownloadStatus.DONE ||
+                            status == YoutubeDownloadStatus.QUEUED ||
+                            status == YoutubeDownloadStatus.RUNNING
+                        OptionRow(
+                            label = option.height?.let { stringResource(R.string.ui_youtube_dl_video, it) }
+                                ?: stringResource(R.string.ui_youtube_dl_audio),
+                            detail = when (status) {
+                                null -> option.sizeBytes?.let { Formatter.formatShortFileSize(context, it) }.orEmpty()
+                                YoutubeDownloadStatus.DONE -> stringResource(R.string.ui_youtube_dl_state_done)
+                                YoutubeDownloadStatus.QUEUED -> stringResource(R.string.ui_youtube_dl_state_queued)
+                                YoutubeDownloadStatus.RUNNING -> stringResource(R.string.ui_youtube_dl_state_running)
+                                YoutubeDownloadStatus.PAUSED -> stringResource(R.string.ui_youtube_dl_state_paused)
+                                YoutubeDownloadStatus.FAILED -> stringResource(R.string.ui_youtube_dl_state_failed)
+                            },
+                            enabled = !busy,
+                        ) {
+                            permissionError = null
+                            val needed = neededPermission(context)
+                            if (needed == null) {
+                                start(option)
+                            } else {
+                                pending = option
+                                askedFor = needed
+                                permission.launch(needed)
+                            }
+                        }
+                    }
+                    permissionError?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                        )
                     }
                 }
             }
@@ -164,7 +203,7 @@ private fun OptionRow(label: String, detail: String, enabled: Boolean, onClick: 
 }
 
 /** The same asks as an episode download: notifications on 13+, storage on 7-9. */
-private fun missingDownloadPermission(context: Context): String? {
+private fun neededPermission(context: Context): String? {
     val needed = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> Manifest.permission.POST_NOTIFICATIONS
         Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> Manifest.permission.WRITE_EXTERNAL_STORAGE
