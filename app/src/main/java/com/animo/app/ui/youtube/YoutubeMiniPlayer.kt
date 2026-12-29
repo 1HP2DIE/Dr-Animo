@@ -116,7 +116,7 @@ private fun YoutubeMiniPlayer(
             delay(250L)
         }
     }
-    val hasNext = state.related.isNotEmpty() && !state.loading
+    val hasNext = state.queue.isNotEmpty() || (state.related.isNotEmpty() && !state.loading)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,

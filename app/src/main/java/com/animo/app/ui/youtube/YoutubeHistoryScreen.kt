@@ -1,7 +1,9 @@
 package com.animo.app.ui.youtube
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,11 +22,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -54,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.animo.app.R
 import com.animo.app.ui.common.EmptyState
 import com.animo.app.ui.common.SearchField
+import com.animo.app.youtube.YoutubeSavedPlaylist
 import com.animo.app.youtube.YoutubeVideo
 import com.animo.app.youtube.YoutubeWatchProgress
 import java.time.format.DateTimeFormatter
@@ -63,8 +69,10 @@ import java.util.Locale
  * Watch history for the YouTube hub, laid out like the YouTube app's History page:
  * back / title / search / clear in the top bar, filter chips, day headings ("Today", "Yesterday",
  * a date) and 16:9 rows with the watched bar on the thumbnail. Each row has the shared ⋮ sheet
- * (Watch later, Download, Share, Not interested, Love, Remove from watch history) and the whole
- * list can be cleared after a confirmation.
+ * (Watch later, Download, Share, Don't recommend channel, Report, Save to playlist, Play next,
+ * Add to queue, Love, Remove from watch history). Long-pressing a row (or the checklist button)
+ * enters multi-select for removing several entries at once, and the whole list can be cleared
+ * after a confirmation.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,13 +80,12 @@ internal fun YoutubeHistoryScreen(
     history: List<YoutubeWatchProgress>,
     onBack: () -> Unit,
     onWatch: (YoutubeWatchProgress) -> Unit,
-    onRemove: (String) -> Unit,
+    onRemoveMany: (Set<String>) -> Unit,
     onClearAll: () -> Unit,
     lovedIds: Set<String> = emptySet(),
-    onToggleLove: (YoutubeVideo) -> Unit = {},
     watchLaterIds: Set<String> = emptySet(),
-    onToggleWatchLater: (YoutubeVideo) -> Unit = {},
-    onIgnore: (YoutubeVideo) -> Unit = {},
+    playlists: List<YoutubeSavedPlaylist> = emptyList(),
+    actions: YoutubeVideoActionCallbacks = YoutubeVideoActionCallbacks(),
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -86,6 +93,10 @@ internal fun YoutubeHistoryScreen(
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(YoutubeHistoryFilter.ALL) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable(stateSaver = stringSetSaver) {
+        mutableStateOf(emptySet<String>())
+    }
     var sheetVideo by rememberSaveable(stateSaver = youtubeVideoSaver) {
         mutableStateOf<YoutubeVideo?>(null)
     }
@@ -95,11 +106,26 @@ internal fun YoutubeHistoryScreen(
 
     // Ages are composed once per change of the list — a stale "2h ago" beats a ticking clock.
     val nowMs = remember(history) { System.currentTimeMillis() }
+    val watchedIds = remember(history) { history.map { it.video.id }.toSet() }
     val visible = remember(history, query, filter) {
         YoutubeHistoryRules.filter(history, query, filter)
     }
     val sections = remember(visible, nowMs) { YoutubeHistoryRules.sections(visible, nowMs) }
     val colors = MaterialTheme.colorScheme
+
+    val exitSelection: () -> Unit = {
+        selecting = false
+        selected = emptySet()
+    }
+    val toggleSelection: (String) -> Unit = { id ->
+        selected = if (id in selected) selected - id else selected + id
+    }
+    val beginSelection: (String) -> Unit = { id ->
+        selecting = true
+        selected = setOf(id)
+    }
+
+    BackHandler(enabled = selecting) { exitSelection() }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -137,34 +163,76 @@ internal fun YoutubeHistoryScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            text = stringResource(R.string.ui_youtube_history_title),
+                            text = if (selecting) {
+                                stringResource(R.string.ui_youtube_selected_count, selected.size)
+                            } else {
+                                stringResource(R.string.ui_youtube_history_title)
+                            },
                             style = MaterialTheme.typography.titleLarge,
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        IconButton(
+                            onClick = { if (selecting) exitSelection() else onBack() },
+                        ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.ui_action_back),
+                                imageVector = if (selecting) {
+                                    Icons.Rounded.Close
+                                } else {
+                                    Icons.AutoMirrored.Rounded.ArrowBack
+                                },
+                                contentDescription = stringResource(
+                                    if (selecting) R.string.ui_youtube_cancel else R.string.ui_action_back,
+                                ),
                                 tint = colors.onSurfaceVariant,
                             )
                         }
                     },
                     actions = {
-                        IconButton(onClick = { searchOpen = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = stringResource(R.string.ui_action_search),
-                                tint = colors.onSurfaceVariant,
-                            )
-                        }
-                        if (history.isNotEmpty()) {
-                            IconButton(onClick = { confirmClear = true }) {
+                        if (selecting) {
+                            if (selected.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        val ids = selected
+                                        exitSelection()
+                                        onRemoveMany(ids)
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = stringResource(R.string.ui_youtube_remove),
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            IconButton(onClick = { searchOpen = true }) {
                                 Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = stringResource(R.string.ui_youtube_history_clear),
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.ui_action_search),
                                     tint = colors.onSurfaceVariant,
                                 )
+                            }
+                            if (history.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        selecting = true
+                                        selected = emptySet()
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Checklist,
+                                        contentDescription = stringResource(R.string.ui_youtube_select),
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(onClick = { confirmClear = true }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = stringResource(R.string.ui_youtube_history_clear),
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     },
@@ -227,8 +295,21 @@ internal fun YoutubeHistoryScreen(
                                 YoutubeHistoryRow(
                                     item = item,
                                     nowMs = nowMs,
-                                    onClick = { onWatch(item) },
-                                    onMore = { sheetVideo = item.video },
+                                    onClick = {
+                                        if (selecting) toggleSelection(item.video.id) else onWatch(item)
+                                    },
+                                    onMore = if (selecting) null else {
+                                        { sheetVideo = item.video }
+                                    },
+                                    onLongClick = {
+                                        if (selecting) {
+                                            toggleSelection(item.video.id)
+                                        } else {
+                                            beginSelection(item.video.id)
+                                        }
+                                    },
+                                    showCheckbox = selecting,
+                                    selected = item.video.id in selected,
                                     modifier = Modifier.padding(start = 16.dp, end = 4.dp),
                                 )
                             }
@@ -262,41 +343,19 @@ internal fun YoutubeHistoryScreen(
         )
     }
 
-    sheetVideo?.let { video ->
-        YoutubeActionSheet(
-            title = video.title,
-            actions = youtubeVideoSheetActions(
-                inWatchLater = video.id in watchLaterIds,
-                loved = video.id in lovedIds,
-                inHistory = true,
-                onWatchLater = {
-                    sheetVideo = null
-                    onToggleWatchLater(video)
-                },
-                onDownload = {
-                    sheetVideo = null
-                    downloadTarget = video
-                },
-                onShare = {
-                    sheetVideo = null
-                    shareYoutubeVideo(context, video)
-                },
-                onNotInterested = {
-                    sheetVideo = null
-                    onIgnore(video)
-                },
-                onToggleLove = {
-                    sheetVideo = null
-                    onToggleLove(video)
-                },
-                onRemoveHistory = {
-                    sheetVideo = null
-                    onRemove(video.id)
-                },
-            ),
-            onDismiss = { sheetVideo = null },
-        )
-    }
+    YoutubeVideoSheetHost(
+        video = sheetVideo,
+        music = false,
+        lovedIds = lovedIds,
+        watchLaterIds = watchLaterIds,
+        watchedIds = watchedIds,
+        playlists = playlists,
+        actions = actions,
+        onDismiss = { sheetVideo = null },
+        onDownload = { video -> downloadTarget = video },
+        onShare = { video -> shareYoutubeVideo(context, video) },
+        showNotInterested = false,
+    )
 
     downloadTarget?.let { video ->
         YoutubeDownloadSheet(video = video, onDismiss = { downloadTarget = null })
@@ -329,7 +388,11 @@ private fun HistoryDayHeader(day: YoutubeHistoryDay, modifier: Modifier = Modifi
     )
 }
 
-/** One history row: 16:9 thumbnail with its watched bar, title, channel, age and a ⋮ menu. */
+/**
+ * One history row: 16:9 thumbnail with its watched bar, title, channel, age and a ⋮ menu — or,
+ * in selection mode, a leading checkbox.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun YoutubeHistoryRow(
     item: YoutubeWatchProgress,
@@ -337,15 +400,21 @@ internal fun YoutubeHistoryRow(
     onClick: () -> Unit,
     onMore: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    showCheckbox: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (showCheckbox) {
+            Checkbox(checked = selected, onCheckedChange = null)
+        }
         Box(
             modifier = Modifier
                 .width(154.dp)

@@ -5,15 +5,22 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.animo.app.R
 import com.animo.app.player.YoutubePlaybackBridge
+import com.animo.app.youtube.YoutubeCaptionCue
+import com.animo.app.youtube.YoutubeCaptionTrack
 import com.animo.app.youtube.YoutubeChannel
+import com.animo.app.youtube.YoutubeChannelTab
 import com.animo.app.youtube.YoutubeClient
 import com.animo.app.youtube.YoutubeException
 import com.animo.app.youtube.YoutubeIgnored
 import com.animo.app.youtube.YoutubeLovedItem
 import com.animo.app.youtube.YoutubePlayback
+import com.animo.app.youtube.YoutubePlaylist
 import com.animo.app.youtube.YoutubePreferences
 import com.animo.app.youtube.YoutubeQuality
+import com.animo.app.youtube.YoutubeSavedPlaylist
+import com.animo.app.youtube.YoutubeSearchFilters
 import com.animo.app.youtube.YoutubeStreamInfo
 import com.animo.app.youtube.YoutubeVideo
 import com.animo.app.youtube.YoutubeWatchProgress
@@ -68,24 +75,50 @@ data class YoutubeUiState(
     val history: List<YoutubeWatchProgress> = emptyList(),
     /** Past submitted queries, newest first; shown as "Recent searches" on a blank search box. */
     val recentSearches: List<String> = emptyList(),
-    /** Local completions for the text in the search box while the viewer is still typing. */
+    /** YouTube's own completions merged with local matches for the text in the search box. */
     val suggestions: List<String> = emptyList(),
     /** True once the query was submitted (keyboard search / suggestion tap), false while typing. */
     val queryCommitted: Boolean = false,
+    /** Filters for the next video search: sort, upload date, type, duration and features. */
+    val searchFilters: YoutubeSearchFilters = YoutubeSearchFilters(),
+    /** Channel ids hidden by "Don't recommend channel"; stripped at render time, so undo restores. */
+    val ignoredChannels: Set<String> = emptySet(),
+    /** Hand-built playlists, newest first. */
+    val playlists: List<YoutubeSavedPlaylist> = emptyList(),
+    /** One-shot snackbar message; cleared with [YoutubeViewModel.clearMessage]. */
+    val message: YoutubeHubMessage? = null,
 ) {
     /** The Home tab's mixed feed. */
     val homeShelf: YoutubeShelf
-        get() = videoShelves[YoutubeCategory.ALL] ?: YoutubeShelf()
+        get() = (videoShelves[YoutubeCategory.ALL] ?: YoutubeShelf()).filtered()
 
     val videoShelf: YoutubeShelf
-        get() = videoShelves[category] ?: YoutubeShelf()
+        get() = (videoShelves[category] ?: YoutubeShelf()).filtered()
 
     val musicShelf: YoutubeShelf
-        get() = musicShelves[mood] ?: YoutubeShelf()
+        get() = (musicShelves[mood] ?: YoutubeShelf()).filtered()
+
+    /** Latest uploads of the subscribed channels, hidden videos and channels removed. */
+    val visibleSubsShelf: YoutubeShelf
+        get() = subsShelf.filtered()
+
+    /** Search results, hidden videos and channels removed. */
+    val visibleResults: List<YoutubeVideo>
+        get() = YoutubeIgnored.filter(results, ignored, ignoredChannels)
 
     /** Started-but-unfinished entries, newest first, for the Continue Watching rail. */
     val continueWatching: List<YoutubeWatchProgress>
         get() = history.filter { it.resumable }.take(12)
+
+    /**
+     * Hidden videos and channels are filtered here, when rows are read, instead of being
+     * stripped from the cached lists — so "Undo" on Not interested brings the video straight back.
+     */
+    private fun YoutubeShelf.filtered(): YoutubeShelf {
+        if (ignored.isEmpty() && ignoredChannels.isEmpty()) return this
+        val visible = YoutubeIgnored.filter(items, ignored, ignoredChannels)
+        return if (visible.size == items.size) this else copy(items = visible)
+    }
 }
 
 /**
@@ -101,7 +134,10 @@ class YoutubeViewModel(
     val state: StateFlow<YoutubeUiState> = _state.asStateFlow()
 
     private var searchJob: Job? = null
+    private var suggestJob: Job? = null
     private var searchSeq = 0
+    /** The last remote completion list for the current query, merged back in on local refreshes. */
+    private var remoteSuggestions: List<String> = emptyList()
     private val shelfJobs = mutableMapOf<Any, Job>()
 
     init {
@@ -131,10 +167,18 @@ class YoutubeViewModel(
         }
         viewModelScope.launch {
             prefs.ignoredIds.collect { ignored ->
+                _state.update { current -> current.copy(ignored = ignored).refreshedSuggestions() }
+            }
+        }
+        viewModelScope.launch {
+            prefs.ignoredChannelIds.collect { channels ->
                 _state.update { current ->
-                    current.copy(ignored = ignored).withoutIgnored(ignored).refreshedSuggestions()
+                    current.copy(ignoredChannels = channels).refreshedSuggestions()
                 }
             }
+        }
+        viewModelScope.launch {
+            prefs.playlists.collect { lists -> _state.update { it.copy(playlists = lists) } }
         }
     }
 
@@ -177,6 +221,8 @@ class YoutubeViewModel(
 
     private fun resetSearch() {
         searchJob?.cancel()
+        suggestJob?.cancel()
+        remoteSuggestions = emptyList()
         searchSeq++
         _state.update {
             it.copy(
@@ -187,6 +233,7 @@ class YoutubeViewModel(
                 searched = false,
                 searching = false,
                 error = null,
+                searchFilters = YoutubeSearchFilters(),
             )
         }
     }
@@ -269,7 +316,9 @@ class YoutubeViewModel(
         _state.update { write(it, read(it).startLoading()) }
         shelfJobs[key] = viewModelScope.launch {
             try {
-                val videos = YoutubeIgnored.filter(fetch(), _state.value.ignored)
+                // Kept unfiltered: hidden videos and channels are stripped when the shelf is read,
+                // so undoing Not interested shows the cached row again without a reload.
+                val videos = fetch()
                 _state.update { write(it, read(it).succeeded(videos)) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -355,35 +404,89 @@ class YoutubeViewModel(
         viewModelScope.launch { runCatching { prefs.toggleLoved(video, music) } }
     }
 
+    /** Saves [video] to Watch later or takes it out, confirming with a snackbar either way. */
     fun toggleWatchLater(video: YoutubeVideo) {
+        val wasSaved = _state.value.watchLater.any { it.id == video.id }
+        showMessage(
+            YoutubeHubMessage(
+                if (wasSaved) R.string.ui_youtube_removed_watch_later
+                else R.string.ui_youtube_saved_watch_later,
+            ),
+        )
         viewModelScope.launch { runCatching { prefs.toggleWatchLater(video) } }
     }
 
+    /** Drops every selected video from Watch later (Library multi-select). */
+    fun removeWatchLater(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_watch_later_removed_many))
+        viewModelScope.launch { runCatching { prefs.removeWatchLater(ids) } }
+    }
+
     /**
-     * Hides [video] from every feed surface at once: the shelves and results are stripped in
-     * memory, and the id is stored so future loads skip it too.
+     * Hides [video] from every feed surface at once: the shelves and results read through the
+     * ignored set so the row drops out right away, and the id is stored so future loads skip it
+     * too. Undo ([undoIgnore]) puts it back without a reload because the cache was not touched.
      */
     fun ignoreVideo(video: YoutubeVideo) {
         val id = video.id
         if (id.isBlank()) return
         _state.update { current ->
-            current.copy(ignored = current.ignored + id)
-                .withoutIgnored(setOf(id))
-                .refreshedSuggestions()
+            current.copy(ignored = current.ignored + id).refreshedSuggestions()
         }
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_not_interested_toast, undoVideoId = id))
         viewModelScope.launch { runCatching { prefs.ignoreVideo(id) } }
+    }
+
+    /** "Report" is handled on this device like Not interested: the video is hidden from the feeds. */
+    fun reportVideo(video: YoutubeVideo) {
+        val id = video.id
+        if (id.isBlank()) return
+        _state.update { current ->
+            current.copy(ignored = current.ignored + id).refreshedSuggestions()
+        }
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_reported))
+        viewModelScope.launch { runCatching { prefs.ignoreVideo(id) } }
+    }
+
+    /** Undo for Not interested: the cached shelves keep their rows, so the video comes right back. */
+    fun undoIgnore(videoId: String) {
+        val clean = videoId.trim()
+        if (clean.isEmpty()) return
+        _state.update { current ->
+            current.copy(ignored = current.ignored - clean).refreshedSuggestions()
+        }
+        viewModelScope.launch { runCatching { prefs.unignoreVideo(clean) } }
+    }
+
+    /** "Don't recommend channel": hides every video from [channelId] at render time. */
+    fun ignoreChannel(channelId: String) {
+        val clean = channelId.trim()
+        if (clean.isEmpty()) return
+        _state.update { current ->
+            current.copy(ignoredChannels = current.ignoredChannels + clean).refreshedSuggestions()
+        }
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_channel_hidden))
+        viewModelScope.launch { runCatching { prefs.ignoreChannel(clean) } }
     }
 
     /** Re-derives suggestions after the source lists changed while the viewer is still typing. */
     private fun YoutubeUiState.refreshedSuggestions(): YoutubeUiState =
         if (query.isNotBlank() && !queryCommitted) {
-            copy(suggestions = suggestFor(query, this))
+            copy(suggestions = YoutubeSuggestions.merge(remoteSuggestions, suggestFor(query, this)))
         } else {
             this
         }
 
     fun removeHistory(videoId: String) {
         viewModelScope.launch { runCatching { prefs.removeWatch(videoId) } }
+    }
+
+    /** Drops every selected video from the watch history (History multi-select). */
+    fun removeHistory(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_history_removed_many))
+        viewModelScope.launch { runCatching { prefs.removeWatchHistory(ids) } }
     }
 
     fun clearHistory() {
@@ -398,19 +501,107 @@ class YoutubeViewModel(
         viewModelScope.launch { runCatching { prefs.clearRecentSearches() } }
     }
 
+    // ---------------------------------------------------------------- playlists
+
+    /**
+     * Creates a playlist named [name]; with [addToPlaylist] and a [first] video, that video is
+     * saved in it straight away ("New playlist" from the Save to playlist sheet).
+     */
+    fun createPlaylist(name: String, first: YoutubeVideo?, addToPlaylist: Boolean = true) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val id = runCatching {
+                prefs.createPlaylist(clean, if (addToPlaylist) first else null)
+            }.getOrNull()
+            showMessage(
+                if (id != null) {
+                    YoutubeHubMessage(R.string.ui_youtube_playlist_created, formatArg = clean)
+                } else {
+                    YoutubeHubMessage(R.string.ui_youtube_playlist_create_failed)
+                },
+            )
+        }
+    }
+
+    /** Toggles [video] in one playlist (the Save to playlist sheet's checkbox rows). */
+    fun toggleInPlaylist(playlistId: String, video: YoutubeVideo) {
+        val wasIn = _state.value.playlists.firstOrNull { it.id == playlistId }?.contains(video.id) == true
+        showMessage(
+            YoutubeHubMessage(
+                if (wasIn) R.string.ui_youtube_playlist_removed else R.string.ui_youtube_playlist_added,
+            ),
+        )
+        viewModelScope.launch { runCatching { prefs.toggleInPlaylist(playlistId, video) } }
+    }
+
+    fun addToPlaylist(playlistId: String, video: YoutubeVideo) {
+        if (playlistId.isBlank() || video.id.isBlank()) return
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_playlist_added))
+        viewModelScope.launch { runCatching { prefs.addToPlaylist(playlistId, video) } }
+    }
+
+    fun removeFromPlaylist(playlistId: String, ids: Set<String>) {
+        if (playlistId.isBlank() || ids.isEmpty()) return
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_playlist_removed))
+        viewModelScope.launch { runCatching { prefs.removeFromPlaylist(playlistId, ids) } }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        if (playlistId.isBlank()) return
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_playlist_deleted))
+        viewModelScope.launch { runCatching { prefs.deletePlaylist(playlistId) } }
+    }
+
+    fun renamePlaylist(playlistId: String, name: String) {
+        val clean = name.trim()
+        if (playlistId.isBlank() || clean.isEmpty()) return
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_playlist_renamed))
+        viewModelScope.launch { runCatching { prefs.renamePlaylist(playlistId, clean) } }
+    }
+
+    // ---------------------------------------------------------------- queue + messages
+
+    /** "Play next" from a card: only does something while a player session is live. */
+    fun playNextInQueue(video: YoutubeVideo) {
+        val session = YoutubeSessionHolder.current ?: return
+        session.viewModel.playNextInQueue(video)
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_play_next_added))
+    }
+
+    /** "Add to queue" from a card: only does something while a player session is live. */
+    fun addToQueue(video: YoutubeVideo) {
+        val session = YoutubeSessionHolder.current ?: return
+        session.viewModel.addToQueue(video)
+        showMessage(YoutubeHubMessage(R.string.ui_youtube_queued))
+    }
+
+    /** The snackbar finished showing (or its Undo was tapped): drop it so it is not shown again. */
+    fun clearMessage() {
+        _state.update { if (it.message == null) it else it.copy(message = null) }
+    }
+
+    private fun showMessage(message: YoutubeHubMessage) {
+        _state.update { it.copy(message = message) }
+    }
+
     /**
      * Typing fills the suggestion list and triggers the debounced search behind it; the results
      * stay hidden under the suggestions until the query is submitted ([search] / [pickSuggestion]).
+     * Local matches show at once; YouTube's own completions follow on a shorter debounce and are
+     * merged in front of them.
      */
     fun onQueryChange(value: String) {
+        remoteSuggestions = emptyList()
         _state.update { current ->
             current.copy(
                 query = value,
                 queryCommitted = false,
-                suggestions = suggestFor(value, current),
+                suggestions = YoutubeSuggestions.merge(emptyList(), suggestFor(value, current)),
             )
         }
         searchJob?.cancel()
+        suggestJob?.cancel()
         if (value.isBlank()) {
             searchSeq++
             _state.update {
@@ -422,6 +613,24 @@ class YoutubeViewModel(
                 )
             }
             return
+        }
+        suggestJob = viewModelScope.launch {
+            delay(SUGGEST_DEBOUNCE_MS)
+            val remote = try {
+                client.suggestQueries(value)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (remote.isEmpty()) return@launch
+            val current = _state.value
+            if (current.query != value || current.queryCommitted) return@launch
+            remoteSuggestions = remote
+            _state.update { state ->
+                if (state.query != value || state.queryCommitted) return@update state
+                state.copy(suggestions = YoutubeSuggestions.merge(remote, suggestFor(value, state)))
+            }
         }
         val tab = _state.value.tab
         searchJob = viewModelScope.launch {
@@ -436,6 +645,8 @@ class YoutubeViewModel(
         val query = current.query.trim()
         if (query.isEmpty()) return
         searchJob?.cancel()
+        suggestJob?.cancel()
+        remoteSuggestions = emptyList()
         val tab = current.tab
         _state.update { it.copy(query = query, queryCommitted = true, suggestions = emptyList()) }
         searchJob = viewModelScope.launch {
@@ -453,11 +664,13 @@ class YoutubeViewModel(
     /** Tapping the fill arrow copies the completion into the box without searching yet. */
     fun fillSuggestion(text: String) {
         searchJob?.cancel()
+        suggestJob?.cancel()
+        remoteSuggestions = emptyList()
         _state.update { current ->
             current.copy(
                 query = text,
                 queryCommitted = false,
-                suggestions = suggestFor(text, current),
+                suggestions = YoutubeSuggestions.merge(emptyList(), suggestFor(text, current)),
             )
         }
     }
@@ -468,6 +681,31 @@ class YoutubeViewModel(
         val query = current.query.trim()
         if (query.isEmpty()) return
         viewModelScope.launch { runCatching { prefs.addRecentSearch(query) } }
+    }
+
+    // ---------------------------------------------------------------- search filters
+
+    /** Applies new search filters; a committed search runs again straight away. */
+    fun setSearchFilters(filters: YoutubeSearchFilters) {
+        if (_state.value.searchFilters == filters) return
+        _state.update { it.copy(searchFilters = filters) }
+        rerunCommittedSearch()
+    }
+
+    /** Back to the default videos-only search; a committed search runs again straight away. */
+    fun resetSearchFilters() {
+        if (_state.value.searchFilters.isDefault) return
+        _state.update { it.copy(searchFilters = YoutubeSearchFilters()) }
+        rerunCommittedSearch()
+    }
+
+    private fun rerunCommittedSearch() {
+        val current = _state.value
+        val query = current.query.trim()
+        if (!current.queryCommitted || query.isEmpty()) return
+        searchJob?.cancel()
+        val tab = current.tab
+        searchJob = viewModelScope.launch { runSearch(tab, query) }
     }
 
     /** Local completions: past searches first, then feed / history / channel titles. */
@@ -482,7 +720,10 @@ class YoutubeViewModel(
             if (clean.isNotEmpty()) titles.add(clean)
         }
         fun offerVideo(video: YoutubeVideo) {
-            if (video.id !in state.ignored) offer(video.title)
+            if (video.id in state.ignored) return
+            val channelId = video.channelId?.trim()
+            if (!channelId.isNullOrEmpty() && channelId in state.ignoredChannels) return
+            offer(video.title)
         }
         state.videoShelves.values.forEach { shelf ->
             shelf.items.take(SUGGESTIONS_PER_SHELF).forEach { offerVideo(it) }
@@ -498,13 +739,14 @@ class YoutubeViewModel(
 
     private suspend fun runSearch(tab: YoutubeTab, query: String) {
         val seq = ++searchSeq
+        val filters = _state.value.searchFilters
         _state.update { it.copy(searching = true, searched = true, error = null) }
         val videos: List<YoutubeVideo>
         try {
             videos = if (tab == YoutubeTab.MUSIC) {
                 client.searchMusic(query)
             } else {
-                client.searchVideos(query)
+                client.searchVideos(query, filters)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -523,10 +765,8 @@ class YoutubeViewModel(
         if (seq != searchSeq) return
         _state.update { current ->
             if (current.tab != tab) return@update current
-            current.copy(
-                searching = false,
-                results = YoutubeIgnored.filter(videos, current.ignored),
-            )
+            // Hidden videos and channels are filtered when the results are read.
+            current.copy(searching = false, results = videos)
         }
     }
 
@@ -594,6 +834,7 @@ class YoutubeViewModel(
 
     companion object {
         private const val SEARCH_DEBOUNCE_MS = 450L
+        private const val SUGGEST_DEBOUNCE_MS = 200L
         private const val SUBS_PARALLEL_FETCHES = 6
         private const val SUBS_FEED_LIMIT = 60
         private const val SUGGESTION_CANDIDATES = 80
@@ -617,16 +858,44 @@ fun youtubeViewModelFactory(
 
 // ---------------------------------------------------------------- channel page
 
+/** One channel tab's loaded page: videos (Home, Videos, Live) or playlist cards (Playlists). */
+data class YoutubeChannelTabState(
+    val videos: List<YoutubeVideo> = emptyList(),
+    val playlists: List<YoutubePlaylist> = emptyList(),
+    val nextToken: String? = null,
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val loaded: Boolean = false,
+    /** Non-null when the last load failed; blank when there is no message to show. */
+    val error: String? = null,
+)
+
+/** One playlist inside the channel page: its videos, loaded page by page. */
+data class YoutubeChannelPlaylistState(
+    val playlist: YoutubePlaylist? = null,
+    val videos: List<YoutubeVideo> = emptyList(),
+    val nextToken: String? = null,
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    /** Non-null when the last load failed; blank when there is no message to show. */
+    val error: String? = null,
+)
+
 data class YoutubeChannelUiState(
     val channelId: String,
     val channel: YoutubeChannel? = null,
-    val videos: List<YoutubeVideo> = emptyList(),
-    val nextToken: String? = null,
+    /** True while the channel header itself is loading. */
     val loading: Boolean = true,
-    val loadingMore: Boolean = false,
     val error: String? = null,
     val subscribed: Boolean = false,
-)
+    val tab: YoutubeChannelTab = YoutubeChannelTab.HOME,
+    val tabs: Map<YoutubeChannelTab, YoutubeChannelTabState> = emptyMap(),
+    /** The playlist opened from the Playlists tab; null while the channel itself is on screen. */
+    val playlist: YoutubeChannelPlaylistState? = null,
+) {
+    val activeTab: YoutubeChannelTabState
+        get() = tabs[tab] ?: YoutubeChannelTabState()
+}
 
 class YoutubeChannelViewModel(
     private val client: YoutubeClient,
@@ -637,7 +906,9 @@ class YoutubeChannelViewModel(
     private val _state = MutableStateFlow(YoutubeChannelUiState(channelId = channelId))
     val state: StateFlow<YoutubeChannelUiState> = _state.asStateFlow()
 
-    private var loadJob: Job? = null
+    private var channelJob: Job? = null
+    private var tabJob: Job? = null
+    private var playlistJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -648,50 +919,83 @@ class YoutubeChannelViewModel(
         load()
     }
 
+    /** Loads the channel header and the selected tab (the initial load and Retry). */
     fun load() {
-        loadJob?.cancel()
-        loadJob = viewModelScope.launch {
+        loadChannel()
+        loadTab(_state.value.tab, force = true)
+    }
+
+    private fun loadChannel() {
+        channelJob?.cancel()
+        channelJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             try {
                 val channel = client.channelInfo(channelId)
-                val page = client.channelVideos(channelId)
                 _state.update { current ->
-                    val name = channel?.title ?: current.channel?.title
-                    current.copy(
+                    current.copy(loading = false, channel = channel ?: current.channel)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                _state.update { it.copy(loading = false, error = e.message ?: "") }
+            }
+        }
+    }
+
+    /** Switching tabs loads each one once; the empty inputs just read the cache. */
+    fun onTabSelect(tab: YoutubeChannelTab) {
+        val current = _state.value
+        if (current.tab == tab && current.playlist == null) return
+        _state.update { it.copy(tab = tab, playlist = null) }
+        playlistJob?.cancel()
+        loadTab(tab, force = false)
+    }
+
+    private fun loadTab(tab: YoutubeChannelTab, force: Boolean) {
+        val cached = _state.value.tabs[tab]
+        if (!force && cached != null && (cached.loading || cached.loaded)) return
+        tabJob?.cancel()
+        updateTab(tab) { it.copy(loading = true, error = null) }
+        tabJob = viewModelScope.launch {
+            try {
+                val page = client.channelTab(channelId, tab)
+                updateTab(tab) { state ->
+                    state.copy(
                         loading = false,
-                        channel = channel ?: current.channel,
-                        videos = page.items.map { video ->
-                            video.copy(channelId = channelId, channelName = name)
-                        },
+                        loadingMore = false,
+                        loaded = true,
+                        error = null,
                         nextToken = page.nextToken,
+                        videos = withChannel(page.videos),
+                        playlists = page.playlists,
                     )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                _state.update {
-                    it.copy(loading = false, error = e.message ?: "Could not load the channel")
-                }
+                updateTab(tab) { it.copy(loading = false, error = e.message ?: "") }
             }
         }
     }
 
+    /** Next page of the selected tab (Videos, Live or Playlists). */
     fun loadMore() {
         val current = _state.value
-        val token = current.nextToken ?: return
-        if (current.loading || current.loadingMore) return
-        _state.update { it.copy(loadingMore = true) }
+        val tab = current.tab
+        val tabState = current.activeTab
+        val token = tabState.nextToken ?: return
+        if (tabState.loading || tabState.loadingMore) return
+        updateTab(tab) { it.copy(loadingMore = true) }
         viewModelScope.launch {
             try {
-                val page = client.channelVideos(channelId, continuation = token)
-                _state.update { state ->
-                    val known = state.videos.map { it.id }.toSet()
-                    val fresh = page.items
-                        .filterNot { it.id in known }
-                        .map { it.copy(channelId = channelId, channelName = state.channel?.title) }
+                val page = client.channelTab(channelId, tab, continuation = token)
+                updateTab(tab) { state ->
+                    val knownVideos = state.videos.map { it.id }.toSet()
+                    val knownPlaylists = state.playlists.map { it.id }.toSet()
                     state.copy(
                         loadingMore = false,
-                        videos = state.videos + fresh,
+                        videos = state.videos + withChannel(page.videos).filterNot { it.id in knownVideos },
+                        playlists = state.playlists + page.playlists.filterNot { it.id in knownPlaylists },
                         nextToken = page.nextToken,
                     )
                 }
@@ -699,15 +1003,103 @@ class YoutubeChannelViewModel(
                 throw cancelled
             } catch (_: Exception) {
                 // Keep the token: scrolling to the end again retries the same page.
-                _state.update { it.copy(loadingMore = false) }
+                updateTab(tab) { it.copy(loadingMore = false) }
             }
         }
+    }
+
+    /** Opens a playlist card from the Playlists tab: its videos replace the tab's content. */
+    fun openPlaylist(playlist: YoutubePlaylist) {
+        _state.update {
+            it.copy(
+                playlist = YoutubeChannelPlaylistState(playlist = playlist, loading = true),
+            )
+        }
+        loadPlaylistPage(playlist.id, continuation = null, reset = true)
+    }
+
+    fun closePlaylist() {
+        playlistJob?.cancel()
+        _state.update { it.copy(playlist = null) }
+    }
+
+    /** Next page of the open playlist. */
+    fun loadMorePlaylist() {
+        val current = _state.value.playlist ?: return
+        val token = current.nextToken ?: return
+        if (current.loading) return
+        val playlistId = current.playlist?.id ?: return
+        _state.update { it.copy(playlist = current.copy(loading = true)) }
+        loadPlaylistPage(playlistId, continuation = token, reset = false)
+    }
+
+    private fun loadPlaylistPage(playlistId: String, continuation: String?, reset: Boolean) {
+        playlistJob?.cancel()
+        playlistJob = viewModelScope.launch {
+            try {
+                val page = client.playlistVideos(playlistId, continuation)
+                _state.update { state ->
+                    val open = state.playlist ?: return@update state
+                    if (open.playlist?.id != playlistId) return@update state
+                    val known = if (reset) emptySet() else open.videos.map { it.id }.toSet()
+                    open.copy(
+                        loading = false,
+                        loaded = true,
+                        error = null,
+                        videos = if (reset) page.items else open.videos + page.items.filterNot { it.id in known },
+                        nextToken = page.nextToken,
+                    ).let { updated -> state.copy(playlist = updated) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                _state.update { state ->
+                    val open = state.playlist ?: return@update state
+                    if (open.playlist?.id != playlistId) return@update state
+                    state.copy(playlist = open.copy(loading = false, loaded = true, error = e.message ?: ""))
+                }
+            }
+        }
+    }
+
+    /** Retry for the header, the selected tab or the open playlist, whichever is showing. */
+    fun retry() {
+        val current = _state.value
+        val open = current.playlist
+        if (open != null) {
+            val playlist = open.playlist ?: return
+            _state.update {
+                it.copy(playlist = YoutubeChannelPlaylistState(playlist = playlist, loading = true))
+            }
+            loadPlaylistPage(playlist.id, continuation = null, reset = true)
+            return
+        }
+        if (current.channel == null) loadChannel()
+        loadTab(current.tab, force = true)
     }
 
     fun toggleSubscribed() {
         val channel = _state.value.channel ?: YoutubeChannel(id = channelId, title = channelId)
         viewModelScope.launch {
             if (_state.value.subscribed) prefs.removeChannel(channel.id) else prefs.addChannel(channel)
+        }
+    }
+
+    private fun updateTab(tab: YoutubeChannelTab, transform: (YoutubeChannelTabState) -> YoutubeChannelTabState) {
+        _state.update { current ->
+            val existing = current.tabs[tab] ?: YoutubeChannelTabState()
+            current.copy(tabs = current.tabs + (tab to transform(existing)))
+        }
+    }
+
+    /** Channel tabs omit channel ids on some rows; fill them in so "Don't recommend" works. */
+    private fun withChannel(videos: List<YoutubeVideo>): List<YoutubeVideo> {
+        val name = _state.value.channel?.title
+        return videos.map { video ->
+            video.copy(
+                channelId = video.channelId?.takeIf { it.isNotBlank() } ?: channelId,
+                channelName = video.channelName?.takeIf { it.isNotBlank() } ?: name,
+            )
         }
     }
 }
@@ -752,6 +1144,26 @@ data class YoutubePlayerUiState(
     val failedVideo: YoutubeVideo? = null,
     /** Playing a downloaded file: no other stream to switch to. */
     val local: Boolean = false,
+    /** Videos queued with "Play next" (at the front) and "Add to queue" (at the back), in play order. */
+    val queue: List<YoutubeVideo> = emptyList(),
+    /** Continue to the next video when one finishes. On unless turned off. */
+    val autoplay: Boolean = true,
+    /** Replay the same video instead of moving on when it finishes. */
+    val repeatVideo: Boolean = false,
+    /** Pick the next video at random from Up next instead of the first one. */
+    val shuffleNext: Boolean = false,
+    /** Caption tracks the resolved stream offered (empty for a downloaded file or no captions). */
+    val captionTracks: List<YoutubeCaptionTrack> = emptyList(),
+    /** The caption track on screen; `null` when captions are off. */
+    val selectedCaptionTrack: YoutubeCaptionTrack? = null,
+    /** Timed lines of [selectedCaptionTrack], sorted by start time. */
+    val captionCues: List<YoutubeCaptionCue> = emptyList(),
+    /** True while [captionCues] for [selectedCaptionTrack] is being fetched. */
+    val captionLoading: Boolean = false,
+    /** Hand-built playlists, shared with the hub, for the ⋮ sheet's Save to playlist. */
+    val playlists: List<YoutubeSavedPlaylist> = emptyList(),
+    /** Channel ids hidden by "Don't recommend channel", shared with the hub. */
+    val ignoredChannels: Set<String> = emptySet(),
 ) {
     val loved: Boolean get() = videoId in lovedIds
 
@@ -825,6 +1237,7 @@ class YoutubePlayerViewModel(
     private var switchJob: Job? = null
     private var switchSeq = 0
     private var switchRollback: (() -> Unit)? = null
+    private var captionJob: Job? = null
     private val previousVideos = ArrayDeque<YoutubeVideo>()
 
     init {
@@ -847,10 +1260,32 @@ class YoutubePlayerViewModel(
                     _state.update { current ->
                         current.copy(
                             ignoredIds = ignored,
-                            related = YoutubeIgnored.filter(current.related, ignored),
+                            related = YoutubeIgnored.filter(current.related, ignored, current.ignoredChannels),
                         )
                     }
                 }
+            }
+            viewModelScope.launch {
+                store.ignoredChannelIds.collect { channels ->
+                    _state.update { current ->
+                        current.copy(
+                            ignoredChannels = channels,
+                            related = YoutubeIgnored.filter(current.related, current.ignoredIds, channels),
+                        )
+                    }
+                }
+            }
+            viewModelScope.launch {
+                store.playlists.collect { lists -> _state.update { it.copy(playlists = lists) } }
+            }
+            viewModelScope.launch {
+                store.autoplay.collect { enabled -> _state.update { it.copy(autoplay = enabled) } }
+            }
+            viewModelScope.launch {
+                store.repeatVideo.collect { enabled -> _state.update { it.copy(repeatVideo = enabled) } }
+            }
+            viewModelScope.launch {
+                store.shuffleNext.collect { enabled -> _state.update { it.copy(shuffleNext = enabled) } }
             }
         }
         load()
@@ -906,15 +1341,50 @@ class YoutubePlayerViewModel(
         viewModelScope.launch { runCatching { store.ignoreVideo(id) } }
     }
 
+    /** "Don't recommend channel": drops the channel's videos from the rail and stores the id. */
+    fun ignoreChannel(channelId: String) {
+        val store = prefs ?: return
+        val clean = channelId.trim()
+        if (clean.isEmpty()) return
+        _state.update { current ->
+            val channels = current.ignoredChannels + clean
+            current.copy(
+                ignoredChannels = channels,
+                related = YoutubeIgnored.filter(current.related, current.ignoredIds, channels),
+            )
+        }
+        viewModelScope.launch { runCatching { store.ignoreChannel(clean) } }
+    }
+
+    /** Toggles [video] in one saved playlist from the player's Save to playlist sheet. */
+    fun toggleInPlaylist(playlistId: String, video: YoutubeVideo) {
+        val store = prefs ?: return
+        if (playlistId.isBlank() || video.id.isBlank()) return
+        viewModelScope.launch { runCatching { store.toggleInPlaylist(playlistId, video) } }
+    }
+
+    /** "New playlist" from the player's Save to playlist sheet, with [video] as its first item. */
+    fun createPlaylist(name: String, video: YoutubeVideo) {
+        val store = prefs ?: return
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch { runCatching { store.createPlaylist(clean, video) } }
+    }
+
     fun load(freshSession: Boolean = false) {
         // A downloaded file needs nothing from the network.
         if (localUri != null && _state.value.videoId == videoId) {
+            captionJob?.cancel()
             _state.update {
                 it.copy(
                     loading = false,
                     error = null,
                     failedVideo = null,
                     local = true,
+                    captionTracks = emptyList(),
+                    selectedCaptionTrack = null,
+                    captionCues = emptyList(),
+                    captionLoading = false,
                     playback = if (it.audioOnly) {
                         YoutubePlayback(audioUrl = localUri)
                     } else {
@@ -942,6 +1412,7 @@ class YoutubePlayerViewModel(
                         error = if (playback == null) "No playable stream for this video" else null,
                     )
                 }
+                applyCaptions(info)
                 refreshLovedFor(_state.value)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -951,6 +1422,104 @@ class YoutubePlayerViewModel(
                 }
             }
         }
+    }
+
+    // ---------------------------------------------------------------- captions
+
+    /**
+     * Points captions at the new stream's tracks: the language the viewer already chose is kept
+     * when the new video offers it (same language, auto-generated or not), otherwise captions turn
+     * off. A kept track's cues are fetched again for the new video.
+     */
+    private fun applyCaptions(info: YoutubeStreamInfo) {
+        val tracks = info.captionTracks
+        val previous = _state.value.selectedCaptionTrack
+        val match = previous?.let { YoutubeCaptionRules.match(tracks, it) }
+        captionJob?.cancel()
+        _state.update { current ->
+            current.copy(
+                captionTracks = tracks,
+                selectedCaptionTrack = match,
+                captionCues = emptyList(),
+                captionLoading = false,
+            )
+        }
+        if (match != null) loadCaptionCues(match)
+    }
+
+    /** Picks a caption track, or turns captions off with `null`; the cues load right away. */
+    fun selectCaption(track: YoutubeCaptionTrack?) {
+        captionJob?.cancel()
+        if (track == null) {
+            _state.update {
+                it.copy(
+                    selectedCaptionTrack = null,
+                    captionCues = emptyList(),
+                    captionLoading = false,
+                )
+            }
+            return
+        }
+        _state.update { it.copy(selectedCaptionTrack = track) }
+        loadCaptionCues(track)
+    }
+
+    private fun loadCaptionCues(track: YoutubeCaptionTrack) {
+        captionJob?.cancel()
+        _state.update { it.copy(captionLoading = true, captionCues = emptyList()) }
+        captionJob = viewModelScope.launch {
+            val cues = try {
+                client.fetchCaptionCues(track)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            _state.update { current ->
+                if (current.selectedCaptionTrack != track) return@update current
+                current.copy(captionCues = cues, captionLoading = false)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- queue + behaviour
+
+    /** "Play next": puts [video] at the front of the queue so it plays right after this one. */
+    fun playNextInQueue(video: YoutubeVideo) {
+        val currentId = _state.value.videoId
+        _state.update { it.copy(queue = YoutubeQueue.addNext(it.queue, video, currentId)) }
+    }
+
+    /** "Add to queue": appends [video] after everything already queued. */
+    fun addToQueue(video: YoutubeVideo) {
+        val currentId = _state.value.videoId
+        _state.update { it.copy(queue = YoutubeQueue.addLast(it.queue, video, currentId)) }
+    }
+
+    fun removeFromQueue(videoId: String) {
+        _state.update { it.copy(queue = YoutubeQueue.remove(it.queue, videoId)) }
+    }
+
+    fun clearQueue() {
+        _state.update { if (it.queue.isEmpty()) it else it.copy(queue = emptyList()) }
+    }
+
+    fun setAutoplay(enabled: Boolean) {
+        _state.update { it.copy(autoplay = enabled) }
+        val store = prefs ?: return
+        viewModelScope.launch { runCatching { store.setAutoplay(enabled) } }
+    }
+
+    fun setRepeatVideo(enabled: Boolean) {
+        _state.update { it.copy(repeatVideo = enabled) }
+        val store = prefs ?: return
+        viewModelScope.launch { runCatching { store.setRepeatVideo(enabled) } }
+    }
+
+    fun setShuffleNext(enabled: Boolean) {
+        _state.update { it.copy(shuffleNext = enabled) }
+        val store = prefs ?: return
+        viewModelScope.launch { runCatching { store.setShuffleNext(enabled) } }
     }
 
     /**
@@ -1028,8 +1597,11 @@ class YoutubePlayerViewModel(
                 if (seq != relatedSeq || current.videoId != targetVideoId) return@update current
                 current.copy(
                     relatedLoading = false,
-                    related = YoutubeIgnored.filter(list.distinctBy { video -> video.id }, current.ignoredIds)
-                        .take(20),
+                    related = YoutubeIgnored.filter(
+                        list.distinctBy { video -> video.id },
+                        current.ignoredIds,
+                        current.ignoredChannels,
+                    ).take(20),
                     relatedError = if (list.isEmpty()) {
                         lastError?.message ?: "No related videos"
                     } else {
@@ -1047,12 +1619,23 @@ class YoutubePlayerViewModel(
     }
 
     /**
-     * Notification / mini-player next: the first Up next video in place. A switch that is still
-     * resolving is left alone rather than advancing the video that is on its way out.
+     * Notification / mini-player next in place: the queue first, then — with shuffle on — a
+     * random Up next video, otherwise the first one. A switch that is still resolving is left
+     * alone rather than advancing the video that is on its way out.
      */
     fun playNextVideo() {
         if (switchJob?.isActive == true) return
-        val next = _state.value.related.firstOrNull() ?: return
+        val current = _state.value
+        val queued = current.queue.firstOrNull { it.id != current.videoId }
+        if (queued != null) {
+            _state.update { state -> state.copy(queue = state.queue.filterNot { it.id == queued.id }) }
+            if (switchToVideo(queued, pushCurrent = true)) return
+        }
+        val next = if (current.shuffleNext) {
+            YoutubeQueue.pickShuffled(current.related, current.videoId) ?: current.related.firstOrNull()
+        } else {
+            current.related.firstOrNull()
+        } ?: return
         switchToVideo(next, pushCurrent = true)
     }
 
@@ -1122,6 +1705,7 @@ class YoutubePlayerViewModel(
             previousVideos.addAll(stackBefore)
         }
         val seq = ++switchSeq
+        captionJob?.cancel()
         switchJob = viewModelScope.launch {
             _state.update {
                 it.copy(
@@ -1131,6 +1715,9 @@ class YoutubePlayerViewModel(
                     relatedLoading = true,
                     relatedError = null,
                     related = emptyList(),
+                    captionTracks = emptyList(),
+                    captionCues = emptyList(),
+                    captionLoading = false,
                 )
             }
             try {
@@ -1172,6 +1759,7 @@ class YoutubePlayerViewModel(
                     )
                 }
                 switchRollback = null
+                applyCaptions(info)
                 refreshLovedFor(_state.value)
                 loadRelatedFor(video.id, nextTitle)
             } catch (cancelled: CancellationException) {

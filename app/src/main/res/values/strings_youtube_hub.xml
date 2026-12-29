@@ -36,4 +36,38 @@
     <string name="ui_youtube_love_music_empty_body">Songs loved in Music mode show up here. Tap the heart on a song, or pick Add to Love from its menu.</string>
     <string name="ui_youtube_watch_later_empty_title">No saved videos yet</string>
     <string name="ui_youtube_watch_later_empty_body">Open the ⋮ menu on a video and pick Watch later to keep it here.</string>
+
+    <!-- Library page: Watch later + Playlists -->
+    <string name="ui_youtube_library_title">Library</string>
+    <string name="ui_youtube_library_watch_later">Watch later</string>
+    <string name="ui_youtube_library_playlists">Playlists</string>
+    <string name="ui_youtube_library_search">Search Watch later</string>
+    <string name="ui_youtube_sort_newest">Newest first</string>
+    <string name="ui_youtube_sort_oldest">Oldest first</string>
+    <string name="ui_youtube_select">Select videos</string>
+    <string name="ui_youtube_selected_count">%1$d selected</string>
+    <string name="ui_youtube_playlist_video_count">%1$d videos</string>
+    <string name="ui_youtube_playlists_empty_title">No playlists yet</string>
+    <string name="ui_youtube_playlists_empty_body">Open the ⋮ menu on a video, pick Save to playlist and create one.</string>
+    <string name="ui_youtube_playlist_play_all">Play all</string>
+    <string name="ui_youtube_playlist_empty_title">No videos yet</string>
+    <string name="ui_youtube_playlist_empty_body">Videos you add to this playlist show up here.</string>
+    <string name="ui_youtube_playlist_rename_title">Rename playlist</string>
+    <string name="ui_youtube_playlist_delete_title">Delete playlist?</string>
+    <string name="ui_youtube_playlist_delete_body">“%1$s” will be removed from this device.</string>
+
+    <!-- Channel page tabs -->
+    <string name="ui_youtube_channel_tab_home">Home</string>
+    <string name="ui_youtube_channel_tab_videos">Videos</string>
+    <string name="ui_youtube_channel_tab_live">Live</string>
+    <string name="ui_youtube_channel_tab_playlists">Playlists</string>
+    <string name="ui_youtube_channel_load_failed">Could not load the channel</string>
+    <string name="ui_youtube_channel_tab_failed">Could not load this tab</string>
+    <string name="ui_youtube_channel_empty_title">Nothing here yet</string>
+    <string name="ui_youtube_channel_empty_body">This channel hasn\'t posted anything here yet.</string>
+    <string name="ui_youtube_channel_playlists_empty_title">No playlists</string>
+    <string name="ui_youtube_channel_playlists_empty_body">This channel hasn\'t made any playlists yet.</string>
+    <string name="ui_youtube_channel_playlist_load_failed">Could not load this playlist</string>
+    <string name="ui_youtube_channel_playlist_empty_title">No videos</string>
+    <string name="ui_youtube_channel_playlist_empty_body">This playlist has no videos to show.</string>
 </resources>

@@ -23,23 +23,18 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Subscriptions
-import androidx.compose.material.icons.rounded.WatchLater
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -170,7 +165,7 @@ internal fun YoutubeSubsHome(
     Column(modifier = modifier) {
         ShelfList(
             key = YoutubeTab.SUBS.name,
-            shelf = state.subsShelf,
+            shelf = state.visibleSubsShelf,
             onRefresh = onRefresh,
             header = {
                 item(key = "channels-rail") {
@@ -739,76 +734,7 @@ private fun ThumbnailMoreButton(onClick: () -> Unit, modifier: Modifier = Modifi
     }
 }
 
-// ---------------------------------------------------------------- watch later
-
-/** The full-screen Watch later page: back + title, then 16:9 rows with a ⋮ menu each. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun YoutubeWatchLaterScreen(
-    videos: List<YoutubeVideo>,
-    onBack: () -> Unit,
-    onPlay: (YoutubeVideo) -> Unit,
-    onMore: (YoutubeVideo) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = colors.background,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.ui_youtube_watch_later),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.ui_action_back),
-                            tint = colors.onSurfaceVariant,
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = colors.background,
-                    titleContentColor = colors.onSurface,
-                    navigationIconContentColor = colors.onSurfaceVariant,
-                ),
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            if (videos.isEmpty()) {
-                EmptyState(
-                    title = stringResource(R.string.ui_youtube_watch_later_empty_title),
-                    body = stringResource(R.string.ui_youtube_watch_later_empty_body),
-                    icon = Icons.Rounded.WatchLater,
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp),
-                ) {
-                    items(items = videos, key = { it.id }) { video ->
-                        YoutubeVideoRow(
-                            video = video,
-                            onClick = { onPlay(video) },
-                            onMore = { onMore(video) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
+// ---------------------------------------------------------------- shared
 
 /** Duration tag in the thumbnail's bottom corner. */
 @Composable
