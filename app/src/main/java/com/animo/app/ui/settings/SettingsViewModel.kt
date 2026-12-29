@@ -32,6 +32,8 @@ data class SettingsUiState(
     val autoplayNext: Boolean = true,
     val autoFullscreen: Boolean = false,
     val downloadQuality: DownloadQuality = DownloadQuality.HD,
+    /** True = downloads wait for Wi-Fi instead of spending mobile data. */
+    val wifiOnlyDownloads: Boolean = false,
     /** Picked tree URI for downloads; `null` = shared Downloads folder. */
     val downloadFolderUri: String? = null,
     /** Display name of [downloadFolderUri]; empty when the default is used. */
@@ -198,6 +200,7 @@ class SettingsViewModel(
     private data class ViewPrefs(
         val autoFullscreen: Boolean,
         val downloadQuality: DownloadQuality,
+        val wifiOnlyDownloads: Boolean,
         val downloadFolderUri: String?,
         val downloadFolderName: String,
     )
@@ -205,10 +208,11 @@ class SettingsViewModel(
     private val viewing = combine(
         preferences.autoFullscreen,
         preferences.downloadQuality,
+        preferences.wifiOnlyDownloads,
         preferences.downloadFolderUri,
         preferences.downloadFolderName,
-    ) { full, quality, folderUri, folderName ->
-        ViewPrefs(full, quality, folderUri, folderName)
+    ) { full, quality, wifiOnly, folderUri, folderName ->
+        ViewPrefs(full, quality, wifiOnly, folderUri, folderName)
     }
 
     private val catalogue = combine(catalogueSize, catalogueBytes) { size, bytes -> size to bytes }
@@ -233,6 +237,7 @@ class SettingsViewModel(
             autoplayNext = playbackPrefs.autoplayNext,
             autoFullscreen = viewPrefs.autoFullscreen,
             downloadQuality = viewPrefs.downloadQuality,
+            wifiOnlyDownloads = viewPrefs.wifiOnlyDownloads,
             downloadFolderUri = viewPrefs.downloadFolderUri,
             downloadFolderName = viewPrefs.downloadFolderName,
             defaultAudio = playbackPrefs.defaultAudio,
@@ -444,6 +449,10 @@ class SettingsViewModel(
 
     fun setDownloadQuality(quality: DownloadQuality) {
         viewModelScope.launch { preferences.setDownloadQuality(quality) }
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        viewModelScope.launch { preferences.setWifiOnlyDownloads(enabled) }
     }
 
     fun setDownloadFolder(uri: String, name: String) {

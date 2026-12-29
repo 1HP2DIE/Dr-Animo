@@ -2,6 +2,7 @@ package com.animo.app.ui.settings
 
 import android.content.Intent
 import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,7 +46,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +77,9 @@ import com.animo.app.ui.theme.AnimoTheme
 import com.animo.app.ui.theme.LocalThemePreference
 import com.animo.app.ui.theme.ThemeMode
 import com.animo.app.ui.theme.labelRes
+import com.animo.app.youtube.YoutubePreferences
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -101,6 +109,10 @@ fun SettingsScreen(
     val viewModel: SettingsViewModel = viewModel(factory = factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val themePreference = LocalThemePreference.current
+    val scope = rememberCoroutineScope()
+    var confirmResetNotInterested by remember { mutableStateOf(false) }
+    val notInterestedDone = stringResource(R.string.ui_settings_reset_not_interested_done)
+    val notInterestedFailed = stringResource(R.string.ui_settings_reset_not_interested_failed)
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
@@ -120,10 +132,12 @@ fun SettingsScreen(
         onAutoplayChange = viewModel::setAutoplayNext,
         onAutoFullscreenChange = viewModel::setAutoFullscreen,
         onDownloadQualityChange = viewModel::setDownloadQuality,
+        onWifiOnlyDownloadsChange = viewModel::setWifiOnlyDownloads,
         onChooseDownloadFolder = { folderPicker.launch(null) },
         onResetDownloadFolder = viewModel::clearDownloadFolder,
         onDefaultAudioChange = viewModel::setDefaultAudio,
         onPreferredAudioChange = viewModel::setPreferredAudioLanguages,
+        onResetNotInterested = { confirmResetNotInterested = true },
         onSyncNow = viewModel::syncNow,
         onSyncHindi = viewModel::syncHindiNow,
         onSyncMovieLink = viewModel::syncMovieLinkNow,
@@ -136,6 +150,45 @@ fun SettingsScreen(
         onOpenProviders = onOpenProviders,
         modifier = modifier,
     )
+
+    // Lives here rather than in the ViewModel: the "Not interested" list is YouTube-owned storage,
+    // so clearing it is a one-off suspend call through the same singleton `animo_ui` DataStore.
+    if (confirmResetNotInterested) {
+        AlertDialog(
+            onDismissRequest = { confirmResetNotInterested = false },
+            title = { Text(stringResource(R.string.ui_settings_reset_not_interested_title)) },
+            text = { Text(stringResource(R.string.ui_settings_reset_not_interested_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmResetNotInterested = false
+                        scope.launch {
+                            val cleared = try {
+                                YoutubePreferences(context).clearIgnored()
+                                true
+                            } catch (cancellation: CancellationException) {
+                                throw cancellation
+                            } catch (_: Throwable) {
+                                false
+                            }
+                            Toast.makeText(
+                                context,
+                                if (cleared) notInterestedDone else notInterestedFailed,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.ui_settings_reset_not_interested_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetNotInterested = false }) {
+                    Text(stringResource(R.string.ui_downloads_cancel))
+                }
+            },
+        )
+    }
 }
 
 /**
@@ -166,8 +219,10 @@ private fun SettingsScreenContent(
     onPreferredAudioChange: (List<String>) -> Unit = {},
     onAutoFullscreenChange: (Boolean) -> Unit = {},
     onDownloadQualityChange: (DownloadQuality) -> Unit = {},
+    onWifiOnlyDownloadsChange: (Boolean) -> Unit = {},
     onChooseDownloadFolder: () -> Unit = {},
     onResetDownloadFolder: () -> Unit = {},
+    onResetNotInterested: () -> Unit = {},
     onSyncNow: () -> Unit,
     onSyncHindi: () -> Unit,
     onSyncMovieLink: () -> Unit,
@@ -206,10 +261,13 @@ private fun SettingsScreenContent(
                     onAutoFullscreenChange = onAutoFullscreenChange,
                     downloadQuality = state.downloadQuality,
                     onDownloadQualityChange = onDownloadQualityChange,
+                    wifiOnlyDownloads = state.wifiOnlyDownloads,
+                    onWifiOnlyDownloadsChange = onWifiOnlyDownloadsChange,
                     downloadFolderUri = state.downloadFolderUri,
                     downloadFolderName = state.downloadFolderName,
                     onChooseDownloadFolder = onChooseDownloadFolder,
                     onResetDownloadFolder = onResetDownloadFolder,
+                    onResetNotInterested = onResetNotInterested,
                 )
             }
             item(key = "appearance") {
@@ -624,10 +682,13 @@ private fun PlaybackSection(
     onAutoFullscreenChange: (Boolean) -> Unit = {},
     downloadQuality: DownloadQuality = DownloadQuality.HD,
     onDownloadQualityChange: (DownloadQuality) -> Unit = {},
+    wifiOnlyDownloads: Boolean = false,
+    onWifiOnlyDownloadsChange: (Boolean) -> Unit = {},
     downloadFolderUri: String? = null,
     downloadFolderName: String = "",
     onChooseDownloadFolder: () -> Unit = {},
     onResetDownloadFolder: () -> Unit = {},
+    onResetNotInterested: () -> Unit = {},
 ) {
     SettingsSection(title = stringResource(R.string.ui_settings_playback)) {
         Row(
@@ -728,6 +789,30 @@ private fun PlaybackSection(
                     }
                 }
             }
+        }
+
+        SettingsDivider()
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.ui_settings_wifi_only_downloads),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.ui_settings_wifi_only_downloads_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = wifiOnlyDownloads, onCheckedChange = onWifiOnlyDownloadsChange)
         }
 
         SettingsDivider()
@@ -845,6 +930,35 @@ private fun PlaybackSection(
                         Text(stringResource(R.string.ui_settings_audio_priority_reset))
                     }
                 }
+            }
+        }
+
+        SettingsDivider()
+
+        // YouTube has no settings block of its own here, so its one reset lives at the end of the
+        // playback block next to the other persisted preferences. The confirmation lives in
+        // SettingsScreen, which has the context the YouTube store needs.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.ui_settings_reset_not_interested),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.ui_settings_reset_not_interested_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            TextButton(onClick = onResetNotInterested) {
+                Text(stringResource(R.string.ui_settings_reset_not_interested_action))
             }
         }
         Spacer(Modifier.height(4.dp))

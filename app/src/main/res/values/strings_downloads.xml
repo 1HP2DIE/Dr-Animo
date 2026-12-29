@@ -12,6 +12,15 @@
     <string name="ui_download_folder_default">Downloads/Animo</string>
     <string name="ui_download_folder_choose">Choose folder</string>
     <string name="ui_download_folder_reset">Use Downloads</string>
+    <string name="ui_settings_wifi_only_downloads">Wi-Fi only downloads</string>
+    <string name="ui_settings_wifi_only_downloads_body">Download only on Wi-Fi — mobile data waits until you are back on Wi-Fi</string>
+    <string name="ui_settings_reset_not_interested">Reset Not interested</string>
+    <string name="ui_settings_reset_not_interested_body">Forget the videos and channels you hid with Not interested, so they can show up in feeds again</string>
+    <string name="ui_settings_reset_not_interested_title">Reset Not interested?</string>
+    <string name="ui_settings_reset_not_interested_confirm_body">Your Not interested and Don\'t recommend channel choices will be forgotten.</string>
+    <string name="ui_settings_reset_not_interested_action">Reset</string>
+    <string name="ui_settings_reset_not_interested_done">Not interested reset</string>
+    <string name="ui_settings_reset_not_interested_failed">Could not reset Not interested — try again</string>
 
     <!-- Inline player -->
     <string name="ui_player_fullscreen">Full screen</string>

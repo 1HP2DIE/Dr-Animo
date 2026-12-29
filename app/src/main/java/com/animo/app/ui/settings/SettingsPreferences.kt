@@ -66,6 +66,11 @@ class SettingsPreferences(private val context: Context) {
         .map { prefs -> prefs[DownloadFolderNameKey].orEmpty() }
         .distinctUntilChanged()
 
+    /** Download only while on an unmetered Wi-Fi connection (off by default). */
+    val wifiOnlyDownloads: Flow<Boolean> = store.data
+        .map { prefs -> prefs[WifiOnlyDownloadsKey] ?: false }
+        .distinctUntilChanged()
+
     /** Wall-clock time of the last *finished* sync; `null` = this install has never completed one. */
     val lastSyncEpoch: Flow<Long?> = store.data
         .map { prefs -> prefs[LastSyncEpochKey] }
@@ -89,6 +94,10 @@ class SettingsPreferences(private val context: Context) {
 
     suspend fun setDownloadQuality(quality: DownloadQuality) {
         store.edit { prefs -> prefs[DownloadQualityKey] = quality.name }
+    }
+
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) {
+        store.edit { prefs -> prefs[WifiOnlyDownloadsKey] = enabled }
     }
 
     /** Saves the tree URI picked in the system folder picker and the name shown in Settings. */
@@ -152,6 +161,7 @@ class SettingsPreferences(private val context: Context) {
         val ChangelogSeenKey = stringPreferencesKey("ui_changelog_seen_version")
         val AutoFullscreenKey = booleanPreferencesKey("ui_auto_fullscreen")
         val DownloadQualityKey = stringPreferencesKey("ui_download_quality")
+        val WifiOnlyDownloadsKey = booleanPreferencesKey("ui_wifi_only_downloads")
         val DownloadFolderUriKey = stringPreferencesKey("ui_download_folder_uri")
         val DownloadFolderNameKey = stringPreferencesKey("ui_download_folder_name")
     }
