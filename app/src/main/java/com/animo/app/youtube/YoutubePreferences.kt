@@ -132,6 +132,25 @@ class YoutubePreferences(context: Context) {
         store.edit { it.remove(HistoryKey) }
     }
 
+    // ---------------------------------------------------------------- love
+
+    /** Loved videos and songs, newest first. */
+    val loved: Flow<List<YoutubeLovedItem>> = store.data
+        .map { prefs -> YoutubeLoveList.decode(prefs[LovedKey]) }
+        .distinctUntilChanged()
+
+    suspend fun toggleLoved(video: YoutubeVideo, music: Boolean) {
+        store.edit { prefs ->
+            val next = YoutubeLoveList.toggle(
+                YoutubeLoveList.decode(prefs[LovedKey]),
+                video,
+                music,
+                System.currentTimeMillis(),
+            )
+            if (next.isEmpty()) prefs.remove(LovedKey) else prefs[LovedKey] = YoutubeLoveList.encode(next)
+        }
+    }
+
     // ---------------------------------------------------------------- recent searches
 
     /** Past search queries, newest first; shown as "Recent searches" while the box is empty. */
@@ -193,6 +212,7 @@ class YoutubePreferences(context: Context) {
         val VisitorKey = stringPreferencesKey("youtube_visitor_data")
         val HistoryKey = stringPreferencesKey("youtube_watch_history")
         val RecentSearchesKey = stringPreferencesKey("youtube_recent_searches")
+        val LovedKey = stringPreferencesKey("youtube_loved")
         val BackgroundPlayKey = booleanPreferencesKey("youtube_background_play")
         const val HistoryLimit = 100
         const val RecentSearchLimit = 12
