@@ -185,6 +185,52 @@ class YoutubePreferences(context: Context) {
         AppLog.w("loved list unreadable, kept a copy in ${LovedBackupKey.name}")
     }
 
+    // ---------------------------------------------------------------- watch later
+
+    /**
+     * Videos saved to Watch later, newest first. The raw key is compared before decoding, so the
+     * throttled watch-progress writes during playback never re-parse this list.
+     */
+    val watchLater: Flow<List<YoutubeVideo>> = store.data
+        .map { prefs -> prefs[WatchLaterKey] }
+        .distinctUntilChanged()
+        .map { raw -> YoutubeWatchLater.decode(raw) }
+
+    /** Saves [video] to Watch later or removes it when it is already there. */
+    suspend fun toggleWatchLater(video: YoutubeVideo) {
+        if (video.id.isBlank()) return
+        store.edit { prefs ->
+            val next = YoutubeWatchLater.toggle(
+                YoutubeWatchLater.decode(prefs[WatchLaterKey]),
+                video,
+            )
+            if (next.isEmpty()) {
+                prefs.remove(WatchLaterKey)
+            } else {
+                prefs[WatchLaterKey] = YoutubeWatchLater.encode(next)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- not interested
+
+    /**
+     * Ids hidden from feeds, suggestions and related lists by "Not interested". Compared as the
+     * raw key before decoding so unrelated writes never re-parse the list.
+     */
+    val ignoredIds: Flow<Set<String>> = store.data
+        .map { prefs -> prefs[IgnoredKey] }
+        .distinctUntilChanged()
+        .map { raw -> YoutubeIgnored.decode(raw).toSet() }
+
+    suspend fun ignoreVideo(id: String) {
+        if (id.isBlank()) return
+        store.edit { prefs ->
+            val next = YoutubeIgnored.add(YoutubeIgnored.decode(prefs[IgnoredKey]), id)
+            prefs[IgnoredKey] = YoutubeIgnored.encode(next)
+        }
+    }
+
     // ---------------------------------------------------------------- recent searches
 
     /** Past search queries, newest first; shown as "Recent searches" while the box is empty. */
@@ -248,9 +294,13 @@ class YoutubePreferences(context: Context) {
         val RecentSearchesKey = stringPreferencesKey("youtube_recent_searches")
         val LovedKey = stringPreferencesKey("youtube_loved")
         val LovedBackupKey = stringPreferencesKey("youtube_loved_backup")
+        val WatchLaterKey = stringPreferencesKey("youtube_watch_later")
+        val IgnoredKey = stringPreferencesKey("youtube_ignored")
         val BackgroundPlayKey = booleanPreferencesKey("youtube_background_play")
         const val HistoryLimit = 100
         const val RecentSearchLimit = 12
         const val LoveLimit = YoutubeLoveList.LoveLimit
+        const val WatchLaterLimit = YoutubeWatchLater.WatchLaterLimit
+        const val IgnoredLimit = YoutubeIgnored.IgnoredLimit
     }
 }
