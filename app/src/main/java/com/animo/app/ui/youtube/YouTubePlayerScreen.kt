@@ -70,7 +70,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -92,7 +91,6 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import coil3.compose.AsyncImage
 import com.animo.app.R
 import com.animo.app.ui.common.ErrorState
 import com.animo.app.ui.common.LoadingState
@@ -390,10 +388,8 @@ private fun YouTubeStage(
             modifier = surfaceModifier.background(AnimoPalette.videoBlack),
         ) {
             if (state.audioOnly) {
-                AsyncImage(
-                    model = state.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                YoutubeThumbnail(
+                    url = state.thumbnailUrl,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(200.dp)

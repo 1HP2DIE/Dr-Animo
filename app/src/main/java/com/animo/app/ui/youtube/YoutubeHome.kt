@@ -47,12 +47,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.animo.app.R
 import com.animo.app.ui.common.EmptyState
 import com.animo.app.ui.common.ErrorState
@@ -488,14 +486,10 @@ private fun ContinueWatchingCard(
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
-            if (!item.video.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = item.video.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
+            YoutubeThumbnail(
+                url = item.video.thumbnailUrl,
+                modifier = Modifier.matchParentSize(),
+            )
             VideoDurationPill(
                 text = item.video.durationText,
                 modifier = Modifier
@@ -555,14 +549,10 @@ private fun YoutubeFeedCard(
                 .aspectRatio(16f / 9f)
                 .background(colors.surfaceContainerHigh),
         ) {
-            if (!video.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = video.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
+            YoutubeThumbnail(
+                url = video.thumbnailUrl,
+                modifier = Modifier.matchParentSize(),
+            )
             if (YoutubeHistoryRules.isNew(video.publishedText)) {
                 NewBadge(
                     modifier = Modifier
@@ -679,14 +669,10 @@ private fun SquareArt(url: String?, modifier: Modifier = Modifier) {
             .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        if (!url.isNullOrBlank()) {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
-        }
+        YoutubeThumbnail(
+            url = url,
+            modifier = Modifier.matchParentSize(),
+        )
     }
 }
 

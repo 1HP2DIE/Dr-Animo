@@ -48,13 +48,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.animo.app.R
 import com.animo.app.ui.common.EmptyState
 import com.animo.app.ui.common.SearchField
@@ -351,14 +349,10 @@ internal fun YoutubeHistoryRow(
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.surfaceContainerHigh),
         ) {
-            if (!item.video.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = item.video.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
+            YoutubeThumbnail(
+                url = item.video.thumbnailUrl,
+                modifier = Modifier.matchParentSize(),
+            )
             item.video.durationText?.takeIf { it.isNotBlank() }?.let { duration ->
                 Text(
                     text = duration,

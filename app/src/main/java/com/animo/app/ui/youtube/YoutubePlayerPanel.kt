@@ -52,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -61,7 +60,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.animo.app.R
 import com.animo.app.youtube.YoutubeVideo
 
@@ -357,10 +355,8 @@ private fun UpNextCard(video: YoutubeVideo, onClick: () -> Unit) {
                 .background(colors.surfaceContainerHigh),
         ) {
             if (!video.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = video.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                YoutubeThumbnail(
+                    url = video.thumbnailUrl,
                     modifier = Modifier.matchParentSize(),
                 )
             }

@@ -40,13 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.animo.app.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -160,10 +158,8 @@ private fun YoutubeMiniPlayer(
                         .height(45.dp)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 ) {
-                    AsyncImage(
-                        model = state.thumbnailUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                    YoutubeThumbnail(
+                        url = state.thumbnailUrl,
                         modifier = Modifier.matchParentSize(),
                     )
                 }

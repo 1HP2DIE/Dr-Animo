@@ -879,14 +879,10 @@ internal fun YoutubeVideoRow(
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
-            if (!video.thumbnailUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = video.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
+            YoutubeThumbnail(
+                url = video.thumbnailUrl,
+                modifier = Modifier.matchParentSize(),
+            )
             VideoDurationPill(
                 text = video.durationText,
                 modifier = Modifier
