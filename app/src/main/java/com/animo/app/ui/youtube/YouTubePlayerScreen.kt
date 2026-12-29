@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -237,7 +240,18 @@ private fun YouTubePlayerContent(
     modifier: Modifier = Modifier,
 ) {
     val player = session.player
-    ImmersiveVideoEffect(enabled = player != null, immersive = false)
+    // In-page full screen (like the film and anime player): locks landscape, hides the system bars
+    // and shows the video edge to edge. Back leaves full screen first, then the player page.
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    val couldGoFullscreen = player != null && !state.audioOnly
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+    val effectiveBack = {
+        if (fullscreen) fullscreen = false else onBack()
+    }
+    val toggleFullscreen = {
+        if (couldGoFullscreen) fullscreen = !fullscreen
+    }
+    ImmersiveVideoEffect(enabled = player != null, immersive = fullscreen)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -248,7 +262,9 @@ private fun YouTubePlayerContent(
                 state = state,
                 session = session,
                 player = player,
-                onBack = onBack,
+                fullscreen = fullscreen,
+                onToggleFullscreen = toggleFullscreen,
+                onBack = effectiveBack,
                 onVerify = onVerify,
                 onToggleBackgroundPlay = onToggleBackgroundPlay,
                 modifier = Modifier.fillMaxSize(),
@@ -264,7 +280,7 @@ private fun YouTubePlayerContent(
                     extraLabel = stringResource(R.string.ui_youtube_verify),
                     onExtra = onVerify,
                     secondaryLabel = stringResource(R.string.ui_action_back),
-                    onSecondary = onBack,
+                    onSecondary = effectiveBack,
                 )
             }
             else -> {
@@ -272,7 +288,7 @@ private fun YouTubePlayerContent(
                     modifier = Modifier.fillMaxSize(),
                     label = stringResource(R.string.ui_youtube_loading),
                 )
-                BackIcon(onBack = onBack, modifier = Modifier.statusBarsPadding().padding(8.dp))
+                BackIcon(onBack = effectiveBack, modifier = Modifier.statusBarsPadding().padding(8.dp))
             }
         }
     }
@@ -294,6 +310,8 @@ private fun YouTubeStage(
     state: YoutubePlayerUiState,
     session: YoutubeSession,
     player: ExoPlayer,
+    fullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
     onBack: () -> Unit,
     onVerify: () -> Unit,
     onToggleBackgroundPlay: () -> Unit,
@@ -301,7 +319,7 @@ private fun YouTubeStage(
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val landscape = fullscreen || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val inPip = rememberInPictureInPicture()
     val enterPip = rememberPipAction()
 
@@ -475,6 +493,19 @@ private fun YouTubeStage(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (!state.audioOnly) {
+                            IconButton(onClick = onToggleFullscreen) {
+                                Icon(
+                                    imageVector = if (fullscreen) Icons.Rounded.FullscreenExit
+                                    else Icons.Rounded.Fullscreen,
+                                    contentDescription = stringResource(
+                                        if (fullscreen) R.string.ui_player_exit_fullscreen
+                                        else R.string.ui_player_fullscreen,
+                                    ),
+                                    tint = PlayerChrome.foreground,
+                                )
+                            }
+                        }
                         IconButton(onClick = enterPip) {
                             Icon(
                                 imageVector = Icons.Rounded.PictureInPictureAlt,
