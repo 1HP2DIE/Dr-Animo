@@ -28,6 +28,14 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.19.1",
+            date = "30 Dec 2026",
+            headline = "Tapping the video now always brings the controls back, even after an Up next video has started.",
+            changes = listOf(
+                Change(ChangeKind.FIXED, "Tapping the video no longer stops showing the controls after switching to the next video — the tap-to-show wiring stayed tied to the previous video"),
+            ),
+        ),
+        Release(
             version = "1.19.0",
             date = "30 Dec 2026",
             headline = "The YouTube hub gets YouTube’s full toolkit — search filters, playlists, a Library for Watch later and playlists, captions, a queue, autoplay, channel tabs, sharper thumbnails, faster merges and downloads you can control from the notification.",
