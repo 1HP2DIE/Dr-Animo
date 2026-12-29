@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -114,7 +115,9 @@ fun YouTubeScreen(
     WithYoutubeMiniPlayer(
         onExpand = onExpandPlayer,
         modifier = modifier,
-        bottomBar = if (keyboardOpen) {
+        // Full-screen History has its own page chrome; above a keyboard the bar would only eat
+        // the little room the page has left.
+        bottomBar = if (keyboardOpen || state.page == YoutubeHubPage.HISTORY) {
             null
         } else {
             { YoutubeHubBar(selected = state.tab, onSelect = viewModel::onTabChange) }
@@ -191,9 +194,15 @@ internal fun YouTubeScreenContent(
 ) {
     val context = LocalContext.current
     // The ⋮ sheet on a hub row: Share always, plus Remove from watch history for a watched video.
-    // The flag says whether it is a song, which the love list remembers.
-    var sheetTarget by remember { mutableStateOf<Pair<YoutubeVideo, Boolean>?>(null) }
-    var downloadTarget by remember { mutableStateOf<YoutubeVideo?>(null) }
+    // [sheetMusic] says whether it is a song, which the love list remembers. Both targets are
+    // saveable so rotating with a sheet open keeps it open.
+    var sheetVideo by rememberSaveable(stateSaver = youtubeVideoSaver) {
+        mutableStateOf<YoutubeVideo?>(null)
+    }
+    var sheetMusic by rememberSaveable { mutableStateOf(false) }
+    var downloadTarget by rememberSaveable(stateSaver = youtubeVideoSaver) {
+        mutableStateOf<YoutubeVideo?>(null)
+    }
     val lovedIds = remember(state.loved) { state.loved.map { it.video.id }.toSet() }
     val watchedIds = remember(state.history) { state.history.map { it.video.id }.toSet() }
     // Keeps each home's scroll position while a sub-page covers it.
@@ -262,7 +271,10 @@ internal fun YouTubeScreenContent(
                     onRemoveRecentSearch = onRemoveRecentSearch,
                     onClearRecentSearches = onClearRecentSearches,
                     onPlay = onPlay,
-                    onMore = { video -> sheetTarget = video to (state.tab == YoutubeTab.MUSIC) },
+                    onMore = { video ->
+                        sheetMusic = state.tab == YoutubeTab.MUSIC
+                        sheetVideo = video
+                    },
                     modifier = pageModifier,
                 )
                 YoutubeHubPage.CHANNELS -> ChannelsTab(
@@ -281,7 +293,10 @@ internal fun YouTubeScreenContent(
                                 state = state,
                                 onPlay = { video -> onPlay(video, false) },
                                 onResume = onResume,
-                                onMore = { video -> sheetTarget = video to false },
+                                onMore = { video ->
+                                    sheetMusic = false
+                                    sheetVideo = video
+                                },
                                 onOpenHistory = onOpenHistory,
                                 onRefresh = onRefreshHome,
                                 modifier = Modifier.fillMaxSize(),
@@ -290,7 +305,10 @@ internal fun YouTubeScreenContent(
                                 state = state,
                                 onCategoryChange = onCategoryChange,
                                 onPlay = { video -> onPlay(video, false) },
-                                onMore = { video -> sheetTarget = video to false },
+                                onMore = { video ->
+                                    sheetMusic = false
+                                    sheetVideo = video
+                                },
                                 onRefresh = onRefreshHome,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -298,7 +316,10 @@ internal fun YouTubeScreenContent(
                                 state = state,
                                 onMoodChange = onMoodChange,
                                 onPlay = { video -> onPlay(video, true) },
-                                onMore = { video -> sheetTarget = video to true },
+                                onMore = { video ->
+                                    sheetMusic = true
+                                    sheetVideo = video
+                                },
                                 onRefresh = onRefreshHome,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -307,14 +328,20 @@ internal fun YouTubeScreenContent(
                                 onOpenChannel = onOpenChannel,
                                 onManageChannels = onOpenChannels,
                                 onPlay = { video -> onPlay(video, false) },
-                                onMore = { video -> sheetTarget = video to false },
+                                onMore = { video ->
+                                    sheetMusic = false
+                                    sheetVideo = video
+                                },
                                 onRefresh = onRefreshHome,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             YoutubeTab.LOVE -> YoutubeLoveHome(
                                 items = state.loved,
                                 onPlay = { item -> onPlay(item.video, item.music) },
-                                onMore = { item -> sheetTarget = item.video to item.music },
+                                onMore = { item ->
+                                    sheetMusic = item.music
+                                    sheetVideo = item.video
+                                },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -324,7 +351,8 @@ internal fun YouTubeScreenContent(
         }
     }
 
-    sheetTarget?.let { (video, music) ->
+    sheetVideo?.let { video ->
+        val music = sheetMusic
         YoutubeActionSheet(
             title = video.title,
             actions = buildList {
@@ -333,7 +361,7 @@ internal fun YouTubeScreenContent(
                         label = stringResource(R.string.ui_youtube_share),
                         icon = Icons.Rounded.Share,
                     ) {
-                        sheetTarget = null
+                        sheetVideo = null
                         shareYoutubeVideo(context, video)
                     },
                 )
@@ -342,13 +370,13 @@ internal fun YouTubeScreenContent(
                         label = stringResource(R.string.ui_youtube_dl_action),
                         icon = Icons.Rounded.Download,
                     ) {
-                        sheetTarget = null
+                        sheetVideo = null
                         downloadTarget = video
                     },
                 )
                 add(
                     youtubeLoveAction(loved = video.id in lovedIds) {
-                        sheetTarget = null
+                        sheetVideo = null
                         onToggleLove(video, music)
                     },
                 )
@@ -358,13 +386,13 @@ internal fun YouTubeScreenContent(
                             label = stringResource(R.string.ui_youtube_history_remove),
                             icon = Icons.Rounded.DeleteOutline,
                         ) {
-                            sheetTarget = null
+                            sheetVideo = null
                             onRemoveHistory(video.id)
                         },
                     )
                 }
             },
-            onDismiss = { sheetTarget = null },
+            onDismiss = { sheetVideo = null },
         )
     }
 

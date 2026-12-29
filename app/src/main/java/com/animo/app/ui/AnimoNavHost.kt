@@ -475,7 +475,7 @@ fun AnimoNavHost(
                             requestKey = entry.id,
                             startMs = arguments.getLong(ARG_START_MS),
                             onBack = { navController.backIfResumed() },
-                            onPrevious = { navController.popBackStack() },
+                            onPrevious = { navController.backIfResumed() },
                             onVerify = {
                                 navController.navigate(Routes.youtubeVerify(videoId, title))
                             },

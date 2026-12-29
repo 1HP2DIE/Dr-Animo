@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val PROGRESS_TICK_MS = 5_000L
+private const val EXPAND_HINT_TTL_MS = 2_000L
 
 /**
  * One playback session: the only YouTube ExoPlayer, the ViewModel describing what it plays, and
@@ -60,6 +61,9 @@ internal class YoutubeSession(
     var sleepFired by mutableIntStateOf(0)
         private set
     val sleep = SleepTimerState()
+
+    /** The user left for the verify page; the player retries once the page is resumed again. */
+    var awaitingVerify by mutableStateOf(false)
 
     /** "Previous" with no earlier video: the visible page goes back; minimized, restart. */
     var onPreviousFallback: (() -> Unit)? = null
@@ -167,6 +171,19 @@ internal class YoutubeSession(
         player?.setPlaybackSpeed(value)
     }
 
+    /**
+     * Flips background play immediately so a quick second tap toggles back, and persists it from
+     * the session scope so leaving the player page mid-write cannot cancel the save.
+     */
+    fun updateBackgroundPlay(enabled: Boolean) {
+        if (backgroundPlay == enabled) return
+        backgroundPlay = enabled
+        scope.launch {
+            runCatching { prefs.setBackgroundPlay(enabled) }
+                .onFailure { if (backgroundPlay == enabled) backgroundPlay = !enabled }
+        }
+    }
+
     fun togglePlayPause() {
         val current = player ?: return
         if (current.isPlaying) {
@@ -268,21 +285,13 @@ internal class YoutubeSession(
 /** Process-wide owner of the single [YoutubeSession], so playback outlives the player page. */
 internal object YoutubeSessionHolder {
 
-    /** Where a released page was, in case navigation restores it later. */
-    private data class Released(
-        val requestKey: String,
-        val videoId: String,
-        val audioOnly: Boolean,
-        val positionMs: Long,
-        val localUri: String?,
-    )
-
     var current by mutableStateOf<YoutubeSession?>(null)
         private set
 
-    private var expanding = false
+    /** When the mini player last asked to expand; only fresh hints count, so a stale one cannot
+     *  make the next unrelated video reopen whatever is playing. */
+    private var expandHintAtMs = 0L
     private var appInBackground = false
-    private var released: Released? = null
     private var hint: YoutubeVideo? = null
     private var pendingLocal: Pair<String, String>? = null
 
@@ -298,7 +307,13 @@ internal object YoutubeSessionHolder {
 
     /** The next [open] comes from the mini player. */
     fun expand() {
-        expanding = true
+        expandHintAtMs = SystemClock.elapsedRealtime()
+    }
+
+    private fun consumeExpandHint(): Boolean {
+        val setAt = expandHintAtMs
+        expandHintAtMs = 0L
+        return setAt != 0L && SystemClock.elapsedRealtime() - setAt <= EXPAND_HINT_TTL_MS
     }
 
     fun open(
@@ -311,6 +326,7 @@ internal object YoutubeSessionHolder {
         startMs: Long,
     ): YoutubeSession {
         val live = current
+        val expanding = consumeExpandHint()
         val decision = youtubeOpenDecision(
             current = live?.let { session ->
                 val state = session.viewModel.state.value
@@ -318,7 +334,8 @@ internal object YoutubeSessionHolder {
                     requestKey = session.requestKey,
                     videoId = state.videoId,
                     audioOnly = state.audioOnly,
-                    failed = session.player == null && state.error != null,
+                    failed = session.playbackError != null ||
+                        (session.player == null && state.error != null),
                 )
             },
             requestKey = requestKey,
@@ -326,11 +343,11 @@ internal object YoutubeSessionHolder {
             audioOnly = audioOnly,
             expanding = expanding,
         )
-        expanding = false
         val localUri = pendingLocal?.takeIf { it.first == videoId }?.second
         pendingLocal = null
         val switchToFile = localUri != null && live?.viewModel?.localUri != localUri
         if (live != null && !switchToFile && decision != YoutubeOpenDecision.Replace) {
+            hint = null
             live.requestKey = requestKey
             if (decision is YoutubeOpenDecision.Reuse) {
                 if (decision.toggleAudioOnly) live.viewModel.toggleAudioOnly()
@@ -339,10 +356,8 @@ internal object YoutubeSessionHolder {
             return live
         }
         release()
-        val restored = released?.takeIf { it.requestKey == requestKey }
-        released = null
-        val targetId = restored?.videoId ?: videoId
-        val meta = hint?.takeIf { it.id == targetId }
+        val meta = hint?.takeIf { it.id == videoId }
+        hint = null
         val app = context.applicationContext
         val prefs = YoutubePreferences(app)
         val store = ViewModelStore()
@@ -350,15 +365,14 @@ internal object YoutubeSessionHolder {
             client = ServiceLocator.youtubeClient,
             webFallback = { id -> ServiceLocator.youtubeWebResolver.resolve(id) },
             prefs = prefs,
-            videoId = targetId,
-            audioOnly = restored?.audioOnly ?: audioOnly,
-            // A restored page may have moved on from the video named in its arguments.
-            title = if (targetId == videoId) title else "",
-            channel = if (targetId == videoId) channel else "",
-            startPositionMs = restored?.positionMs ?: startMs,
+            videoId = videoId,
+            audioOnly = audioOnly,
+            title = title,
+            channel = channel,
+            startPositionMs = startMs,
             viewsText = meta?.viewsText,
             publishedText = meta?.publishedText,
-            localUri = localUri ?: restored?.localUri?.takeIf { targetId == videoId },
+            localUri = localUri,
         )
         val viewModel = ViewModelProvider(store, factory)[YoutubePlayerViewModel::class.java]
         val session = YoutubeSession(app, viewModel, store, prefs, requestKey)
@@ -369,14 +383,6 @@ internal object YoutubeSessionHolder {
 
     fun release() {
         val session = current ?: return
-        val state = session.viewModel.state.value
-        released = Released(
-            requestKey = session.requestKey,
-            videoId = state.videoId,
-            audioOnly = state.audioOnly,
-            positionMs = session.player?.currentPosition?.coerceAtLeast(0L) ?: state.startPositionMs,
-            localUri = session.viewModel.localUri,
-        )
         current = null
         session.release()
     }

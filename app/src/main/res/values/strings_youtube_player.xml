@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_youtube_player_playback">Playback</string>
+    <string name="ui_youtube_player_auto">Auto</string>
     <string name="ui_youtube_pill_audio">Audio</string>
     <string name="ui_youtube_pill_settings">Settings</string>
     <string name="ui_youtube_mini_close">Close player</string>

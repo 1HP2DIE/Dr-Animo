@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -87,8 +86,12 @@ internal fun YoutubeHistoryScreen(
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(YoutubeHistoryFilter.ALL) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    var sheetItem by remember { mutableStateOf<YoutubeWatchProgress?>(null) }
-    var downloadTarget by remember { mutableStateOf<com.animo.app.youtube.YoutubeVideo?>(null) }
+    var sheetVideo by rememberSaveable(stateSaver = youtubeVideoSaver) {
+        mutableStateOf<YoutubeVideo?>(null)
+    }
+    var downloadTarget by rememberSaveable(stateSaver = youtubeVideoSaver) {
+        mutableStateOf<YoutubeVideo?>(null)
+    }
 
     // Ages are composed once per change of the list — a stale "2h ago" beats a ticking clock.
     val nowMs = remember(history) { System.currentTimeMillis() }
@@ -225,7 +228,7 @@ internal fun YoutubeHistoryScreen(
                                     item = item,
                                     nowMs = nowMs,
                                     onClick = { onWatch(item) },
-                                    onMore = { sheetItem = item },
+                                    onMore = { sheetVideo = item.video },
                                     modifier = Modifier.padding(start = 16.dp, end = 4.dp),
                                 )
                             }
@@ -259,37 +262,37 @@ internal fun YoutubeHistoryScreen(
         )
     }
 
-    sheetItem?.let { item ->
+    sheetVideo?.let { video ->
         YoutubeActionSheet(
-            title = item.video.title,
+            title = video.title,
             actions = listOf(
                 YoutubeSheetAction(
                     label = stringResource(R.string.ui_youtube_share),
                     icon = Icons.Rounded.Share,
                 ) {
-                    sheetItem = null
-                    shareYoutubeVideo(context, item.video)
+                    sheetVideo = null
+                    shareYoutubeVideo(context, video)
                 },
                 YoutubeSheetAction(
                     label = stringResource(R.string.ui_youtube_dl_action),
                     icon = Icons.Rounded.Download,
                 ) {
-                    sheetItem = null
-                    downloadTarget = item.video
+                    sheetVideo = null
+                    downloadTarget = video
                 },
-                youtubeLoveAction(loved = item.video.id in lovedIds) {
-                    sheetItem = null
-                    onToggleLove(item.video)
+                youtubeLoveAction(loved = video.id in lovedIds) {
+                    sheetVideo = null
+                    onToggleLove(video)
                 },
                 YoutubeSheetAction(
                     label = stringResource(R.string.ui_youtube_history_remove),
                     icon = Icons.Rounded.DeleteOutline,
                 ) {
-                    sheetItem = null
-                    onRemove(item.video.id)
+                    sheetVideo = null
+                    onRemove(video.id)
                 },
             ),
-            onDismiss = { sheetItem = null },
+            onDismiss = { sheetVideo = null },
         )
     }
 

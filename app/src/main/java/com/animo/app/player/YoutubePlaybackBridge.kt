@@ -95,16 +95,11 @@ object YoutubePlaybackBridge {
         p.seekTo(if (duration > 0L) target.coerceAtMost(duration) else target)
     }
 
-    /** Notification next button: the session plays the next Up next video (or +10s when none). */
-    fun next() {
-        val callback = onNextCallback
-        if (callback != null) callback() else skipBy(10_000L)
-    }
+    /** Notification next button: the session plays the next Up next video; no-op when none. */
+    fun next() = onMain { onNextCallback?.invoke() }
 
     /** Notification previous button: back through the next stack / previous screen. */
-    fun previous() {
-        onPreviousCallback?.invoke()
-    }
+    fun previous() = onMain { onPreviousCallback?.invoke() }
 
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {

@@ -293,7 +293,7 @@ private fun ChannelLine(state: YoutubePlayerUiState, onToggleSubscribed: () -> U
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (!state.info?.channelId.isNullOrBlank()) {
+        if (!state.channelId.isNullOrBlank()) {
             Spacer(Modifier.width(8.dp))
             if (state.savedChannel != null) {
                 OutlinedButton(onClick = onToggleSubscribed, modifier = Modifier.heightIn(min = 48.dp)) {

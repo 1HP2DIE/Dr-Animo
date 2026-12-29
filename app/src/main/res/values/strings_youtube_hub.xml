@@ -30,4 +30,8 @@
     <string name="ui_youtube_love_remove">Remove from Love</string>
     <string name="ui_youtube_love_empty_title">Nothing loved yet</string>
     <string name="ui_youtube_love_empty_body">Open the ⋮ menu on a video or song and pick Add to Love, or tap the heart on the player.</string>
+    <string name="ui_youtube_love_videos_empty_title">No loved videos yet</string>
+    <string name="ui_youtube_love_videos_empty_body">Videos you love show up here. Tap the heart on a video, or pick Add to Love from its menu.</string>
+    <string name="ui_youtube_love_music_empty_title">No loved songs yet</string>
+    <string name="ui_youtube_love_music_empty_body">Songs loved in Music mode show up here. Tap the heart on a song, or pick Add to Love from its menu.</string>
 </resources>

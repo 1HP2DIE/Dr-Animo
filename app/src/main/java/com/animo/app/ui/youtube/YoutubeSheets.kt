@@ -19,6 +19,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -27,6 +29,49 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.animo.app.R
 import com.animo.app.youtube.YoutubeVideo
+
+/**
+ * Saves the sheet's target video across rotation/process recreation so an open action sheet or
+ * download dialog survives it. Null (sheet closed) is stored as an empty list.
+ */
+internal val youtubeVideoSaver: Saver<YoutubeVideo?, Any> = listSaver<YoutubeVideo?, Any>(
+    save = { video ->
+        if (video == null) {
+            emptyList()
+        } else {
+            listOf<Any>(
+                video.id,
+                video.title,
+                video.channelId.orEmpty(),
+                video.channelName.orEmpty(),
+                video.thumbnailUrl.orEmpty(),
+                video.durationSeconds ?: -1,
+                video.durationText.orEmpty(),
+                video.viewsText.orEmpty(),
+                video.publishedText.orEmpty(),
+            )
+        }
+    },
+    restore = { values ->
+        val id = values.getOrNull(0) as? String
+        if (id.isNullOrEmpty()) {
+            null
+        } else {
+            val duration = values.getOrNull(5) as? Int ?: -1
+            YoutubeVideo(
+                id = id,
+                title = values.getOrNull(1) as? String ?: "",
+                channelId = (values.getOrNull(2) as? String).orEmpty().takeIf { it.isNotEmpty() },
+                channelName = (values.getOrNull(3) as? String).orEmpty().takeIf { it.isNotEmpty() },
+                thumbnailUrl = (values.getOrNull(4) as? String).orEmpty().takeIf { it.isNotEmpty() },
+                durationSeconds = duration.takeIf { it >= 0 },
+                durationText = (values.getOrNull(6) as? String).orEmpty().takeIf { it.isNotEmpty() },
+                viewsText = (values.getOrNull(7) as? String).orEmpty().takeIf { it.isNotEmpty() },
+                publishedText = (values.getOrNull(8) as? String).orEmpty().takeIf { it.isNotEmpty() },
+            )
+        }
+    },
+)
 
 /** One row inside the shared "More actions" sheet: icon + label, like the YouTube app. */
 data class YoutubeSheetAction(

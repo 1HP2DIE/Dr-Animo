@@ -103,7 +103,9 @@ private fun YoutubeMiniPlayer(
     var progress by remember(session) { mutableFloatStateOf(0f) }
     var dragX by remember(session) { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(session) {
+    val resumed = rememberIsResumed()
+    LaunchedEffect(session, resumed) {
+        if (!resumed) return@LaunchedEffect
         while (true) {
             val player = session.player ?: break
             val duration = player.duration
@@ -116,6 +118,7 @@ private fun YoutubeMiniPlayer(
             delay(250L)
         }
     }
+    val hasNext = state.related.isNotEmpty() && !state.loading
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -189,7 +192,11 @@ private fun YoutubeMiniPlayer(
                         ),
                     )
                 }
-                IconButton(onClick = session.viewModel::playNextVideo, modifier = Modifier.size(48.dp)) {
+                IconButton(
+                    onClick = session.viewModel::playNextVideo,
+                    enabled = hasNext,
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = stringResource(R.string.ui_youtube_next),

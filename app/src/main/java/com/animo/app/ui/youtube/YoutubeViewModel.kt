@@ -428,14 +428,24 @@ class YoutubeViewModel(
     /** Local completions: past searches first, then feed / history / channel titles. */
     private fun suggestFor(query: String, state: YoutubeUiState): List<String> {
         if (query.isBlank()) return emptyList()
-        val titles = buildList {
-            state.videoShelves.values.forEach { shelf -> addAll(shelf.items.map { it.title }) }
-            state.musicShelves.values.forEach { shelf -> addAll(shelf.items.map { it.title }) }
-            addAll(state.subsShelf.items.map { it.title })
-            addAll(state.history.map { it.video.title })
-            addAll(state.channels.map { it.title })
+        // Typing calls this per keystroke on the main thread: scan a bounded slice of each source
+        // and dedupe once before the matcher's own two passes.
+        val titles = LinkedHashSet<String>()
+        fun offer(title: String) {
+            if (titles.size >= SUGGESTION_CANDIDATES) return
+            val clean = title.trim()
+            if (clean.isNotEmpty()) titles.add(clean)
         }
-        return YoutubeHistoryRules.suggestions(query, state.recentSearches, titles)
+        state.videoShelves.values.forEach { shelf ->
+            shelf.items.take(SUGGESTIONS_PER_SHELF).forEach { offer(it.title) }
+        }
+        state.musicShelves.values.forEach { shelf ->
+            shelf.items.take(SUGGESTIONS_PER_SHELF).forEach { offer(it.title) }
+        }
+        state.subsShelf.items.take(SUGGESTION_SOURCE_LIMIT).forEach { offer(it.title) }
+        state.history.take(SUGGESTION_SOURCE_LIMIT).forEach { offer(it.video.title) }
+        state.channels.take(SUGGESTION_SOURCE_LIMIT).forEach { offer(it.title) }
+        return YoutubeHistoryRules.suggestions(query, state.recentSearches, titles.toList())
     }
 
     private suspend fun runSearch(tab: YoutubeTab, query: String) {
@@ -538,6 +548,9 @@ class YoutubeViewModel(
         private const val SEARCH_DEBOUNCE_MS = 450L
         private const val SUBS_PARALLEL_FETCHES = 6
         private const val SUBS_FEED_LIMIT = 60
+        private const val SUGGESTION_CANDIDATES = 80
+        private const val SUGGESTIONS_PER_SHELF = 16
+        private const val SUGGESTION_SOURCE_LIMIT = 20
         private val FALLBACK_CATEGORIES = listOf(
             YoutubeCategory.NEWS,
             YoutubeCategory.COMEDY,
@@ -690,19 +703,34 @@ data class YoutubePlayerUiState(
 ) {
     val loved: Boolean get() = videoId in lovedIds
 
-    val savedChannel: YoutubeChannel? get() = channels.firstOrNull { it.id == info?.channelId }
+    /**
+     * The channel to subscribe to: the resolved stream's id, or for a downloaded file a saved
+     * channel whose title matches the playing channel.
+     */
+    val channelId: String?
+        get() = info?.channelId?.takeIf { it.isNotBlank() }
+            ?: channels.firstOrNull { channel ->
+                channelName.isNotBlank() && channel.title.equals(channelName, ignoreCase = true)
+            }?.id
 
-    fun asVideo(): YoutubeVideo = YoutubeVideo(
-        id = videoId,
-        title = title,
-        channelId = info?.channelId,
-        channelName = channelName,
-        thumbnailUrl = thumbnailUrl,
-        durationSeconds = info?.lengthSeconds?.takeIf { it > 0 },
-        durationText = info?.lengthSeconds?.takeIf { it > 0 }?.let(::formatYoutubeDuration),
-        viewsText = viewsText,
-        publishedText = publishedText,
-    )
+    val savedChannel: YoutubeChannel? get() = channelId?.let { id -> channels.firstOrNull { it.id == id } }
+
+    /** The current video as a list row: resolved metadata first, then the hints from the route. */
+    fun asVideo(): YoutubeVideo {
+        val resolved = info
+        val length = resolved?.lengthSeconds?.takeIf { it > 0 }
+        return YoutubeVideo(
+            id = videoId,
+            title = resolved?.title?.takeIf { it.isNotBlank() } ?: title,
+            channelId = this.channelId,
+            channelName = (resolved?.author?.takeIf { it.isNotBlank() } ?: channelName).takeIf { it.isNotBlank() },
+            thumbnailUrl = resolved?.thumbnailUrl?.takeIf { it.isNotBlank() } ?: thumbnailUrl,
+            durationSeconds = length,
+            durationText = length?.let(::formatYoutubeDuration),
+            viewsText = viewsText,
+            publishedText = publishedText,
+        )
+    }
 
     val qualities: List<YoutubeQuality> get() = info?.qualities.orEmpty()
     val activeQuality: YoutubeQuality?
@@ -743,6 +771,8 @@ class YoutubePlayerViewModel(
     private var relatedJob: Job? = null
     private var relatedSeq = 0
     private var switchJob: Job? = null
+    private var switchSeq = 0
+    private var switchRollback: (() -> Unit)? = null
     private val previousVideos = ArrayDeque<YoutubeVideo>()
 
     init {
@@ -763,7 +793,7 @@ class YoutubePlayerViewModel(
     fun toggleSubscribed() {
         val store = prefs ?: return
         val current = _state.value
-        val channelId = current.info?.channelId ?: return
+        val channelId = current.channelId ?: return
         viewModelScope.launch {
             if (current.savedChannel != null) {
                 store.removeChannel(channelId)
@@ -800,6 +830,7 @@ class YoutubePlayerViewModel(
                     },
                 )
             }
+            refreshLovedFor(_state.value)
             return
         }
         viewModelScope.launch {
@@ -819,6 +850,7 @@ class YoutubePlayerViewModel(
                         error = if (playback == null) "No playable stream for this video" else null,
                     )
                 }
+                refreshLovedFor(_state.value)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -917,56 +949,86 @@ class YoutubePlayerViewModel(
 
     /** An Up next card: plays in the same player. A newer tap wins over one still loading. */
     fun playVideo(video: YoutubeVideo) {
-        switchJob?.cancel()
-        switchJob = null
+        cancelSwitch()
         switchToVideo(video, pushCurrent = true)
     }
 
-    /** Notification / media-button next: play the first Up next video in place, or skip +10 s. */
+    /**
+     * Notification / mini-player next: the first Up next video in place. A switch that is still
+     * resolving is left alone rather than advancing the video that is on its way out.
+     */
     fun playNextVideo() {
-        val next = _state.value.related.firstOrNull()
-        if (next == null) {
-            YoutubePlaybackBridge.skipBy(10_000L)
-            return
-        }
+        if (switchJob?.isActive == true) return
+        val next = _state.value.related.firstOrNull() ?: return
         switchToVideo(next, pushCurrent = true)
     }
 
     /**
-     * Notification / media-button previous: back through videos opened with next, otherwise allow
-     * the session's own previous fallback (back navigation).
+     * Notification / media-button previous: back through videos opened with next. Returns false
+     * when there is no earlier video, letting the session fall back to back navigation / restart.
+     * During a switch it is swallowed (true) instead of popping or falling back mid-swap.
      */
     fun playPreviousVideo(): Boolean {
-        val previous = previousVideos.removeLastOrNull() ?: return false
-        switchToVideo(previous, pushCurrent = false)
-        return true
+        if (switchJob?.isActive == true) return true
+        val currentId = _state.value.videoId
+        while (previousVideos.lastOrNull()?.id == currentId) previousVideos.removeLast()
+        val previous = previousVideos.lastOrNull() ?: return false
+        return switchToVideo(previous, pushCurrent = false, popPrevious = true)
+    }
+
+    /** Drops an in-flight switch and puts the Previous stack back the way it was. */
+    private fun cancelSwitch() {
+        if (switchJob?.isActive != true && switchRollback == null) return
+        switchSeq++
+        switchJob?.cancel()
+        switchJob = null
+        rollbackSwitch()
+    }
+
+    private fun rollbackSwitch() {
+        val rollback = switchRollback
+        switchRollback = null
+        rollback?.invoke()
     }
 
     /**
      * Loads another video's stream; the session swaps it into the live player from 0:00. Works
      * without a player page too, so notification and mini player Next/Previous really change
      * videos.
+     *
+     * Only one switch resolves at a time. Its stack mutation ([pushCurrent] / [popPrevious]) is
+     * applied up front and its undo is kept in [switchRollback], so a failed or cancelled switch
+     * leaves the Previous stack exactly as it was. A superseded switch (older [switchSeq]) never
+     * writes state.
      */
-    private fun switchToVideo(video: YoutubeVideo, pushCurrent: Boolean) {
+    private fun switchToVideo(
+        video: YoutubeVideo,
+        pushCurrent: Boolean,
+        popPrevious: Boolean = false,
+    ): Boolean {
         val current = _state.value
-        if (video.id == current.videoId) return
-        if (switchJob?.isActive == true) return
-        if (pushCurrent) {
-            val oldInfo = current.info
-            val snapshot = YoutubeVideo(
-                id = current.videoId,
-                title = current.title.ifBlank { oldInfo?.title.orEmpty() },
-                channelId = oldInfo?.channelId,
-                channelName = current.channelName.ifBlank { oldInfo?.author.orEmpty() },
-                thumbnailUrl = current.thumbnailUrl ?: oldInfo?.thumbnailUrl,
-                durationSeconds = oldInfo?.lengthSeconds,
-                durationText = oldInfo?.lengthSeconds?.takeIf { it > 0 }?.let(::formatYoutubeDuration),
-            )
-            if (previousVideos.lastOrNull()?.id != snapshot.id) {
-                previousVideos.addLast(snapshot)
-                while (previousVideos.size > 20) previousVideos.removeFirst()
+        if (video.id == current.videoId) {
+            // Tapping the playing video again cancels whatever switch was in flight.
+            if (current.loading || current.error != null || current.failedVideo != null) {
+                _state.update {
+                    it.copy(loading = false, error = null, failedVideo = null, relatedLoading = false)
+                }
+                loadRelated()
             }
+            return false
         }
+        if (switchJob?.isActive == true) return false
+        val stackBefore = previousVideos.toList()
+        if (popPrevious && previousVideos.removeLastOrNull() == null) return false
+        if (pushCurrent && previousVideos.lastOrNull()?.id != current.videoId) {
+            previousVideos.addLast(current.asVideo())
+            while (previousVideos.size > MAX_PREVIOUS_VIDEOS) previousVideos.removeFirst()
+        }
+        switchRollback = {
+            previousVideos.clear()
+            previousVideos.addAll(stackBefore)
+        }
+        val seq = ++switchSeq
         switchJob = viewModelScope.launch {
             _state.update {
                 it.copy(
@@ -979,23 +1041,13 @@ class YoutubePlayerViewModel(
                 )
             }
             try {
-                val oldInfo = current.info
                 val store = prefs
-                if (store != null && oldInfo != null) {
+                if (store != null) {
                     val durationMs = YoutubePlaybackBridge.durationMs
                     if (durationMs > 0L) {
-                        val oldVideo = YoutubeVideo(
-                            id = current.videoId,
-                            title = current.title.ifBlank { oldInfo.title },
-                            channelId = oldInfo.channelId,
-                            channelName = current.channelName.ifBlank { oldInfo.author },
-                            thumbnailUrl = current.thumbnailUrl ?: oldInfo.thumbnailUrl,
-                            durationSeconds = oldInfo.lengthSeconds,
-                            durationText = oldInfo.lengthSeconds.takeIf { it > 0 }?.let(::formatYoutubeDuration),
-                        )
                         runCatching {
                             store.recordWatch(
-                                oldVideo,
+                                current.asVideo(),
                                 YoutubePlaybackBridge.positionMs,
                                 durationMs,
                             )
@@ -1004,6 +1056,7 @@ class YoutubePlayerViewModel(
                 }
                 val info = resolveInfo(video.id, freshSession = false)
                 ensureActive()
+                if (seq != switchSeq) return@launch
                 val playback = info.playback(_state.value.selectedHeight, _state.value.audioOnly)
                     ?: throw YoutubeException("No playable stream for this video")
                 val nextTitle = info.title.ifBlank { video.title }
@@ -1025,14 +1078,14 @@ class YoutubePlayerViewModel(
                         publishedText = video.publishedText,
                     )
                 }
+                switchRollback = null
+                refreshLovedFor(_state.value)
                 loadRelatedFor(video.id, nextTitle)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                // Still on the old video, so it is not a "previous" one.
-                if (pushCurrent && previousVideos.lastOrNull()?.id == current.videoId) {
-                    previousVideos.removeLast()
-                }
+                if (seq != switchSeq) return@launch
+                rollbackSwitch()
                 _state.update {
                     it.copy(
                         loading = false,
@@ -1044,17 +1097,28 @@ class YoutubePlayerViewModel(
                 loadRelated()
             }
         }
+        return true
+    }
+
+    /** Keeps a loved video's title/thumbnail/music flag in step with what is playing. */
+    private fun refreshLovedFor(state: YoutubePlayerUiState) {
+        val store = prefs ?: return
+        val video = state.asVideo()
+        if (video.title.isBlank()) return
+        viewModelScope.launch {
+            runCatching { store.refreshLoved(video, state.audioOnly) }
+        }
     }
 
     /**
      * Persists playback position (throttled, plus forced saves on stop/dispose). Local only —
-     * this is what feeds Continue Watching and Recent, independent of any account.
+     * this is what feeds Continue Watching and Recent, independent of any account. Works for a
+     * downloaded file too, where there is no resolved [YoutubePlayerUiState.info].
      */
     fun recordProgress(positionMs: Long, durationMs: Long, force: Boolean = false) {
         val store = prefs ?: return
-        val current = _state.value
-        val info = current.info ?: return
         if (durationMs <= 0L) return
+        val current = _state.value
         val now = System.currentTimeMillis()
         if (!force && lastSavedPositionMs >= 0L && now - lastSavedAtMs < PROGRESS_SAVE_INTERVAL_MS) {
             return
@@ -1063,16 +1127,9 @@ class YoutubePlayerViewModel(
         lastSavedPositionMs = positionMs
         lastSavedAtMs = now
         val durationSeconds = (durationMs / 1000L).toInt()
-        val video = YoutubeVideo(
-            id = current.videoId,
-            title = info.title.ifBlank { current.title },
-            channelId = info.channelId,
-            channelName = info.author.ifBlank { current.channelName },
-            thumbnailUrl = info.thumbnailUrl ?: current.thumbnailUrl,
+        val video = current.asVideo().copy(
             durationSeconds = durationSeconds,
             durationText = formatYoutubeDuration(durationSeconds),
-            viewsText = current.viewsText,
-            publishedText = current.publishedText,
         )
         viewModelScope.launch {
             // The last save happens as the session closes; it must survive the scope ending.
@@ -1116,10 +1173,12 @@ class YoutubePlayerViewModel(
             val playback = info.playback(current.selectedHeight, nextAudioOnly) ?: return@update current
             current.copy(audioOnly = nextAudioOnly, playback = playback)
         }
+        refreshLovedFor(_state.value)
     }
 
     private companion object {
         const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
+        const val MAX_PREVIOUS_VIDEOS = 20
     }
 }
 

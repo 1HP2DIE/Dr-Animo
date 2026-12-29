@@ -3,11 +3,8 @@
     <string name="ui_youtube_tab_home">Home</string>
     <string name="ui_youtube_tab_videos">Videos</string>
     <string name="ui_youtube_tab_music">Music</string>
-    <string name="ui_youtube_tab_channels">Channels</string>
     <string name="ui_youtube_search_videos">Search videos</string>
     <string name="ui_youtube_search_music">Search music</string>
-    <string name="ui_youtube_search_channels">Search channels</string>
-    <string name="ui_youtube_search_action">Search</string>
 
     <string name="ui_youtube_add_channel_hint">Paste a channel link, @handle or name</string>
     <string name="ui_youtube_add">Add</string>
@@ -22,26 +19,15 @@
     <string name="ui_youtube_empty_title">Search YouTube</string>
     <string name="ui_youtube_empty_music_body">Find songs, albums and mixes from YouTube Music.</string>
     <string name="ui_youtube_empty_videos_body">Search videos to play them in the native player.</string>
-    <string name="ui_youtube_empty_channels_body">Search for a channel by name above, or paste a link.</string>
-    <string name="ui_youtube_videos_section">Videos</string>
     <string name="ui_youtube_channel_videos">Uploads</string>
     <string name="ui_youtube_loading">Loading…</string>
     <string name="ui_youtube_subscribe">Subscribe</string>
     <string name="ui_youtube_unsubscribe">Subscribed</string>
     <string name="ui_youtube_continue_watching">Continue watching</string>
-    <string name="ui_youtube_recent">Recent</string>
-    <string name="ui_youtube_clear_history">Clear</string>
-    <string name="ui_youtube_feed_channels">From your channels</string>
-    <string name="ui_youtube_feed_related">Because you watched</string>
-    <string name="ui_youtube_feed_suggested">Suggested for you</string>
     <string name="ui_youtube_feed_failed">Could not refresh suggestions</string>
     <string name="ui_youtube_up_next">Up next</string>
     <string name="ui_youtube_related_failed">No related videos yet</string>
-    <string name="ui_youtube_play_next">Play next</string>
-    <string name="ui_youtube_replay">Replay</string>
-    <string name="ui_youtube_up_next_count">%1$d videos</string>
     <string name="ui_youtube_player_settings">Playback settings</string>
-    <string name="ui_youtube_watching_meta">%1$s watched · %2$s</string>
     <string name="ui_youtube_live">LIVE</string>
     <string name="ui_youtube_background_play">Background play</string>
     <string name="ui_youtube_background_play_hint">Keep audio playing when you leave the app</string>
@@ -65,19 +51,16 @@
     <string name="ui_youtube_rewind">Rewind 10 seconds</string>
     <string name="ui_youtube_forward">Forward 10 seconds</string>
 
-    <string name="ui_youtube_player_title">YouTube</string>
     <string name="ui_youtube_player_music_mode">Music mode</string>
     <string name="ui_youtube_player_quality">Quality</string>
     <string name="ui_youtube_player_auto_quality">Auto (%1$s)</string>
     <string name="ui_youtube_player_speed">Speed</string>
     <string name="ui_youtube_player_pip">Picture in picture</string>
     <string name="ui_youtube_player_retry">Retry</string>
-    <string name="ui_youtube_player_music_hint">Playing audio only</string>
     <string name="ui_youtube_verify">Verify in browser</string>
     <string name="ui_youtube_verify_title">Verify in browser</string>
     <string name="ui_youtube_verify_hint">Sign in or complete any check below, or play the video here. Then go back to retry the native player.</string>
     <string name="ui_youtube_refresh">Refresh</string>
-    <string name="ui_youtube_views_unknown">YouTube</string>
 
     <!-- Feed cards, history page and search box (YouTube-app shape) -->
     <string name="ui_youtube_see_all">See all</string>

@@ -243,9 +243,15 @@ internal fun YoutubeLoveHome(
             onSelect = { filter = it },
         )
         if (visible.isEmpty()) {
+            val (title, body) = when (filter) {
+                YoutubeLoveFilter.MUSIC ->
+                    R.string.ui_youtube_love_music_empty_title to R.string.ui_youtube_love_music_empty_body
+                else ->
+                    R.string.ui_youtube_love_videos_empty_title to R.string.ui_youtube_love_videos_empty_body
+            }
             EmptyState(
-                title = stringResource(R.string.ui_youtube_hub_empty_title),
-                body = stringResource(R.string.ui_youtube_love_empty_body),
+                title = stringResource(title),
+                body = stringResource(body),
                 icon = Icons.Rounded.FavoriteBorder,
             )
         } else {
