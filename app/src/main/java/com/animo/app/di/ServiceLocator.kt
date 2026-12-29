@@ -159,10 +159,22 @@ object ServiceLocator {
         com.animo.app.youtube.download.YoutubeDownloadCenter(
             context = requireContext(),
             resolve = { videoId ->
-                val primary = runCatching { youtubeClient.playerInfo(videoId) }
+                val primary = try {
+                    Result.success(youtubeClient.playerInfo(videoId))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    // Cancellation is not a resolution failure: never fall through to the WebView.
+                    throw cancelled
+                } catch (error: Throwable) {
+                    Result.failure(error)
+                }
                 primary.getOrNull()
                     ?: youtubeWebResolver.resolve(videoId)
-                    ?: throw primary.exceptionOrNull()!!
+                    ?: throw (
+                        primary.exceptionOrNull()
+                            ?: com.animo.app.youtube.YoutubeException(
+                                requireContext().getString(com.animo.app.R.string.ui_youtube_dl_error_failed),
+                            )
+                    )
             },
         )
     }

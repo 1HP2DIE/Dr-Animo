@@ -1,15 +1,19 @@
 package com.animo.app.youtube.download
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import kotlin.coroutines.coroutineContext
 
 /** A freshly resolved track. [length] is what the player response said, when it said anything. */
@@ -50,44 +54,70 @@ class YoutubeRangeFetcher(
                 .header("User-Agent", userAgent)
                 .header("Range", "bytes=${range.first}-${range.last}")
                 .build()
+            val call = client.newCall(request)
             var expired = false
             var complete = false
             try {
-                client.newCall(request).execute().use { response ->
-                    when (response.code) {
+                val response = call.await()
+                response.use { reply ->
+                    when (reply.code) {
                         403, 410 -> expired = true
                         206 -> {
-                            val served = YoutubeDownloadRules.contentRangeTotal(response.header("Content-Range"))
+                            val contentRange = YoutubeDownloadRules.contentRange(reply.header("Content-Range"))
+                            if (contentRange == null || contentRange.start != range.first) {
+                                // Not the bytes that were asked for: never append them at the wrong offset.
+                                part.delete()
+                                throw IOException("YouTube answered the wrong byte range")
+                            }
+                            val served = contentRange.total
                             if (served != null && total != null && served != total) {
                                 // Another encode behind the same format: start this track over.
                                 part.delete()
                                 total = served
-                                if (++failures > MAX_FAILURES) throw IOException("the file keeps changing size")
-                            } else {
-                                total = total ?: served
-                                val got = append(response, part, total, onProgress)
-                                if (got == 0L) throw IOException("the server sent no data")
-                                // No size anywhere: a short answer is the end of the file.
-                                if (total == null && got < range.last - range.first + 1) complete = true
-                                failures = 0
-                                refreshed = false
+                                throw IOException("the file keeps changing size")
                             }
+                            total = total ?: served
+                            val got = append(reply, call, part, total, onProgress)
+                            if (got == 0L) throw IOException("the server sent no data")
+                            failures = 0
+                            refreshed = false
                         }
                         200 -> {
                             // The range was ignored: this body is the whole file.
                             part.delete()
-                            val length = response.body?.contentLength()?.takeIf { it > 0L }
-                            append(response, part, length, onProgress)
+                            val length = reply.body?.contentLength()?.takeIf { it > 0L }
+                            append(reply, call, part, length, onProgress)
                             total = length ?: part.length()
                             if (part.length() < (length ?: 0L)) throw IOException("the download was cut short")
+                            complete = true
+                            failures = 0
+                            refreshed = false
                         }
                         416 -> {
-                            part.delete()
-                            if (++failures > MAX_FAILURES) throw IOException("YouTube refused the range")
+                            // A 416 with `bytes * /TOTAL` says how long the file really is.
+                            val served = YoutubeDownloadRules.contentRange(reply.header("Content-Range"))?.total
+                            when {
+                                served == null -> {
+                                    part.delete()
+                                    throw IOException("YouTube refused the range")
+                                }
+                                part.length() == served -> {
+                                    total = served
+                                    complete = true
+                                }
+                                else -> {
+                                    // The part is not a prefix of the file the server has: start over.
+                                    part.delete()
+                                    total = served
+                                    throw IOException("YouTube refused the range")
+                                }
+                            }
                         }
-                        else -> throw IOException("YouTube answered HTTP ${response.code}")
+                        else -> throw IOException("YouTube answered HTTP ${reply.code}")
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: IOException) {
                 coroutineContext.ensureActive()
                 if (++failures > MAX_FAILURES) throw error
@@ -113,9 +143,13 @@ class YoutubeRangeFetcher(
         part.length()
     }
 
-    /** Writes the body to the end of [part], reporting about once a second so slow chunks still move. */
+    /**
+     * Writes the body to the end of [part], reporting about once a second so slow chunks still
+     * move. A blocking read is cancelled promptly by cancelling [call] on coroutine cancellation.
+     */
     private suspend fun append(
         response: Response,
+        call: Call,
         part: File,
         total: Long?,
         onProgress: suspend (have: Long, total: Long?) -> Unit,
@@ -127,10 +161,10 @@ class YoutubeRangeFetcher(
             val buffer = ByteArray(BUFFER)
             while (true) {
                 coroutineContext.ensureActive()
-                val read = input.read(buffer)
-                if (read < 0) break
-                output.write(buffer, 0, read)
-                written += read
+                val count = read(call, input, buffer)
+                if (count < 0) break
+                output.write(buffer, 0, count)
+                written += count
                 if (System.currentTimeMillis() - reportedAt >= REPORT_MS) {
                     reportedAt = System.currentTimeMillis()
                     onProgress(part.length(), total)
@@ -139,6 +173,28 @@ class YoutubeRangeFetcher(
         }
         return written
     }
+
+    /** Sends [this] call without blocking cancellation: the call is cancelled with the coroutine. */
+    private suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
+        val call = this
+        continuation.invokeOnCancellation { runCatching { call.cancel() } }
+        try {
+            continuation.resumeWith(Result.success(call.execute()))
+        } catch (error: Throwable) {
+            continuation.resumeWith(Result.failure(error))
+        }
+    }
+
+    /** One blocking read, cancelled through [call] so a 20 s read timeout never stalls a pause. */
+    private suspend fun read(call: Call, input: InputStream, buffer: ByteArray): Int =
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { runCatching { call.cancel() } }
+            try {
+                continuation.resumeWith(Result.success(input.read(buffer)))
+            } catch (error: Throwable) {
+                continuation.resumeWith(Result.failure(error))
+            }
+        }
 
     private companion object {
         const val BUFFER = 64 * 1024

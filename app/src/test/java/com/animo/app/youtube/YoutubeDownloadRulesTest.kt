@@ -2,6 +2,7 @@ package com.animo.app.youtube
 
 import com.animo.app.youtube.download.YoutubeDownloadEntry
 import com.animo.app.youtube.download.YoutubeDownloadRules
+import com.animo.app.youtube.download.YoutubeDownloadStage
 import com.animo.app.youtube.download.YoutubeDownloadStatus
 import com.animo.app.youtube.download.YoutubeDownloadStore
 import com.animo.app.youtube.download.YoutubeRangeFetcher
@@ -9,16 +10,20 @@ import com.animo.app.youtube.download.YoutubeSource
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 class YoutubeDownloadRulesTest {
 
@@ -92,6 +97,26 @@ class YoutubeDownloadRulesTest {
     }
 
     @Test
+    fun `content range answers parse their start, end and total`() {
+        val range = YoutubeDownloadRules.contentRange("bytes 7-16/25")
+        assertEquals(7L, range?.start)
+        assertEquals(16L, range?.end)
+        assertEquals(25L, range?.total)
+        val open = YoutubeDownloadRules.contentRange("bytes 0-9/*")
+        assertEquals(0L, open?.start)
+        assertEquals(9L, open?.end)
+        assertNull(open?.total)
+        val refused = YoutubeDownloadRules.contentRange("bytes */25")
+        assertNull(refused?.start)
+        assertNull(refused?.end)
+        assertEquals(25L, refused?.total)
+        assertNull(YoutubeDownloadRules.contentRange("bytes */25")?.start)
+        assertNull(YoutubeDownloadRules.contentRange(null))
+        assertNull(YoutubeDownloadRules.contentRange("items 0-9/25"))
+        assertNull(YoutubeDownloadRules.contentRange("bytes 9-4/25"))
+    }
+
+    @Test
     fun `file names are safe, short enough and unique per quality`() {
         assertEquals("a b c [id] 720p.mp4", YoutubeDownloadRules.fileName("..a/b:c?", "id", 720))
         assertEquals("YouTube [id].m4a", YoutubeDownloadRules.fileName("///", "id", null))
@@ -100,20 +125,104 @@ class YoutubeDownloadRulesTest {
     }
 
     @Test
-    fun `list survives a restart and unfinished rows come back paused`() = runBlocking {
+    fun `file names sanitize and clamp a hostile video id`() {
+        val traversal = YoutubeDownloadRules.fileName("T", "../x", 720)
+        assertEquals("T [x] 720p.mp4", traversal)
+        assertFalse(traversal.contains('/'))
+        val special = YoutubeDownloadRules.fileName("T", "a/b\\c\"d", 720)
+        assertFalse(special.contains('/'))
+        assertFalse(special.contains('\\'))
+        assertFalse(special.contains('"'))
+        assertEquals("T [video].m4a", YoutubeDownloadRules.fileName("T", "", null))
+        val longId = YoutubeDownloadRules.fileName("T", "a".repeat(500), 720)
+        assertTrue(longId.toByteArray().size <= 255)
+        assertTrue(longId.contains("[${"a".repeat(64)}]"))
+        val longBoth = YoutubeDownloadRules.fileName("গান".repeat(200), "ভিডিও".repeat(100), 1080)
+        assertTrue(longBoth.toByteArray().size <= 255)
+    }
+
+    @Test
+    fun `both qualities of the same video have distinct names`() {
+        val p360 = YoutubeDownloadRules.fileName("T", "vid", 360)
+        val p720 = YoutubeDownloadRules.fileName("T", "vid", 720)
+        assertEquals("T [vid] 360p.mp4", p360)
+        assertEquals("T [vid] 720p.mp4", p720)
+        assertTrue(p360 != p720)
+    }
+
+    @Test
+    fun `list survives a restart and unfinished rows queue again`() = runBlocking {
         val file = File(folder.root, "youtube_downloads.json")
         val store = YoutubeDownloadStore(file)
+        store.load()
         YoutubeDownloadStatus.entries.forEachIndexed { index, status ->
             store.upsert(
-                YoutubeDownloadEntry("v:$index", "v", "T$index", status = status, speedBps = 9L, createdAtMs = index.toLong()),
+                YoutubeDownloadEntry(
+                    "v:$index",
+                    "v",
+                    "T$index",
+                    status = status,
+                    stage = YoutubeDownloadStage.MERGING,
+                    bytesDone = 5L,
+                    speedBps = 9L,
+                    createdAtMs = index.toLong(),
+                ),
             )
         }
-        val reloaded = YoutubeDownloadStore(file).entries.value
+        val reloadedStore = YoutubeDownloadStore(file)
+        assertTrue(reloadedStore.entries.value.isEmpty())
+        reloadedStore.load()
+        val reloaded = reloadedStore.entries.value
         assertEquals(
-            listOf("PAUSED", "PAUSED", "PAUSED", "DONE", "FAILED"),
+            listOf("QUEUED", "QUEUED", "PAUSED", "DONE", "FAILED"),
             reloaded.map { it.status.name },
         )
         assertEquals(store.entries.value.map { it.afterRestart() }, reloaded)
+        val resumed = reloaded.first()
+        assertEquals(YoutubeDownloadStage.FETCHING, resumed.stage)
+        assertEquals(5L, resumed.bytesDone)
+        assertEquals(0L, resumed.speedBps)
+    }
+
+    @Test
+    fun `a write before the first load keeps earlier rows`() = runBlocking {
+        val file = File(folder.root, "late.json")
+        val first = YoutubeDownloadStore(file)
+        first.load()
+        first.upsert(YoutubeDownloadEntry("a", "a", "A", createdAtMs = 1))
+        val second = YoutubeDownloadStore(file)
+        second.upsert(YoutubeDownloadEntry("b", "b", "B", createdAtMs = 2))
+        assertEquals(listOf("a", "b"), second.entries.value.map { it.id })
+    }
+
+    @Test
+    fun `a lost or corrupted list falls back to the tmp and bak copies`() = runBlocking {
+        val file = File(folder.root, "recover.json")
+        val store = YoutubeDownloadStore(file)
+        store.load()
+        store.upsert(YoutubeDownloadEntry("live", "live", "Live"))
+        val saved = file.readText()
+        val backup = File(folder.root, "recover.json.bak")
+        val tmp = File(folder.root, "recover.json.tmp")
+        // A replace that stopped after moving the old list aside.
+        backup.writeText(saved)
+        file.delete()
+        val fromBackup = YoutubeDownloadStore(file)
+        fromBackup.load()
+        assertEquals(listOf("live"), fromBackup.entries.value.map { it.id })
+        // A replace that stopped at the temporary copy.
+        backup.delete()
+        tmp.writeText(saved)
+        val fromTmp = YoutubeDownloadStore(file)
+        fromTmp.load()
+        assertEquals(listOf("live"), fromTmp.entries.value.map { it.id })
+        // A corrupted main file falls through to the readable copy instead of dropping the list.
+        tmp.delete()
+        file.writeText("{not json")
+        backup.writeText(saved)
+        val repaired = YoutubeDownloadStore(file)
+        repaired.load()
+        assertEquals(listOf("live"), repaired.entries.value.map { it.id })
     }
 
     @Test
@@ -145,6 +254,32 @@ class YoutubeDownloadRulesTest {
             }
         }
         .build()
+
+    private fun stubClient(handler: (Request, String, Int) -> Response): OkHttpClient {
+        var calls = 0
+        return OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                handler(request, request.header("Range").orEmpty(), calls++)
+            }
+            .build()
+    }
+
+    private fun reply(
+        request: Request,
+        code: Int,
+        body: ByteArray = ByteArray(0),
+        contentRange: String? = null,
+    ): Response {
+        val builder = Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .message("x")
+            .code(code)
+            .body(body.toResponseBody())
+        if (contentRange != null) builder.header("Content-Range", contentRange)
+        return builder.build()
+    }
 
     @Test
     fun `fetch resumes a part and re-resolves an expired url`() = runBlocking {
@@ -182,5 +317,176 @@ class YoutubeDownloadRulesTest {
         )
         assertEquals(listOf("bytes=0-11"), ranges)
         assertArrayEquals(data, part.readBytes())
+    }
+
+    @Test
+    fun `a 200 ignores the range and is read whole`() = runBlocking {
+        val data = ByteArray(25) { it.toByte() }
+        val part = folder.newFile("full.part")
+        var requests = 0
+        val client = stubClient { request, _, _ ->
+            requests++
+            reply(request, 200, data)
+        }
+        val total = YoutubeRangeFetcher(client, "ua", chunkBytes = 10, retryDelayMs = 0).fetch(
+            part = part,
+            initial = YoutubeSource("https://example.test/v", 18, null),
+            knownTotal = null,
+            refresh = { error("must not refresh") },
+            onProgress = { _, _ -> },
+        )
+        assertEquals(25L, total)
+        assertEquals(1, requests)
+        assertArrayEquals(data, part.readBytes())
+    }
+
+    @Test
+    fun `a 206 at the wrong offset is dropped and requested again from the start`() = runBlocking {
+        val data = ByteArray(25) { it.toByte() }
+        val part = folder.newFile("offset.part")
+        val ranges = mutableListOf<String>()
+        val client = stubClient { request, range, call ->
+            ranges += range
+            if (call == 0) {
+                // Asked for 0-9, answered with 5-14: must never be appended at offset 0.
+                reply(request, 206, data.copyOfRange(5, 15), "bytes 5-14/25")
+            } else {
+                val (from, to) = range.removePrefix("bytes=").split("-").map { it.toInt() }
+                val end = minOf(to, data.size - 1)
+                reply(request, 206, data.copyOfRange(from, end + 1), "bytes $from-$end/25")
+            }
+        }
+        val total = YoutubeRangeFetcher(client, "ua", chunkBytes = 10, retryDelayMs = 0).fetch(
+            part = part,
+            initial = YoutubeSource("https://example.test/v", 137, 25L),
+            knownTotal = null,
+            refresh = { error("must not refresh") },
+            onProgress = { _, _ -> },
+        )
+        assertEquals(25L, total)
+        assertArrayEquals(data, part.readBytes())
+        assertEquals(listOf("bytes=0-9", "bytes=0-9", "bytes=10-19", "bytes=20-24"), ranges)
+    }
+
+    @Test
+    fun `a short 206 without a total keeps going until a 416 confirms the end`() = runBlocking {
+        val data = ByteArray(25) { it.toByte() }
+        val part = folder.newFile("short.part")
+        val ranges = mutableListOf<String>()
+        val client = stubClient { request, range, _ ->
+            ranges += range
+            if (range.startsWith("bytes=25-")) {
+                reply(request, 416, contentRange = "bytes */25")
+            } else {
+                val (from, to) = range.removePrefix("bytes=").split("-").map { it.toInt() }
+                val end = minOf(to, data.size - 1)
+                reply(request, 206, data.copyOfRange(from, end + 1), "bytes $from-$end/*")
+            }
+        }
+        val total = YoutubeRangeFetcher(client, "ua", chunkBytes = 10, retryDelayMs = 0).fetch(
+            part = part,
+            initial = YoutubeSource("https://example.test/v", 137, null),
+            knownTotal = null,
+            refresh = { error("must not refresh") },
+            onProgress = { _, _ -> },
+        )
+        assertEquals(25L, total)
+        assertArrayEquals(data, part.readBytes())
+        assertEquals(listOf("bytes=0-9", "bytes=10-19", "bytes=20-29", "bytes=25-34"), ranges)
+    }
+
+    @Test
+    fun `a 416 whose total matches the part marks the download complete`() = runBlocking {
+        val data = ByteArray(25) { it.toByte() }
+        val part = folder.newFile("done.part").apply { writeBytes(data) }
+        var requests = 0
+        val client = stubClient { request, _, _ ->
+            requests++
+            reply(request, 416, contentRange = "bytes */25")
+        }
+        val total = YoutubeRangeFetcher(client, "ua", chunkBytes = 10, retryDelayMs = 0).fetch(
+            part = part,
+            initial = YoutubeSource("https://example.test/v", 137, null),
+            knownTotal = null,
+            refresh = { error("must not refresh") },
+            onProgress = { _, _ -> },
+        )
+        assertEquals(25L, total)
+        assertEquals(1, requests)
+        assertArrayEquals(data, part.readBytes())
+    }
+
+    @Test
+    fun `a 416 whose total does not match the part restarts from zero`() = runBlocking {
+        val data = ByteArray(25) { it.toByte() }
+        val part = folder.newFile("incomplete.part").apply { writeBytes(ByteArray(10) { 99 }) }
+        val ranges = mutableListOf<String>()
+        val client = stubClient { request, range, call ->
+            ranges += range
+            if (call == 0) {
+                reply(request, 416, contentRange = "bytes */25")
+            } else {
+                val (from, to) = range.removePrefix("bytes=").split("-").map { it.toInt() }
+                val end = minOf(to, data.size - 1)
+                reply(request, 206, data.copyOfRange(from, end + 1), "bytes $from-$end/25")
+            }
+        }
+        val total = YoutubeRangeFetcher(client, "ua", chunkBytes = 10, retryDelayMs = 0).fetch(
+            part = part,
+            initial = YoutubeSource("https://example.test/v", 137, null),
+            knownTotal = null,
+            refresh = { error("must not refresh") },
+            onProgress = { _, _ -> },
+        )
+        assertEquals(25L, total)
+        assertArrayEquals(data, part.readBytes())
+        assertEquals(listOf("bytes=10-19", "bytes=0-9", "bytes=10-19", "bytes=20-24"), ranges)
+    }
+
+    @Test
+    fun `a different total restarts the part and keeps the new size`() = runBlocking {
+        val fresh = ByteArray(12) { (it + 100).toByte() }
+        val part = folder.newFile("changed.part").apply { writeBytes(ByteArray(4) { 1 }) }
+        val ranges = mutableListOf<String>()
+        val client = stubClient { request, range, _ ->
+            ranges += range
+            val (from, to) = range.removePrefix("bytes=").split("-").map { it.toInt() }
+            val end = minOf(to, fresh.size - 1)
+            reply(request, 206, fresh.copyOfRange(from, end + 1), "bytes $from-$end/12")
+        }
+        val total = YoutubeRangeFetcher(client, "ua", chunkBytes = 10, retryDelayMs = 0).fetch(
+            part = part,
+            initial = YoutubeSource("https://example.test/v", 137, 25L),
+            knownTotal = null,
+            refresh = { error("must not refresh") },
+            onProgress = { _, _ -> },
+        )
+        assertEquals(12L, total)
+        assertArrayEquals(fresh, part.readBytes())
+        assertEquals(listOf("bytes=4-13", "bytes=0-9", "bytes=10-11"), ranges)
+    }
+
+    @Test
+    fun `wrong ranges fail after the bounded retries`() = runBlocking {
+        val part = folder.newFile("bad.part")
+        var requests = 0
+        val client = stubClient { request, _, _ ->
+            requests++
+            reply(request, 206, ByteArray(10), "bytes 3-12/20")
+        }
+        try {
+            YoutubeRangeFetcher(client, "ua", chunkBytes = 10, retryDelayMs = 0).fetch(
+                part = part,
+                initial = YoutubeSource("https://example.test/v", 137, 20L),
+                knownTotal = null,
+                refresh = { error("must not refresh") },
+                onProgress = { _, _ -> },
+            )
+            fail("expected the wrong ranges to give up")
+        } catch (expected: IOException) {
+            // Expected: bounded by MAX_FAILURES.
+        }
+        assertEquals(5, requests)
+        assertEquals(0L, part.length())
     }
 }

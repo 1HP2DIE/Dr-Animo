@@ -27,7 +27,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -55,6 +57,9 @@ class YoutubeDownloadCenter(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()
 
+    /** Rows a delete is removing: a resume must not overtake the cancel that comes before it. */
+    private val deleting = ConcurrentHashMap.newKeySet<String>()
+
     /** Pause, resume and delete run one after another, so a resume never overtakes its pause. */
     private val actions = Mutex()
 
@@ -62,19 +67,40 @@ class YoutubeDownloadCenter(
 
     init {
         scope.launch {
-            store.entries.value
-                .filter { it.status == YoutubeDownloadStatus.DONE && !files.exists(it.filePath) }
-                .forEach { entry ->
-                    store.update(entry.id) {
-                        it.copy(
-                            status = YoutubeDownloadStatus.FAILED,
-                            filePath = null,
-                            bytesDone = 0L,
-                            error = context.getString(R.string.ui_youtube_dl_error_gone),
-                        )
-                    }
-                }
+            // The list is read off the main thread; nothing is written before it is in memory.
+            store.load()
+            reconcileMissing()
+            // Unfinished rows come back as QUEUED: give them a job so the download resumes.
+            if (store.entries.value.any { it.status == YoutubeDownloadStatus.QUEUED }) schedule()
         }
+    }
+
+    /** Re-checks the finished rows: a file removed behind the app's back turns back into a retry. */
+    fun reconcile() {
+        scope.launch {
+            store.load()
+            actions.withLock { reconcileMissing() }
+        }
+    }
+
+    private suspend fun reconcileMissing() {
+        store.entries.value
+            .filter { it.status == YoutubeDownloadStatus.DONE && !files.exists(it.filePath) }
+            .forEach { entry ->
+                store.update(entry.id) {
+                    it.copy(
+                        status = YoutubeDownloadStatus.FAILED,
+                        filePath = null,
+                        bytesDone = 0L,
+                        error = context.getString(R.string.ui_youtube_dl_error_gone),
+                    )
+                }
+            }
+    }
+
+    /** Waits until the saved list is in memory; the worker calls this before deciding to stop. */
+    internal suspend fun awaitLoaded() {
+        store.load()
     }
 
     suspend fun options(videoId: String): Result<List<YoutubeDownloadOption>> = try {
@@ -93,6 +119,7 @@ class YoutubeDownloadCenter(
 
     fun enqueue(video: YoutubeVideo, height: Int?) = act {
         val id = YoutubeDownloadRules.entryId(video.id, height)
+        if (id in deleting) return@act
         val previous = store.get(id)
         if (previous != null) {
             requeue(previous)
@@ -113,48 +140,86 @@ class YoutubeDownloadCenter(
     }
 
     /** Resume a paused row or retry a failed one. */
-    fun resume(id: String) = act { store.get(id)?.let { requeue(it) } }
+    fun resume(id: String) = act {
+        if (id in deleting) return@act
+        store.get(id)?.let { requeue(it) }
+    }
 
-    fun pause(id: String) = act {
-        store.update(id, { it.status == YoutubeDownloadStatus.QUEUED || it.status == YoutubeDownloadStatus.RUNNING }) {
-            it.copy(status = YoutubeDownloadStatus.PAUSED, stage = YoutubeDownloadStage.FETCHING, speedBps = 0L)
+    fun pause(id: String) {
+        scope.launch {
+            store.load()
+            val job = actions.withLock {
+                store.update(id, { it.status == YoutubeDownloadStatus.QUEUED || it.status == YoutubeDownloadStatus.RUNNING }) {
+                    it.copy(status = YoutubeDownloadStatus.PAUSED, stage = YoutubeDownloadStage.FETCHING, speedBps = 0L)
+                }
+                jobs[id]
+            }
+            // A network read or a file copy can take a while: never wait for it under the shared lock.
+            job?.cancelAndJoin()
         }
-        jobs[id]?.cancelAndJoin()
     }
 
     /** Cancels if needed, then removes the file, the parts and the row. */
-    fun delete(id: String) = act {
-        store.update(id) { it.copy(status = YoutubeDownloadStatus.PAUSED) }
-        jobs[id]?.cancelAndJoin()
-        store.get(id)?.let { files.delete(it.filePath) }
-        staging(id).deleteRecursively()
-        store.remove(id)
+    fun delete(id: String) {
+        scope.launch {
+            store.load()
+            val job = actions.withLock {
+                deleting.add(id)
+                store.update(id) { it.copy(status = YoutubeDownloadStatus.PAUSED, stage = YoutubeDownloadStage.FETCHING, speedBps = 0L) }
+                jobs[id]
+            }
+            job?.cancelAndJoin()
+            actions.withLock {
+                try {
+                    store.get(id)?.let { files.delete(it.filePath) }
+                    staging(id).deleteRecursively()
+                    store.remove(id)
+                } finally {
+                    deleting.remove(id)
+                }
+            }
+        }
     }
 
-    /** `ACTION_VIEW` on the finished file, or `null` when it is gone. */
-    fun openIntent(entry: YoutubeDownloadEntry): Intent? = runCatching {
+    /** The finished file's URI, or `null` when it is gone. */
+    fun openUri(entry: YoutubeDownloadEntry): Uri? = runCatching {
         val path = entry.filePath?.takeIf { files.exists(it) } ?: return null
-        val uri = if (DownloadFiles.isContent(path)) {
+        if (DownloadFiles.isContent(path)) {
             Uri.parse(path)
         } else {
             FileProvider.getUriForFile(context, "${context.packageName}.downloads", File(path))
         }
-        Intent(Intent.ACTION_VIEW).apply {
+    }.onFailure { AppLog.w("youtube download cannot be opened", it) }.getOrNull()
+
+    /** `ACTION_VIEW` on the finished file, or `null` when it is gone. */
+    fun openIntent(entry: YoutubeDownloadEntry): Intent? {
+        val uri = openUri(entry) ?: return null
+        return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, entry.mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             putExtra("title", entry.title)
         }
-    }.onFailure { AppLog.w("youtube download cannot be opened", it) }.getOrNull()
+    }
 
     private fun act(block: suspend () -> Unit) {
-        scope.launch { actions.withLock { block() } }
+        scope.launch {
+            store.load()
+            actions.withLock { block() }
+        }
     }
 
     private suspend fun requeue(entry: YoutubeDownloadEntry) {
         val done = entry.status == YoutubeDownloadStatus.DONE && files.exists(entry.filePath)
         if (done || entry.status == YoutubeDownloadStatus.RUNNING) return
         store.update(entry.id) {
-            it.copy(status = YoutubeDownloadStatus.QUEUED, filePath = null, error = null)
+            it.copy(
+                status = YoutubeDownloadStatus.QUEUED,
+                stage = YoutubeDownloadStage.FETCHING,
+                speedBps = 0L,
+                bytesTotal = 0L,
+                filePath = null,
+                error = null,
+            )
         }
         schedule()
     }
@@ -209,18 +274,29 @@ class YoutubeDownloadCenter(
             val length = output.length()
             mine { it.copy(stage = YoutubeDownloadStage.SAVING, bytesDone = length, bytesTotal = length, speedBps = 0L) }
             val folder = DownloadFolders.parse(preferences.downloadFolderUri.first())
-            // The copy cannot be interrupted; a pause or delete during it discards the result.
-            withContext(NonCancellable) {
-                val published = files.publish(output, FOLDER, name, entry.mime, folder)
-                val kept = mine {
-                    it.copy(status = YoutubeDownloadStatus.DONE, filePath = published, error = null)
+            var published: String? = null
+            try {
+                // Cancellable: a pause or delete cancels this copy's coroutine, and whatever reached
+                // the shared folder is removed below.
+                withContext(Dispatchers.IO) {
+                    published = files.publish(output, FOLDER, name, entry.mime, folder)
                 }
-                if (kept) directory.deleteRecursively() else files.delete(published)
+                currentCoroutineContext().ensureActive()
+                val path = published ?: throw YoutubeException(context.getString(R.string.ui_youtube_dl_error_save))
+                val kept = mine {
+                    it.copy(status = YoutubeDownloadStatus.DONE, filePath = path, error = null)
+                }
+                if (kept) directory.deleteRecursively() else files.delete(path)
+            } catch (cancelled: CancellationException) {
+                withContext(NonCancellable) {
+                    published?.let { files.delete(it) }
+                }
+                throw cancelled
             }
         } catch (cancelled: CancellationException) {
             // Stopped by the system (not by the viewer): wait in the queue for the rescheduled job.
             withContext(NonCancellable) {
-                mine { it.copy(status = YoutubeDownloadStatus.QUEUED, speedBps = 0L) }
+                mine { it.copy(status = YoutubeDownloadStatus.QUEUED, stage = YoutubeDownloadStage.FETCHING, speedBps = 0L) }
             }
             throw cancelled
         } catch (error: Throwable) {
@@ -258,6 +334,9 @@ class YoutubeDownloadCenter(
         var audioTotal = option.audio?.let {
             total(audioPart, entry.audioItag, entry.audioBytes, it.itag, it.contentLength)
         }
+        // A previous attempt may have had the other layout: only the current option's parts exist.
+        if (option.video == null) videoPart.delete()
+        if (option.audio == null) audioPart.delete()
         mine {
             it.copy(
                 videoItag = option.video?.itag ?: 0,
@@ -266,13 +345,16 @@ class YoutubeDownloadCenter(
                 audioBytes = audioTotal ?: 0L,
             )
         }
-        checkSpace(directory, option.sizeBytes, videoPart.length() + audioPart.length())
+        fun partBytes(): Long =
+            (if (option.video != null) videoPart.length() else 0L) +
+                (if (option.audio != null) audioPart.length() else 0L)
+        checkSpace(directory, option.sizeBytes, partBytes())
 
         var sampleAt = System.currentTimeMillis()
-        var sampleBytes = videoPart.length() + audioPart.length()
+        var sampleBytes = partBytes()
         suspend fun report() {
             val now = System.currentTimeMillis()
-            val done = videoPart.length() + audioPart.length()
+            val done = partBytes()
             val known = (option.video == null || videoTotal != null) && (option.audio == null || audioTotal != null)
             val speed = if (now > sampleAt) (done - sampleBytes).coerceAtLeast(0L) * 1000 / (now - sampleAt) else 0L
             sampleAt = now
@@ -337,6 +419,16 @@ class YoutubeDownloadCenter(
             if (directory.usableSpace > parts + SPACE_MARGIN) {
                 videoPart.delete()
                 audioPart.delete()
+                mine {
+                    it.copy(
+                        videoItag = 0,
+                        videoBytes = 0L,
+                        audioItag = 0,
+                        audioBytes = 0L,
+                        bytesDone = 0L,
+                        bytesTotal = 0L,
+                    )
+                }
             }
             throw YoutubeException(context.getString(R.string.ui_youtube_dl_error_merge), error)
         }
@@ -353,13 +445,28 @@ class YoutubeDownloadCenter(
         }
     }
 
-    private fun describe(error: Throwable): String = when {
-        error is YoutubeException -> error.message.orEmpty()
-        error.message?.contains("ENOSPC") == true -> context.getString(R.string.ui_youtube_dl_error_space)
-        error is java.net.UnknownHostException || error is java.net.ConnectException ||
-            error is java.net.SocketTimeoutException -> context.getString(R.string.ui_youtube_dl_error_network)
-        else -> error.message ?: error.javaClass.simpleName
+    /** A user-facing reason; raw exception text and host names never reach the screen. */
+    private fun describe(error: Throwable): String {
+        if (error is YoutubeException) {
+            val cause = error.cause
+            val message = error.message
+            return when {
+                cause.isNetwork() -> context.getString(R.string.ui_youtube_dl_error_network)
+                cause != null && message == cause.message -> context.getString(R.string.ui_youtube_dl_error_failed)
+                !message.isNullOrBlank() -> message
+                else -> context.getString(R.string.ui_youtube_dl_error_failed)
+            }
+        }
+        return when {
+            error.message?.contains("ENOSPC") == true -> context.getString(R.string.ui_youtube_dl_error_space)
+            error.isNetwork() -> context.getString(R.string.ui_youtube_dl_error_network)
+            else -> context.getString(R.string.ui_youtube_dl_error_failed)
+        }
     }
+
+    private fun Throwable?.isNetwork(): Boolean =
+        this is java.net.UnknownHostException || this is java.net.ConnectException ||
+            this is java.net.SocketTimeoutException
 
     private fun staging(id: String): File =
         File(context.filesDir, "youtube-parts").resolve(id.replace(Regex("""[^A-Za-z0-9._-]"""), "_"))

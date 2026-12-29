@@ -23,14 +23,19 @@ data class YoutubeDownloadOption(
         }
 }
 
+/** A parsed `Content-Range` answer; [start]/[end] are `null` on a `bytes *` answer. */
+data class YoutubeContentRange(val start: Long?, val end: Long?, val total: Long?)
+
 /** Pure selection, chunking and naming rules of the YouTube downloader. */
 object YoutubeDownloadRules {
 
     const val MAX_HEIGHT = 1080
     const val CHUNK_BYTES = 10L * 1024L * 1024L
 
-    /** File name limit is 255 bytes; this leaves room for the id, quality and extension. */
+    /** File name limit is 255 bytes; these leave room for the id, quality and extension. */
+    private const val MAX_FILE_BYTES = 255
     private const val MAX_TITLE_BYTES = 150
+    private const val MAX_ID_BYTES = 64
 
     /**
      * What [info] can be saved as, highest quality first and audio last. Only streams MediaMuxer can
@@ -80,22 +85,48 @@ object YoutubeDownloadRules {
     }
 
     /** `bytes 0-99/1234` → 1234; `null` for `*` or anything unreadable. */
-    fun contentRangeTotal(header: String?): Long? =
-        header?.substringAfterLast('/', "")?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+    fun contentRangeTotal(header: String?): Long? = contentRange(header)?.total
+
+    /**
+     * `bytes 0-99/1234` → start 0, end 99, total 1234; `bytes *` `/` `1234` (a 416 answer) →
+     * start/end `null`, total 1234; `null` for anything unreadable.
+     */
+    fun contentRange(header: String?): YoutubeContentRange? {
+        val value = header?.trim().orEmpty()
+        if (!value.startsWith("bytes ", ignoreCase = true)) return null
+        val spec = value.substringAfter(' ').trim()
+        val range = spec.substringBefore('/', "").trim()
+        val totalText = spec.substringAfter('/', "").trim()
+        val total = when (totalText) {
+            "*" -> null
+            else -> totalText.toLongOrNull()?.takeIf { it > 0L } ?: return null
+        }
+        if (range == "*") return YoutubeContentRange(start = null, end = null, total = total)
+        val start = range.substringBefore('-', "").trim().toLongOrNull() ?: return null
+        val end = range.substringAfter('-', "").trim().toLongOrNull() ?: return null
+        if (start < 0L || end < start) return null
+        return YoutubeContentRange(start = start, end = end, total = total)
+    }
 
     fun entryId(videoId: String, height: Int?): String = "$videoId:${height ?: "audio"}"
 
     /** `Title [videoId] 720p.mp4` / `Title [videoId].m4a`: unique per list row. */
     fun fileName(title: String, videoId: String, height: Int?): String {
-        val clean = title
-            .replace(Regex("""[\\/:*?"<>|\u0000-\u001f\u007f]"""), " ")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-            .trimStart('.')
-        val name = truncateUtf8(clean, MAX_TITLE_BYTES).trim().ifEmpty { "YouTube" }
         val suffix = if (height == null) ".m4a" else " ${height}p.mp4"
-        return "$name [$videoId]$suffix"
+        // The id is part of the name too: a hostile or very long id must not escape the folder.
+        val id = truncateUtf8(cleanNamePart(videoId), MAX_ID_BYTES).trim().ifEmpty { "video" }
+        val fixed = suffix.toByteArray(Charsets.UTF_8).size + id.toByteArray(Charsets.UTF_8).size + " []".length
+        val room = (MAX_FILE_BYTES - fixed).coerceAtLeast(0)
+        val name = truncateUtf8(cleanNamePart(title), minOf(MAX_TITLE_BYTES, room)).trim().ifEmpty { "YouTube" }
+        return "$name [$id]$suffix"
     }
+
+    private fun cleanNamePart(text: String): String = text
+        .replace(Regex("""[\\/:*?"<>|\u0000-\u001f\u007f]"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .trimStart('.')
+        .trim()
 
     private fun truncateUtf8(text: String, maxBytes: Int): String {
         var bytes = 0

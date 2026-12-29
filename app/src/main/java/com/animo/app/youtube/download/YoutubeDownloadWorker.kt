@@ -2,13 +2,17 @@ package com.animo.app.youtube.download
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import com.animo.app.AppLog
+import com.animo.app.MainActivity
 import com.animo.app.R
 import com.animo.app.di.ServiceLocator
 
@@ -18,17 +22,24 @@ class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
     override suspend fun doWork(): Result {
         if (!ServiceLocator.isInstalled()) ServiceLocator.install(applicationContext)
         val center = ServiceLocator.youtubeDownloads
+        center.awaitLoaded()
         if (center.entries.value.none { it.status == YoutubeDownloadStatus.QUEUED }) return Result.success()
         runCatching { setForeground(getForegroundInfo()) }
+            .onFailure { AppLog.w("youtube download foreground notification failed", it) }
+        // Keep showing the same entry until it finishes, so two parallel rows do not flip the title.
+        var primaryId: String? = null
         center.drain(
             onTick = { running ->
-                running.firstOrNull()?.let { first ->
-                    val more = running.size - 1
-                    val title = if (more > 0) "${first.title} (+$more)" else first.title
-                    manager().notify(NOTIFICATION_ID, progress(title, first.progress))
+                val primary = running.firstOrNull { it.id == primaryId } ?: running.firstOrNull()
+                if (primary != null) {
+                    primaryId = primary.id
+                    val more = running.count { it.id != primary.id }
+                    val title = if (more > 0) "${primary.title} (+$more)" else primary.title
+                    manager().notify(NOTIFICATION_ID, progress(title, primary.progress))
                 }
             },
             onFinished = { entry ->
+                if (entry.id == primaryId) primaryId = null
                 manager().notify(NOTIFICATION_ID + 1 + Math.floorMod(entry.id.hashCode(), 40_000), done(entry))
             },
         )
@@ -73,8 +84,22 @@ class YoutubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
                     entry.error ?: applicationContext.getString(R.string.ui_downloads_failed)
                 },
             )
+            .setContentIntent(openApp())
             .setAutoCancel(true)
             .build()
+    }
+
+    /** Tapping a finished notification opens the app (the Downloads screen is inside it). */
+    private fun openApp(): PendingIntent {
+        val intent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            applicationContext,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun manager() =

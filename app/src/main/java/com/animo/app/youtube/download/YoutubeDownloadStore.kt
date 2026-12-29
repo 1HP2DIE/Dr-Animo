@@ -1,11 +1,14 @@
 package com.animo.app.youtube.download
 
 import com.animo.app.AppLog
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -56,10 +59,13 @@ data class YoutubeDownloadEntry(
             else -> 0f
         }
 
-    /** Nothing is running after a process death: unfinished rows wait for the viewer. */
+    /**
+     * Nothing is running after a process death, so an unfinished row goes back into the queue for
+     * the worker to resume; a paused row stays paused until the viewer resumes it.
+     */
     fun afterRestart(): YoutubeDownloadEntry = when (status) {
         YoutubeDownloadStatus.QUEUED, YoutubeDownloadStatus.RUNNING ->
-            copy(status = YoutubeDownloadStatus.PAUSED, stage = YoutubeDownloadStage.FETCHING, speedBps = 0L)
+            copy(status = YoutubeDownloadStatus.QUEUED, stage = YoutubeDownloadStage.FETCHING, speedBps = 0L)
         else -> this
     }
 }
@@ -70,9 +76,30 @@ class YoutubeDownloadStore(private val file: File) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val serializer = ListSerializer(YoutubeDownloadEntry.serializer())
     private val mutex = Mutex()
+    private val loaded = CompletableDeferred<Unit>()
 
-    private val _entries = MutableStateFlow(load())
+    private val _entries = MutableStateFlow<List<YoutubeDownloadEntry>>(emptyList())
     val entries: StateFlow<List<YoutubeDownloadEntry>> = _entries.asStateFlow()
+
+    /**
+     * Reads the list off the main thread once. Until it finishes the flow is empty and writes wait;
+     * calling it again (or after it finished) is a no-op.
+     */
+    suspend fun load() {
+        if (loaded.isCompleted) return
+        val list = withContext(Dispatchers.IO) { read() }
+        mutex.withLock {
+            if (!loaded.isCompleted) {
+                _entries.value = list
+                loaded.complete(Unit)
+            }
+        }
+    }
+
+    /** Waits for the first [load] (or the implicit one inside a write). */
+    suspend fun awaitLoaded() {
+        loaded.await()
+    }
 
     fun get(id: String): YoutubeDownloadEntry? = _entries.value.firstOrNull { it.id == id }
 
@@ -108,7 +135,13 @@ class YoutubeDownloadStore(private val file: File) {
         mutate { list ->
             val next = list.filter { it.status == YoutubeDownloadStatus.QUEUED }.minByOrNull { it.createdAtMs }
                 ?: return@mutate list
-            val running = next.copy(status = YoutubeDownloadStatus.RUNNING, error = null, runToken = token)
+            val running = next.copy(
+                status = YoutubeDownloadStatus.RUNNING,
+                stage = YoutubeDownloadStage.FETCHING,
+                speedBps = 0L,
+                error = null,
+                runToken = token,
+            )
             claimed = running
             list.map { if (it.id == next.id) running else it }
         }
@@ -120,6 +153,7 @@ class YoutubeDownloadStore(private val file: File) {
     }
 
     private suspend fun mutate(change: (List<YoutubeDownloadEntry>) -> List<YoutubeDownloadEntry>) {
+        if (!loaded.isCompleted) load()
         mutex.withLock {
             val current = _entries.value
             val next = change(current)
@@ -128,17 +162,40 @@ class YoutubeDownloadStore(private val file: File) {
             runCatching {
                 val tmp = File(file.parentFile, file.name + ".tmp")
                 tmp.writeText(json.encodeToString(serializer, next))
-                // rename(2) replaces the old list atomically on app storage.
-                if (!tmp.renameTo(file)) throw IOException("could not replace the YouTube download list")
+                if (!tmp.renameTo(file)) {
+                    // Some volumes refuse to replace an existing file. Move the old one aside first
+                    // and put it back if the new one will not take: a failed replace must not lose
+                    // the list.
+                    val backup = File(file.parentFile, file.name + ".bak")
+                    if (!file.exists() || file.renameTo(backup)) {
+                        if (tmp.renameTo(file)) {
+                            backup.delete()
+                        } else {
+                            backup.renameTo(file)
+                            throw IOException("could not replace the YouTube download list")
+                        }
+                    } else {
+                        throw IOException("could not replace the YouTube download list")
+                    }
+                }
             }.onFailure { AppLog.w("youtube download list write failed", it) }
         }
     }
 
-    private fun load(): List<YoutubeDownloadEntry> = runCatching {
-        if (!file.exists()) return emptyList()
-        json.decodeFromString(serializer, file.readText()).map { it.afterRestart() }
-    }.getOrElse {
-        AppLog.w("youtube download list unreadable", it)
-        emptyList()
+    /** Reads the newest readable copy: the list, a write that stopped at the last step, or the backup. */
+    private fun read(): List<YoutubeDownloadEntry> {
+        val candidates = listOf(
+            file,
+            File(file.parentFile, file.name + ".tmp"),
+            File(file.parentFile, file.name + ".bak"),
+        )
+        for (candidate in candidates) {
+            if (!candidate.exists()) continue
+            runCatching {
+                json.decodeFromString(serializer, candidate.readText()).map { it.afterRestart() }
+            }.onSuccess { return it }
+                .onFailure { AppLog.w("youtube download list unreadable", it) }
+        }
+        return emptyList()
     }
 }
