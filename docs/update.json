@@ -1,23 +1,102 @@
 {
   "schema": 1,
-  "generated": "2026-12-29T17:32:26Z",
+  "generated": "2026-12-29T18:33:10Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
-  "totalReleases": 15,
+  "totalReleases": 16,
   "latest": {
-    "version": "1.18.1",
-    "versionCode": 30,
-    "date": "29 Dec 2026",
-    "headline": "The YouTube player has its full screen button back \u2014 tap it to rotate the video into immersive full screen, and back leaves full screen first.",
-    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.18.1.apk",
-    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.18.1/Animo-1.18.1.apk",
-    "apkName": "Animo-1.18.1.apk",
-    "sizeBytes": 6342763,
-    "sha256": "b5499d873b272ffd9b2781ae199dcc5cd8daabfe7e0d599bf91c5907c69d6591",
-    "publishedAt": "2026-12-29T17:31:56Z",
-    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.18.1"
+    "version": "1.19.0",
+    "versionCode": 31,
+    "date": "30 Dec 2026",
+    "headline": "The YouTube hub gets YouTube\u2019s full toolkit \u2014 search filters, playlists, a Library for Watch later and playlists, captions, a queue, autoplay, channel tabs, sharper thumbnails, faster merges and downloads you can control from the notification.",
+    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.19.0.apk",
+    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.19.0/Animo-1.19.0.apk",
+    "apkName": "Animo-1.19.0.apk",
+    "sizeBytes": 6475795,
+    "sha256": "b6300b2f2358e4c0ec0f22a38814d771cb9ee43febc743d2252a4024e0750dab",
+    "publishedAt": "2026-12-29T18:32:55Z",
+    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.19.0"
   },
   "releases": [
+    {
+      "version": "1.19.0",
+      "versionCode": 31,
+      "tag": "v1.19.0",
+      "date": "30 Dec 2026",
+      "publishedAt": "2026-12-29T18:32:55Z",
+      "headline": "The YouTube hub gets YouTube\u2019s full toolkit \u2014 search filters, playlists, a Library for Watch later and playlists, captions, a queue, autoplay, channel tabs, sharper thumbnails, faster merges and downloads you can control from the notification.",
+      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.19.0/Animo-1.19.0.apk",
+      "apkName": "Animo-1.19.0.apk",
+      "sizeBytes": 6475795,
+      "sha256": "b6300b2f2358e4c0ec0f22a38814d771cb9ee43febc743d2252a4024e0750dab",
+      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.19.0",
+      "changes": [
+        {
+          "kind": "NEW",
+          "text": "Search filters in YouTube \u2014 sort by relevance, rating, upload date or views, and filter by upload date, type, duration (under 3, 3\u201320 or over 20 minutes) and features like Live, 4K, HD, Subtitles, 360\u00b0, HDR and VR180"
+        },
+        {
+          "kind": "NEW",
+          "text": "Search suggestions now come from YouTube itself while you type, with your recent searches and local titles mixed in when offline"
+        },
+        {
+          "kind": "NEW",
+          "text": "Channel pages have Home, Videos, Live and Playlists tabs, and a playlist opens to its full video list"
+        },
+        {
+          "kind": "NEW",
+          "text": "A Library page: Watch later with search, newest/oldest sort and multi-select remove, plus your own playlists \u2014 create, rename, delete, Play all and remove videos"
+        },
+        {
+          "kind": "NEW",
+          "text": "Save to playlist from any video\u2019s \u22ee menu, alongside Play next and Add to queue"
+        },
+        {
+          "kind": "NEW",
+          "text": "A Queue section in the player panel with remove and clear; Next plays the queue first, then up next"
+        },
+        {
+          "kind": "NEW",
+          "text": "Captions for YouTube videos \u2014 pick a track (including auto-generated) in player settings and subtitles show over the video"
+        },
+        {
+          "kind": "NEW",
+          "text": "Autoplay next video, Repeat this video and Shuffle next video switches in the player settings"
+        },
+        {
+          "kind": "NEW",
+          "text": "Don\u2019t recommend channel and Report in the \u22ee menu, and Not interested can be undone straight from the message"
+        },
+        {
+          "kind": "NEW",
+          "text": "History supports multi-select remove, and every video list now has the full YouTube \u22ee menu \u2014 Download, Share, Watch later, Love and more"
+        },
+        {
+          "kind": "NEW",
+          "text": "Download notifications have Pause and Cancel (Retry and Delete when failed), and tapping them opens Downloads inside the app"
+        },
+        {
+          "kind": "NEW",
+          "text": "Downloads page has a Pause all / Resume all button, and Settings has Wi-Fi only downloads and Reset Not interested"
+        },
+        {
+          "kind": "NEW",
+          "text": "Downloads of YouTube videos now go up to 1440p and 2160p when the video offers them"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "YouTube thumbnails now load at up to 1280\u00d7720 on cards instead of the small 480\u00d7360 file, falling back automatically for older videos"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "Merging a downloaded video and its audio is now fast \u2014 a slow buffer copy made it take minutes, and the merge step shows live percentage progress"
+        },
+        {
+          "kind": "FIXED",
+          "text": "Saved playlists, Watch later, ignored videos and channels survive storage glitches instead of being wiped"
+        }
+      ]
+    },
     {
       "version": "1.18.1",
       "versionCode": 30,
@@ -251,65 +330,6 @@
         {
           "kind": "FIXED",
           "text": "A dub and its origin country no longer overwrite each other, so a Hindi dub of a Korean show is no longer listed as Korean audio"
-        }
-      ]
-    },
-    {
-      "version": "1.15.0",
-      "versionCode": 26,
-      "tag": "v1.15.0",
-      "date": "26 Dec 2026",
-      "publishedAt": "2026-12-26T13:15:08Z",
-      "headline": "YouTube inside Animo \u2014 search, watch and listen with no account \u2014 and a new Movies & TV catalogue with one more stream server.",
-      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.15.0/Animo-1.15.0.apk",
-      "apkName": "Animo-1.15.0.apk",
-      "sizeBytes": 6003191,
-      "sha256": "e1179e5ef5a5c08fde83c553cfd3c036fd458e5988f39236833954680019fe84",
-      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.15.0",
-      "changes": [
-        {
-          "kind": "NEW",
-          "text": "A YouTube hub in the drawer: search videos, songs and channels, and watch right inside the app \u2014 no account, no sign-in"
-        },
-        {
-          "kind": "NEW",
-          "text": "YouTube Home with Continue watching and your recent history, plus a suggestions feed that fills itself even without subscriptions"
-        },
-        {
-          "kind": "NEW",
-          "text": "YouTube videos play in the native player in quality up to 1080p, at speeds 0.5x\u20132x, with Music mode for audio-only listening"
-        },
-        {
-          "kind": "NEW",
-          "text": "Up next grid under a video and a Play next row, so you can keep watching without going back to search"
-        },
-        {
-          "kind": "NEW",
-          "text": "Background play keeps YouTube audio going when you leave the app or lock the screen, with a sleep timer that stops it after a set time"
-        },
-        {
-          "kind": "NEW",
-          "text": "The media notification now carries play/pause, previous and next video, \u00b110 seconds and the system seek bar"
-        },
-        {
-          "kind": "NEW",
-          "text": "A Movies & TV catalogue on Home: popular, new and top-rated films and series, with episode lists and a dedicated provider entry"
-        },
-        {
-          "kind": "NEW",
-          "text": "A new stream server for movies, series and anime \u2014 extra sources with language audio and subtitles when the main server has no match"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "Changing YouTube quality or Music mode keeps your place instead of restarting the video"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "The YouTube player page now matches the film and anime player: same top bar, meta pills, settings sheet and evenly sized overlay chips"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Skip intro and Skip recap no longer stack on top of each other or cover the subtitles \u2014 one chip shows at the top, and it jumps straight past the intro"
         }
       ]
     }
