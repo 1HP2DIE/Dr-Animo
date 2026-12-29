@@ -1,9 +1,11 @@
 package com.animo.app.youtube
 
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.animo.app.AppLog
 import com.animo.app.ui.theme.animoUiPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -134,21 +136,53 @@ class YoutubePreferences(context: Context) {
 
     // ---------------------------------------------------------------- love
 
-    /** Loved videos and songs, newest first. */
+    /**
+     * Loved videos and songs, newest first. The raw key is compared before decoding, so the
+     * throttled watch-progress writes during playback never re-parse the love list.
+     */
     val loved: Flow<List<YoutubeLovedItem>> = store.data
-        .map { prefs -> YoutubeLoveList.decode(prefs[LovedKey]) }
+        .map { prefs -> prefs[LovedKey] }
         .distinctUntilChanged()
+        .map { raw -> YoutubeLoveList.decode(raw) }
 
+    /** Adds [video] to the love list or removes it when it is already there. */
     suspend fun toggleLoved(video: YoutubeVideo, music: Boolean) {
         store.edit { prefs ->
+            val read = YoutubeLoveList.read(prefs[LovedKey])
+            if (read.unreadable) keepUnreadableLoved(prefs)
             val next = YoutubeLoveList.toggle(
-                YoutubeLoveList.decode(prefs[LovedKey]),
+                read.items,
                 video,
                 music,
                 System.currentTimeMillis(),
             )
-            if (next.isEmpty()) prefs.remove(LovedKey) else prefs[LovedKey] = YoutubeLoveList.encode(next)
+            when {
+                next.isNotEmpty() -> prefs[LovedKey] = YoutubeLoveList.encode(next)
+                !read.unreadable -> prefs.remove(LovedKey)
+            }
         }
+    }
+
+    /**
+     * Refreshes the stored metadata and the [music] bucket of an already-loved video, keeping its
+     * place in the list. Called when a loved video starts playing. A video that is not loved, or a
+     * stored list that cannot be read, is left alone.
+     */
+    suspend fun refreshLoved(video: YoutubeVideo, music: Boolean) {
+        if (video.id.isBlank()) return
+        store.edit { prefs ->
+            val read = YoutubeLoveList.read(prefs[LovedKey])
+            if (read.unreadable) return@edit
+            val next = YoutubeLoveList.refresh(read.items, video, music)
+            if (next != read.items) prefs[LovedKey] = YoutubeLoveList.encode(next)
+        }
+    }
+
+    /** Keeps an unreadable love blob aside so the next successful write cannot lose it. */
+    private fun keepUnreadableLoved(prefs: MutablePreferences) {
+        val raw = prefs[LovedKey] ?: return
+        prefs[LovedBackupKey] = raw
+        AppLog.w("loved list unreadable, kept a copy in ${LovedBackupKey.name}")
     }
 
     // ---------------------------------------------------------------- recent searches
@@ -213,8 +247,10 @@ class YoutubePreferences(context: Context) {
         val HistoryKey = stringPreferencesKey("youtube_watch_history")
         val RecentSearchesKey = stringPreferencesKey("youtube_recent_searches")
         val LovedKey = stringPreferencesKey("youtube_loved")
+        val LovedBackupKey = stringPreferencesKey("youtube_loved_backup")
         val BackgroundPlayKey = booleanPreferencesKey("youtube_background_play")
         const val HistoryLimit = 100
         const val RecentSearchLimit = 12
+        const val LoveLimit = YoutubeLoveList.LoveLimit
     }
 }
