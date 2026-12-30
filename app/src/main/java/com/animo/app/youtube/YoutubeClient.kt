@@ -342,11 +342,22 @@ class YoutubeClient(
      * Related videos / Up next for [videoId], from the watch page's WEB `next` response. The
      * current video is filtered out so callers can append the list directly.
      */
-    suspend fun relatedVideos(videoId: String): List<YoutubeVideo> = withContext(Dispatchers.IO) {
+    suspend fun relatedVideos(videoId: String): List<YoutubeVideo> = watchPage(videoId).related
+
+    /**
+     * One watch-page `next` call: the related rail and the video's chapters. Chapters live in the
+     * description panel's `macroMarkersListRenderer` (`macroMarkersListItemRenderer`), which only
+     * the watch response carries — the player response rarely has any.
+     */
+    suspend fun watchPage(videoId: String): YoutubeWatchPage = withContext(Dispatchers.IO) {
         val body = withClientContext(webContext(), buildJsonObject { put("videoId", videoId) })
-        YoutubeParsers.parseRelated(post(WEB_HOST, "next", body, WEB_UA))
-            .filterNot { it.id == videoId }
-            .distinctBy { it.id }
+        val root = post(WEB_HOST, "next", body, WEB_UA)
+        YoutubeWatchPage(
+            related = YoutubeParsers.parseRelated(root)
+                .filterNot { it.id == videoId }
+                .distinctBy { it.id },
+            chapters = YoutubeParsers.parseChapters(root),
+        )
     }
 
     // ---------------------------------------------------------------- player

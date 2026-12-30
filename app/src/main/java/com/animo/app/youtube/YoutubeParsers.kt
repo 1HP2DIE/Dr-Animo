@@ -532,7 +532,39 @@ internal object YoutubeParsers {
             hlsUrl = streaming?.textOf("hlsManifestUrl"),
             formats = formats,
             captionTracks = parseCaptionTracks(root),
+            chapters = parseChapters(root),
         )
+    }
+
+    /**
+     * Chapter markers from the player response. Newer responses carry them in
+     * `multiMarkersPlayerBarRenderer.markersMap[].value.chapters[].chapterRenderer` (the
+     * Description / Chapters bar); older ones use `chapteredPlayerBarRenderer.chapters` and the
+     * description panel's `macroMarkersListItemRenderer`. Every `chapterRenderer` carry a
+     * `timeRangeStartMillis` and a title; entries without a title or start are ignored and
+     * duplicates (same start) are collapsed.
+     */
+    fun parseChapters(root: JsonObject): List<YoutubeChapter> {
+        val candidates = renderers(root, "chapterRenderer") +
+            renderers(root, "macroMarkersListItemRenderer")
+        val byStart = LinkedHashMap<Long, YoutubeChapter>()
+        for (renderer in candidates) {
+            // The player overlay's chapterRenderer carries `timeRangeStartMillis`; the watch page's
+            // description chapter rows only carry the start as `onTap.watchEndpoint.startTimeSeconds`
+            // or the "12:34" in `timeDescription`, so accept all three shapes.
+            val startMs = renderer.longOf("timeRangeStartMillis")
+                ?: renderer.obj("onTap")?.obj("watchEndpoint")?.longOf("startTimeSeconds")
+                    ?.let { it * 1000L }
+                ?: renderer.obj("timeDescription")?.text()
+                    ?.let { parseDurationSeconds(it) }
+                    ?.let { it * 1_000L }
+                ?: continue
+            if (startMs < 0L) continue
+            val title = renderer.obj("title")?.text()?.trim().orEmpty()
+            if (title.isEmpty()) continue
+            byStart.putIfAbsent(startMs, YoutubeChapter(startMs = startMs, title = title))
+        }
+        return byStart.values.sortedBy { it.startMs }
     }
 
     /**
@@ -717,7 +749,7 @@ internal object YoutubeParsers {
         }
         if (merged.isNotEmpty()) return info.copy(formats = merged)
         return synthesizeCaptured(info.videoId, info.title, info.author, info.lengthSeconds, info.thumbnailUrl, captured)
-            .copy(captionTracks = info.captionTracks)
+            .copy(captionTracks = info.captionTracks, chapters = info.chapters)
     }
 
     /**

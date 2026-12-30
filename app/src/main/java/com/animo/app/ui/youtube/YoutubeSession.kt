@@ -62,6 +62,11 @@ internal class YoutubeSession(
         private set
     val sleep = SleepTimerState()
 
+    /** "Show captions when muted" preference, mirrored from the store for the volume listener. */
+    private var captionsWhenMuted = false
+    /** The video whose captions were turned on automatically by muting, so unmuting can undo it. */
+    private var autoCaptionVideoId: String? = null
+
     /** The user left for the verify page; the player retries once the page is resumed again. */
     var awaitingVerify by mutableStateOf(false)
 
@@ -83,12 +88,22 @@ internal class YoutubeSession(
         override fun onPlayerError(error: PlaybackException) {
             playbackError = error.message ?: error.errorCodeName
         }
+
+        override fun onVolumeChanged(volume: Float) {
+            applyCaptionOnMute(volume <= 0f)
+        }
     }
 
     fun start(appInBackground: Boolean) {
         appStopped = appInBackground
         scope.launch { viewModel.state.collect(::apply) }
         scope.launch { prefs.backgroundPlay.collect { backgroundPlay = it } }
+        scope.launch {
+            prefs.captionsWhenMuted.collect { enabled ->
+                captionsWhenMuted = enabled
+                player?.let { applyCaptionOnMute(it.volume <= 0f) }
+            }
+        }
         scope.launch {
             while (true) {
                 delay(PROGRESS_TICK_MS)
@@ -186,6 +201,34 @@ internal class YoutubeSession(
         if (viewModel.playPreviousVideo()) return
         val fallback = onPreviousFallback
         if (fallback != null) fallback() else player?.seekTo(0L)
+    }
+
+    /** Previous button on the player chrome: the previous video, else the page's fallback. */
+    fun playPrevious() = previous()
+
+    /** Next button on the player chrome. */
+    fun playNext() = viewModel.playNextVideo()
+
+    /**
+     * "Show captions when muted": while the player is muted, turn on the matching caption track
+     * (the device language when offered, else the first one); unmuting turns off the track that
+     * was selected this way, leaving a track the viewer chose by hand alone.
+     */
+    private fun applyCaptionOnMute(muted: Boolean) {
+        if (!captionsWhenMuted) return
+        val state = viewModel.state.value
+        if (muted) {
+            if (state.selectedCaptionTrack == null && state.captionTracks.isNotEmpty()) {
+                val language = java.util.Locale.getDefault().language
+                val track = state.captionTracks.firstOrNull { it.languageCode == language }
+                    ?: state.captionTracks.first()
+                autoCaptionVideoId = state.videoId
+                viewModel.selectCaption(track)
+            }
+        } else if (autoCaptionVideoId == state.videoId) {
+            autoCaptionVideoId = null
+            if (state.selectedCaptionTrack != null) viewModel.selectCaption(null)
+        }
     }
 
     fun changeSpeed(value: Float) {

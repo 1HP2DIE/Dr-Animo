@@ -11,6 +11,7 @@ import com.animo.app.youtube.YoutubeCaptionCue
 import com.animo.app.youtube.YoutubeCaptionTrack
 import com.animo.app.youtube.YoutubeChannel
 import com.animo.app.youtube.YoutubeChannelTab
+import com.animo.app.youtube.YoutubeChapter
 import com.animo.app.youtube.YoutubeClient
 import com.animo.app.youtube.YoutubeException
 import com.animo.app.youtube.YoutubeIgnored
@@ -1164,6 +1165,10 @@ data class YoutubePlayerUiState(
     val playlists: List<YoutubeSavedPlaylist> = emptyList(),
     /** Channel ids hidden by "Don't recommend channel", shared with the hub. */
     val ignoredChannels: Set<String> = emptySet(),
+    /** Chapter markers of the current video, sorted by start; empty when the video has none. */
+    val chapters: List<YoutubeChapter> = emptyList(),
+    /** Turn captions on automatically while muted. */
+    val captionsWhenMuted: Boolean = false,
 ) {
     val loved: Boolean get() = videoId in lovedIds
 
@@ -1287,6 +1292,11 @@ class YoutubePlayerViewModel(
             viewModelScope.launch {
                 store.shuffleNext.collect { enabled -> _state.update { it.copy(shuffleNext = enabled) } }
             }
+            viewModelScope.launch {
+                store.captionsWhenMuted.collect { enabled ->
+                    _state.update { it.copy(captionsWhenMuted = enabled) }
+                }
+            }
         }
         load()
         loadRelated()
@@ -1409,6 +1419,9 @@ class YoutubePlayerViewModel(
                         channelName = info.author.ifBlank { current.channelName },
                         thumbnailUrl = info.thumbnailUrl ?: current.thumbnailUrl,
                         playback = playback,
+                        // The watch-page call usually carries the chapters; keep them when the
+                        // player response has none.
+                        chapters = if (info.chapters.isNotEmpty()) info.chapters else current.chapters,
                         error = if (playback == null) "No playable stream for this video" else null,
                     )
                 }
@@ -1522,6 +1535,12 @@ class YoutubePlayerViewModel(
         viewModelScope.launch { runCatching { store.setShuffleNext(enabled) } }
     }
 
+    fun setCaptionsWhenMuted(enabled: Boolean) {
+        _state.update { it.copy(captionsWhenMuted = enabled) }
+        val store = prefs ?: return
+        viewModelScope.launch { runCatching { store.setCaptionsWhenMuted(enabled) } }
+    }
+
     /**
      * InnerTube first; when it refuses the video (bot check, missing formats) the invisible-WebView
      * fallback captures the web player's signed streams. A bot gate gets one automatic retry with a
@@ -1576,10 +1595,20 @@ class YoutubePlayerViewModel(
         relatedJob = viewModelScope.launch {
             _state.update { it.copy(relatedLoading = true, relatedError = null) }
             var lastError: Throwable? = null
-            var list = runCatching { client.relatedVideos(targetVideoId) }
+            val page = runCatching { client.watchPage(targetVideoId) }
                 .onFailure { lastError = it }
                 .getOrNull()
-                .orEmpty()
+            var list = page?.related.orEmpty()
+            if (page != null && page.chapters.isNotEmpty()) {
+                _state.update { current ->
+                    if (seq != relatedSeq || current.videoId != targetVideoId) return@update current
+                    if (current.chapters.isNotEmpty()) {
+                        current
+                    } else {
+                        current.copy(chapters = page.chapters)
+                    }
+                }
+            }
             if (list.isEmpty()) {
                 if (titleHint.isNotBlank()) {
                     val extra = runCatching { client.searchVideos(titleHint) }
@@ -1718,6 +1747,7 @@ class YoutubePlayerViewModel(
                     captionTracks = emptyList(),
                     captionCues = emptyList(),
                     captionLoading = false,
+                    chapters = emptyList(),
                 )
             }
             try {
@@ -1750,6 +1780,7 @@ class YoutubePlayerViewModel(
                         thumbnailUrl = nextThumbnail ?: state.thumbnailUrl,
                         info = info,
                         playback = playback,
+                        chapters = if (info.chapters.isNotEmpty()) info.chapters else state.chapters,
                         local = false,
                         loading = false,
                         error = null,

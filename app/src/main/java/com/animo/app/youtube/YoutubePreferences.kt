@@ -453,6 +453,15 @@ class YoutubePreferences(context: Context) {
         store.edit { it[ShuffleNextKey] = enabled }
     }
 
+    /** Turn captions on automatically while the player is muted. Off by default. */
+    val captionsWhenMuted: Flow<Boolean> = store.data
+        .map { prefs -> prefs[CaptionsWhenMutedKey] ?: false }
+        .distinctUntilChanged()
+
+    suspend fun setCaptionsWhenMuted(enabled: Boolean) {
+        store.edit { it[CaptionsWhenMutedKey] = enabled }
+    }
+
     // ---------------------------------------------------------------- recent searches
 
     /** Past search queries, newest first; shown as "Recent searches" while the box is empty. */
@@ -524,6 +533,7 @@ class YoutubePreferences(context: Context) {
         val AutoplayKey = booleanPreferencesKey("youtube_autoplay")
         val RepeatVideoKey = booleanPreferencesKey("youtube_repeat_video")
         val ShuffleNextKey = booleanPreferencesKey("youtube_shuffle_next")
+        val CaptionsWhenMutedKey = booleanPreferencesKey("youtube_captions_when_muted")
         const val HistoryLimit = 100
         const val RecentSearchLimit = 12
         const val LoveLimit = YoutubeLoveList.LoveLimit

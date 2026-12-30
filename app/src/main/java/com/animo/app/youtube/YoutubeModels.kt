@@ -107,6 +107,12 @@ data class CapturedUrl(
     val mimeType: String = "",
 )
 
+/** One watch-page `next` answer: the related rail and the video's chapter markers. */
+data class YoutubeWatchPage(
+    val related: List<YoutubeVideo> = emptyList(),
+    val chapters: List<YoutubeChapter> = emptyList(),
+)
+
 /** One page of channel uploads plus the continuation token for the next page. */
 data class YoutubePage(
     val items: List<YoutubeVideo>,
@@ -161,6 +167,13 @@ data class YoutubeCaptionCue(
     val text: String,
 )
 
+/** One chapter marker from the player response (`chapterRenderer` / description chapter). */
+@Serializable
+data class YoutubeChapter(
+    val startMs: Long,
+    val title: String,
+)
+
 /** Caption timing helper for the player overlay; pure so it is covered by JVM unit tests. */
 object YoutubeCaptions {
     /**
@@ -211,6 +224,8 @@ data class YoutubeStreamInfo(
     val formats: List<YoutubeFormat> = emptyList(),
     /** Caption tracks the player response offered (empty when the video has none). */
     val captionTracks: List<YoutubeCaptionTrack> = emptyList(),
+    /** Chapter markers the player response offered, sorted by start (empty when none). */
+    val chapters: List<YoutubeChapter> = emptyList(),
 ) {
     /** Muxed video+audio streams (the `formats` array). */
     val progressiveFormats: List<YoutubeFormat>
