@@ -488,6 +488,9 @@ fun AnimoNavHost(
                             onVerify = {
                                 navController.navigate(Routes.youtubeVerify(videoId, title))
                             },
+                            onOpenChannel = { channelId ->
+                                navController.navigate(Routes.youtubeChannel(channelId))
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

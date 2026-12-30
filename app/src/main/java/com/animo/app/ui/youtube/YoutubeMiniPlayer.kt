@@ -6,8 +6,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,17 +16,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,11 +35,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.animo.app.R
 import kotlin.math.abs
@@ -51,8 +56,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
- * A YouTube browse page with the mini player docked under it while something is loaded, and
- * [bottomBar] under both.
+ * A YouTube browse page with the floating mini player docked bottom-right while something is
+ * loaded, and [bottomBar] under both.
  */
 @Composable
 internal fun WithYoutubeMiniPlayer(
@@ -64,8 +69,8 @@ internal fun WithYoutubeMiniPlayer(
     val session = YoutubeSessionHolder.current?.takeIf { it.player != null }
     Column(modifier.fillMaxSize()) {
         // Whatever is docked below takes over the navigation bar inset, so the page above must not pad for it too.
-        content(
-            Modifier
+        Box(
+            modifier = Modifier
                 .weight(1f)
                 .then(
                     if (session != null || bottomBar != null) {
@@ -74,22 +79,32 @@ internal fun WithYoutubeMiniPlayer(
                         Modifier
                     },
                 ),
-        )
-        if (session != null) {
-            YoutubeMiniPlayer(
-                session = session,
-                onExpand = onExpand,
-                modifier = if (bottomBar != null) {
-                    Modifier.consumeWindowInsets(WindowInsets.navigationBars)
-                } else {
-                    Modifier
-                },
-            )
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                content(Modifier.weight(1f))
+            }
+            if (session != null) {
+                YoutubeMiniPlayer(
+                    session = session,
+                    onExpand = onExpand,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .then(
+                            if (bottomBar == null) Modifier.navigationBarsPadding() else Modifier,
+                        )
+                        .padding(end = 8.dp, bottom = 8.dp),
+                )
+            }
         }
         bottomBar?.invoke()
     }
 }
 
+/**
+ * The modern YouTube mini player: a 198dp square docked bottom-right, video filling the box,
+ * always-visible 48dp pause (top-left) and close (top-right), title chip bottom-left and the red
+ * progress line along the bottom edge. Drag sideways past a third of its width to dismiss.
+ */
 @Composable
 private fun YoutubeMiniPlayer(
     session: YoutubeSession,
@@ -116,13 +131,14 @@ private fun YoutubeMiniPlayer(
             delay(250L)
         }
     }
-    val hasNext = state.queue.isNotEmpty() || (state.related.isNotEmpty() && !state.loading)
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    Box(
         modifier = modifier
-            .fillMaxWidth()
             .offset { IntOffset(dragX.roundToInt(), 0) }
+            .size(198.dp)
+            .shadow(4.dp, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.Black)
             .pointerInput(session) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -134,77 +150,106 @@ private fun YoutubeMiniPlayer(
                         dragX += amount
                     },
                 )
-            },
-    ) {
-        Column(Modifier.navigationBarsPadding()) {
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                drawStopIndicator = {},
-                gapSize = 0.dp,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onExpand(state) }
-                    .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .width(80.dp)
-                        .height(45.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                ) {
-                    YoutubeThumbnail(
-                        url = state.thumbnailUrl,
-                        modifier = Modifier.matchParentSize(),
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = state.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = state.channelName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                IconButton(onClick = session::togglePlayPause, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(
-                            if (playing) R.string.ui_youtube_pause else R.string.ui_youtube_play,
-                        ),
-                    )
-                }
-                IconButton(
-                    onClick = session.viewModel::playNextVideo,
-                    enabled = hasNext,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = stringResource(R.string.ui_youtube_next),
-                    )
-                }
-                IconButton(onClick = YoutubeSessionHolder::release, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.ui_youtube_mini_close),
-                    )
-                }
             }
+            .clickable { onExpand(state) },
+    ) {
+        if (state.audioOnly) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(56.dp),
+                )
+            }
+        } else {
+            YoutubeThumbnail(
+                url = state.thumbnailUrl,
+                modifier = Modifier.matchParentSize(),
+            )
         }
+
+        MiniPlayerButton(
+            icon = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            contentDescription = stringResource(
+                if (playing) R.string.ui_youtube_pause else R.string.ui_youtube_play,
+            ),
+            onClick = session::togglePlayPause,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(4.dp),
+        )
+        MiniPlayerButton(
+            icon = Icons.Rounded.Close,
+            contentDescription = stringResource(R.string.ui_youtube_mini_close),
+            onClick = YoutubeSessionHolder::release,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp),
+        )
+
+        if (state.title.isNotBlank()) {
+            Text(
+                text = state.title,
+                color = Color.White,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 6.dp, end = 6.dp, bottom = 8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(YoutubeChrome.pillFill)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .background(YoutubeChrome.track),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress)
+                    .height(2.5.dp)
+                    .background(YoutubeChrome.red),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(YoutubeChrome.pillFill)
+            .clickable(onClick = onClick)
+            .semantics {
+                role = Role.Button
+                this.contentDescription = contentDescription
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }

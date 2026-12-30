@@ -7,58 +7,30 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,21 +45,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -101,12 +65,9 @@ import com.animo.app.R
 import com.animo.app.ui.common.ErrorState
 import com.animo.app.ui.common.LoadingState
 import com.animo.app.ui.common.findActivity
-import com.animo.app.ui.common.formatClock
 import com.animo.app.ui.player.ImmersiveVideoEffect
-import com.animo.app.ui.player.SleepTimerState
 import com.animo.app.ui.player.PlayerChrome
 import com.animo.app.ui.player.PlayerGestureHud
-import com.animo.app.ui.player.PlayerSeekBar
 import com.animo.app.ui.player.PlayerSurfaceState
 import com.animo.app.ui.player.TapSeekIndicator
 import com.animo.app.ui.player.VideoFit
@@ -115,7 +76,6 @@ import com.animo.app.ui.player.rememberInPictureInPicture
 import com.animo.app.ui.player.rememberPipAction
 import com.animo.app.ui.player.rememberPlayerHudState
 import com.animo.app.ui.theme.AnimoPalette
-import com.animo.app.youtube.YoutubeCaptionTrack
 import com.animo.app.youtube.YoutubeCaptions
 import com.animo.app.youtube.YoutubeVideo
 import kotlinx.coroutines.delay
@@ -152,6 +112,7 @@ fun YouTubePlayerScreen(
     onBack: () -> Unit,
     onPrevious: () -> Unit = onBack,
     onVerify: () -> Unit,
+    onOpenChannel: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -233,6 +194,7 @@ fun YouTubePlayerScreen(
             onVerify()
         },
         onToggleBackgroundPlay = { session.updateBackgroundPlay(!session.backgroundPlay) },
+        onOpenChannel = onOpenChannel,
         modifier = modifier,
     )
 }
@@ -244,6 +206,7 @@ private fun YouTubePlayerContent(
     onBack: () -> Unit,
     onVerify: () -> Unit,
     onToggleBackgroundPlay: () -> Unit,
+    onOpenChannel: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val player = session.player
@@ -274,6 +237,7 @@ private fun YouTubePlayerContent(
                 onBack = effectiveBack,
                 onVerify = onVerify,
                 onToggleBackgroundPlay = onToggleBackgroundPlay,
+                onOpenChannel = onOpenChannel,
                 modifier = Modifier.fillMaxSize(),
             )
             state.error != null -> Column(
@@ -322,6 +286,7 @@ private fun YouTubeStage(
     onBack: () -> Unit,
     onVerify: () -> Unit,
     onToggleBackgroundPlay: () -> Unit,
+    onOpenChannel: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -339,7 +304,11 @@ private fun YouTubeStage(
     val sleep = session.sleep
     val playbackError = session.playbackError
 
-    var settingsOpen by rememberSaveable(state.videoId) { mutableStateOf(false) }
+    var sheet by rememberSaveable(state.videoId) { mutableStateOf(YoutubeSheet.NONE) }
+    var locked by rememberSaveable(state.videoId) { mutableStateOf(false) }
+    var unlockHint by remember(state.videoId) { mutableStateOf(false) }
+    var moreTrayOpen by remember(state.videoId) { mutableStateOf(false) }
+    var showRemaining by remember(state.videoId) { mutableStateOf(false) }
     var controlsVisible by remember(state.videoId) { mutableStateOf(true) }
     var scrubPositionMs by remember { mutableStateOf<Long?>(null) }
     // The ⋮ sheet and download target for the related / queued rows, kept across rotation.
@@ -446,7 +415,7 @@ private fun YouTubeStage(
             } else {
                 null
             }
-            if (!inPip) {
+            if (!inPip && !locked) {
                 Box(
                     Modifier
                         .matchParentSize()
@@ -486,202 +455,168 @@ private fun YouTubeStage(
                 )
             }
 
-            if (!inPip && controlsVisible && playbackError == null) {
-                // Top scrim + back / title / PiP.
+            if (!inPip && locked) {
+                YoutubeLockOverlay(
+                    showUnlockHint = unlockHint,
+                    onTapVideo = { unlockHint = true },
+                    onUnlock = {
+                        locked = false
+                        unlockHint = false
+                        controlsVisible = true
+                    },
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+
+            if (!inPip && !locked && controlsVisible && playbackError == null) {
+                // Top scrim + top bar (collapse, title in landscape, play/pause capsule, CC, PiP, gear).
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .background(AnimoPalette.playerTopScrim)
-                        .statusBarsPadding(),
+                        .background(YoutubeChrome.topScrim)
+                        .then(if (landscape) Modifier else Modifier.statusBarsPadding()),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BackIcon(onBack = onBack)
-                        Text(
-                            text = state.title,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 4.dp),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = PlayerChrome.foreground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!state.audioOnly) {
-                            IconButton(onClick = onToggleFullscreen) {
-                                Icon(
-                                    imageVector = if (fullscreen) Icons.Rounded.FullscreenExit
-                                    else Icons.Rounded.Fullscreen,
-                                    contentDescription = stringResource(
-                                        if (fullscreen) R.string.ui_player_exit_fullscreen
-                                        else R.string.ui_player_fullscreen,
-                                    ),
-                                    tint = PlayerChrome.foreground,
-                                )
+                    YoutubeTopBar(
+                        landscape = landscape,
+                        title = state.title,
+                        channel = state.channelName,
+                        playing = surfaceState.isPlaying,
+                        captionsOn = state.selectedCaptionTrack != null,
+                        onCollapse = onBack,
+                        onTogglePlayPause = { surfaceState.togglePlayPause() },
+                        onToggleCaptions = {
+                            if (state.selectedCaptionTrack != null) {
+                                viewModel.selectCaption(null)
+                            } else if (state.captionTracks.isNotEmpty()) {
+                                viewModel.selectCaption(state.captionTracks.first())
+                            } else {
+                                sheet = YoutubeSheet.CAPTIONS
                             }
-                        }
-                        IconButton(onClick = enterPip) {
-                            Icon(
-                                imageVector = Icons.Rounded.PictureInPictureAlt,
-                                contentDescription = stringResource(R.string.ui_youtube_player_pip),
-                                tint = PlayerChrome.foreground,
-                            )
-                        }
-                        IconButton(onClick = { settingsOpen = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = stringResource(R.string.ui_youtube_player_settings),
-                                tint = PlayerChrome.foreground,
-                            )
-                        }
-                    }
-                }
-
-                // Center play/pause.
-                val playPauseLabel = stringResource(
-                    if (surfaceState.isPlaying) R.string.ui_youtube_pause else R.string.ui_youtube_play,
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(60.dp)
-                        .clip(CircleShape)
-                        .background(PlayerChrome.controlFill)
-                        .clickable { surfaceState.togglePlayPause() }
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = playPauseLabel
                         },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (surfaceState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = PlayerChrome.foreground,
-                        modifier = Modifier.size(32.dp),
+                        onPip = enterPip,
+                        onSettings = { sheet = YoutubeSheet.MAIN },
                     )
                 }
 
-                // Bottom scrim: seek bar + transport + quality/speed/music controls.
-                Column(
+                // Centre transport: previous / play-pause / next.
+                YoutubeCenterControls(
+                    playing = surfaceState.isPlaying,
+                    onPrevious = session::playPrevious,
+                    onTogglePlayPause = { surfaceState.togglePlayPause() },
+                    onNext = session::playNext,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+
+                // Bottom scrim behind the bottom chrome.
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(AnimoPalette.playerBottomScrim)
-                        .then(if (landscape) Modifier.navigationBarsPadding() else Modifier)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                ) {
-                    val shownPosition = scrubPositionMs ?: surfaceState.positionMs
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = formatClock(shownPosition),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PlayerChrome.foreground,
-                        )
-                        PlayerSeekBar(
+                        .height(if (landscape) 160.dp else 96.dp)
+                        .background(YoutubeChrome.bottomScrim),
+                )
+
+                val shownPosition = scrubPositionMs ?: surfaceState.positionMs
+                if (landscape) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            YoutubeTimeCapsule(
+                                positionMs = shownPosition,
+                                durationMs = surfaceState.durationMs,
+                                showRemaining = showRemaining,
+                                onToggle = { showRemaining = !showRemaining },
+                            )
+                            Spacer(Modifier.weight(1f))
+                            YoutubeLandscapeActions(
+                                state = state,
+                                onLike = { viewModel.toggleLoved() },
+                                onSave = { viewModel.toggleWatchLater(state.asVideo()) },
+                                onShare = { shareYoutubeVideo(context, state.asVideo()) },
+                                onMore = { sheet = YoutubeSheet.MAIN },
+                                onMoreVideos = { moreTrayOpen = true },
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            YoutubeFullscreenButton(
+                                fullscreen = true,
+                                onClick = onToggleFullscreen,
+                            )
+                        }
+                        YoutubeSeekBar(
                             positionMs = surfaceState.positionMs,
                             bufferedMs = surfaceState.bufferedMs,
                             durationMs = surfaceState.durationMs,
+                            chapters = state.chapters,
                             onScrub = { scrubPositionMs = it },
                             onSeek = { target ->
                                 surfaceState.seekTo(target)
                                 scrubPositionMs = null
                             },
+                        )
+                    }
+                } else {
+                    YoutubeTimeCapsule(
+                        positionMs = shownPosition,
+                        durationMs = surfaceState.durationMs,
+                        showRemaining = showRemaining,
+                        onToggle = { showRemaining = !showRemaining },
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 8.dp, bottom = 44.dp),
+                    )
+                    if (!state.audioOnly) {
+                        YoutubeFullscreenButton(
+                            fullscreen = false,
+                            onClick = onToggleFullscreen,
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 6.dp),
-                        )
-                        Text(
-                            text = formatClock(surfaceState.durationMs),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PlayerChrome.foreground,
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 8.dp, bottom = 44.dp),
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { surfaceState.skipBy(-10_000L) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Replay10,
-                                contentDescription = stringResource(R.string.ui_youtube_rewind),
-                                tint = PlayerChrome.foreground,
-                            )
-                        }
-                        IconButton(onClick = { surfaceState.togglePlayPause() }) {
-                            Icon(
-                                imageVector = if (surfaceState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(
-                                    if (surfaceState.isPlaying) R.string.ui_youtube_pause else R.string.ui_youtube_play,
-                                ),
-                                tint = PlayerChrome.foreground,
-                            )
-                        }
-                        IconButton(onClick = { surfaceState.skipBy(10_000L) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Forward10,
-                                contentDescription = stringResource(R.string.ui_youtube_forward),
-                                tint = PlayerChrome.foreground,
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (!state.local) {
-                            MusicModeChip(
-                                audioOnly = state.audioOnly,
-                                onClick = onToggleAudioOnly,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                        }
-                        if (!state.audioOnly) {
-                            QualityControl(
-                                state = state,
-                                onSelectQuality = onSelectQuality,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                        }
-                        SpeedControl(
-                            speed = speed,
-                            onSpeedChange = session::changeSpeed,
-                        )
-                    }
+                    YoutubeSeekBar(
+                        positionMs = surfaceState.positionMs,
+                        bufferedMs = surfaceState.bufferedMs,
+                        durationMs = surfaceState.durationMs,
+                        chapters = state.chapters,
+                        onScrub = { scrubPositionMs = it },
+                        onSeek = { target ->
+                            surfaceState.seekTo(target)
+                            scrubPositionMs = null
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        trackInset = 19.dp,
+                    )
                 }
             }
 
-            // Captions stay on screen while the controls hide and sit just above the bottom bar.
+            // Captions stay on screen while the controls hide and sit just above the bottom chrome.
             if (captionText != null) {
-                Box(
+                YoutubeCaptionsOverlay(
+                    text = captionText,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(
-                            start = 24.dp,
-                            end = 24.dp,
-                            bottom = if (controlsVisible) {
-                                if (landscape) 112.dp else 110.dp
-                            } else {
-                                36.dp
+                            start = 16.dp,
+                            end = 16.dp,
+                            bottom = when {
+                                locked -> if (landscape) 24.dp else 21.dp
+                                controlsVisible && landscape -> 140.dp
+                                controlsVisible -> 76.dp
+                                landscape -> 24.dp
+                                else -> 21.dp
                             },
                         ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = captionText,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xCC000000))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                )
             }
 
             if (playbackError != null) {
@@ -776,33 +711,56 @@ private fun YouTubeStage(
         return
     }
 
-    if (settingsOpen) {
-        YouTubeSettingsDialog(
-            state = state,
-            speed = speed,
-            onSpeedChange = session::changeSpeed,
+    YoutubeSettingsHost(
+        sheet = sheet,
+        landscape = landscape,
+        state = state,
+        speed = speed,
+        backgroundPlay = backgroundPlay,
+        sleepTimer = sleep,
+        actions = YoutubeSheetActions(
+            onSheetChange = { sheet = it },
+            onDismiss = { sheet = YoutubeSheet.NONE },
             onSelectQuality = onSelectQuality,
-            onToggleAudioOnly = onToggleAudioOnly,
-            backgroundPlay = backgroundPlay,
+            onSpeedChange = session::changeSpeed,
             onToggleBackgroundPlay = onToggleBackgroundPlay,
-            sleepTimer = sleep,
             onSelectSleep = sleep::select,
             onSelectCaption = viewModel::selectCaption,
             onToggleAutoplay = viewModel::setAutoplay,
             onToggleRepeat = viewModel::setRepeatVideo,
             onToggleShuffle = viewModel::setShuffleNext,
+            onToggleCaptionsWhenMuted = viewModel::setCaptionsWhenMuted,
+            onToggleAudioOnly = onToggleAudioOnly,
             onEnterPip = {
-                settingsOpen = false
+                sheet = YoutubeSheet.NONE
                 enterPip()
             },
-            onDismiss = { settingsOpen = false },
-        )
-    }
+            onLock = {
+                sheet = YoutubeSheet.NONE
+                controlsVisible = false
+                unlockHint = false
+                locked = true
+            },
+        ),
+    )
+
+
 
     if (landscape) {
         Box(modifier) {
             videoSurface(Modifier.fillMaxSize())
             overlay(Modifier.matchParentSize())
+            if (moreTrayOpen) {
+                YoutubeMoreVideosTray(
+                    videos = state.related,
+                    onPlay = { video ->
+                        moreTrayOpen = false
+                        viewModel.playVideo(video)
+                    },
+                    onDismiss = { moreTrayOpen = false },
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
         }
     } else {
         Column(
@@ -825,14 +783,19 @@ private fun YouTubeStage(
                 onToggleBackgroundPlay = onToggleBackgroundPlay,
                 onToggleSubscribed = viewModel::toggleSubscribed,
                 onToggleLoved = { viewModel.toggleLoved() },
-                onOpenSettings = { settingsOpen = true },
+                onOpenChannel = { channelId -> onOpenChannel(channelId) },
+                onOpenSettings = { sheet = YoutubeSheet.MAIN },
                 onPlayVideo = viewModel::playVideo,
                 onMore = { video -> sheetVideo = video },
                 onClearQueue = viewModel::clearQueue,
                 onRemoveFromQueue = viewModel::removeFromQueue,
                 onRetry = onRetry,
                 onRetryRelated = viewModel::loadRelated,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .offset(y = (-12).dp)
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                    .background(MaterialTheme.colorScheme.background),
             )
         }
     }
@@ -876,596 +839,5 @@ private fun YouTubeStage(
     )
     downloadTarget?.let { video ->
         YoutubeDownloadSheet(video = video, onDismiss = { downloadTarget = null })
-    }
-}
-
-/** Playback settings dialog: grouped choices + full-width toggles matching the app's settings style. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun YouTubeSettingsDialog(
-    state: YoutubePlayerUiState,
-    speed: Float,
-    onSpeedChange: (Float) -> Unit,
-    onSelectQuality: (Int?) -> Unit,
-    onToggleAudioOnly: () -> Unit,
-    backgroundPlay: Boolean,
-    onToggleBackgroundPlay: () -> Unit,
-    sleepTimer: SleepTimerState,
-    onSelectSleep: (Int?) -> Unit,
-    onSelectCaption: (YoutubeCaptionTrack?) -> Unit,
-    onToggleAutoplay: (Boolean) -> Unit,
-    onToggleRepeat: (Boolean) -> Unit,
-    onToggleShuffle: (Boolean) -> Unit,
-    onEnterPip: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = colors.surfaceContainer,
-            tonalElevation = 4.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.ui_youtube_player_settings),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.onSurface,
-                        )
-                        if (state.title.isNotBlank()) {
-                            Text(
-                                text = state.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.ui_player_menu_close),
-                            tint = colors.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                SettingsSectionLabel(stringResource(R.string.ui_youtube_player_quality))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val default = state.info?.defaultQuality()
-                    SettingsChoiceChip(
-                        label = if (default != null) {
-                            stringResource(R.string.ui_youtube_player_auto_quality, default.label)
-                        } else {
-                            stringResource(R.string.ui_youtube_player_quality)
-                        },
-                        selected = state.selectedHeight == null,
-                        onClick = { onSelectQuality(null) },
-                    )
-                    state.qualities.forEach { quality ->
-                        SettingsChoiceChip(
-                            label = quality.label,
-                            selected = state.selectedHeight == quality.height,
-                            onClick = { onSelectQuality(quality.height) },
-                        )
-                    }
-                }
-
-                SettingsSectionLabel(stringResource(R.string.ui_youtube_player_speed))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PlaybackSpeeds.forEach { option ->
-                        SettingsChoiceChip(
-                            label = formatSpeed(option),
-                            selected = speed == option,
-                            onClick = { onSpeedChange(option) },
-                        )
-                    }
-                }
-
-                SettingsSectionLabel(stringResource(R.string.ui_youtube_player_playback))
-                SettingsToggleRow(
-                    icon = Icons.Rounded.GraphicEq,
-                    title = stringResource(R.string.ui_youtube_background_play),
-                    subtitle = stringResource(R.string.ui_youtube_background_play_hint),
-                    checked = backgroundPlay,
-                    onClick = onToggleBackgroundPlay,
-                )
-                // A downloaded file has no separate audio track, so music mode does not apply.
-                if (!state.local) {
-                    SettingsToggleRow(
-                        icon = Icons.Rounded.MusicNote,
-                        title = stringResource(R.string.ui_youtube_player_music_mode),
-                        subtitle = stringResource(R.string.ui_youtube_music_mode_hint),
-                        checked = state.audioOnly,
-                        onClick = onToggleAudioOnly,
-                    )
-                }
-                SettingsActionRow(
-                    icon = Icons.Rounded.PictureInPictureAlt,
-                    title = stringResource(R.string.ui_youtube_player_pip),
-                    subtitle = stringResource(R.string.ui_youtube_pip_hint),
-                    onClick = onEnterPip,
-                )
-                SettingsToggleRow(
-                    icon = Icons.Rounded.PlayArrow,
-                    title = stringResource(R.string.ui_youtube_player_autoplay),
-                    subtitle = stringResource(R.string.ui_youtube_player_autoplay_hint),
-                    checked = state.autoplay,
-                    onClick = { onToggleAutoplay(!state.autoplay) },
-                )
-                SettingsToggleRow(
-                    icon = Icons.Rounded.Repeat,
-                    title = stringResource(R.string.ui_youtube_player_repeat),
-                    subtitle = stringResource(R.string.ui_youtube_player_repeat_hint),
-                    checked = state.repeatVideo,
-                    onClick = { onToggleRepeat(!state.repeatVideo) },
-                )
-                SettingsToggleRow(
-                    icon = Icons.Rounded.Shuffle,
-                    title = stringResource(R.string.ui_youtube_player_shuffle),
-                    subtitle = stringResource(R.string.ui_youtube_player_shuffle_hint),
-                    checked = state.shuffleNext,
-                    onClick = { onToggleShuffle(!state.shuffleNext) },
-                )
-
-                if (state.captionTracks.isNotEmpty() || state.selectedCaptionTrack != null) {
-                    SettingsSectionLabel(
-                        text = stringResource(R.string.ui_youtube_player_captions),
-                        icon = Icons.Rounded.Subtitles,
-                    )
-                    if (state.captionLoading) {
-                        Text(
-                            text = stringResource(R.string.ui_youtube_player_captions_loading),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.primary,
-                        )
-                    }
-                    SettingsCaptionRow(
-                        title = stringResource(R.string.ui_youtube_player_captions_off),
-                        selected = state.selectedCaptionTrack == null,
-                        onClick = { onSelectCaption(null) },
-                    )
-                    state.captionTracks.forEach { track ->
-                        SettingsCaptionRow(
-                            title = captionTrackLabel(track),
-                            selected = state.selectedCaptionTrack == track,
-                            onClick = { onSelectCaption(track) },
-                        )
-                    }
-                }
-
-                SettingsSectionLabel(
-                    text = stringResource(R.string.ui_youtube_sleep_timer),
-                    icon = Icons.Rounded.Bedtime,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SettingsChoiceChip(
-                        label = stringResource(R.string.ui_youtube_sleep_off),
-                        selected = sleepTimer.minutes == null,
-                        onClick = { onSelectSleep(null) },
-                    )
-                    YoutubeSleepMinutes.forEach { minutes ->
-                        val label = if (minutes == 0) {
-                            stringResource(R.string.ui_youtube_sleep_end)
-                        } else {
-                            stringResource(R.string.ui_youtube_sleep_minutes, minutes)
-                        }
-                        SettingsChoiceChip(
-                            label = label,
-                            selected = sleepTimer.minutes == minutes,
-                            onClick = { onSelectSleep(minutes) },
-                        )
-                    }
-                }
-                sleepTimer.minutes?.let { mode ->
-                    val hint = if (mode == 0) {
-                        stringResource(R.string.ui_youtube_sleep_left_end)
-                    } else {
-                        stringResource(
-                            R.string.ui_youtube_sleep_left,
-                            sleepTimer.minutesLeft.coerceAtLeast(1),
-                        )
-                    }
-                    Text(
-                        text = hint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.primary,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsSectionLabel(
-    text: String,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-) {
-    Row(
-        modifier = modifier.padding(top = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp),
-            )
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun SettingsChoiceChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        modifier = modifier
-            .height(38.dp)
-            .clip(shape)
-            .background(if (selected) colors.primary.copy(alpha = 0.18f) else colors.surfaceContainerHigh)
-            .border(
-                1.dp,
-                if (selected) colors.primary.copy(alpha = 0.65f) else colors.outline.copy(alpha = 0.45f),
-                shape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.primary else colors.onSurface,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun SettingsToggleRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (checked) colors.primary.copy(alpha = 0.08f) else colors.surfaceContainerHigh)
-            .border(
-                1.dp,
-                if (checked) colors.primary.copy(alpha = 0.35f) else colors.outline.copy(alpha = 0.35f),
-                shape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (checked) colors.primary.copy(alpha = 0.16f) else colors.onSurface.copy(alpha = 0.06f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (checked) colors.primary else colors.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
-/** One caption track row: whole row clickable, a check mark on the selected one. */
-@Composable
-private fun SettingsCaptionRow(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (selected) colors.primary.copy(alpha = 0.08f) else colors.surfaceContainerHigh)
-            .border(
-                1.dp,
-                if (selected) colors.primary.copy(alpha = 0.35f) else colors.outline.copy(alpha = 0.35f),
-                shape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (selected) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-/** "English" or "English (auto)" for an auto-generated track; the language code when unnamed. */
-@Composable
-private fun captionTrackLabel(track: YoutubeCaptionTrack): String {
-    val name = track.name.ifBlank { track.languageCode }
-    return if (track.autoGenerated) {
-        stringResource(R.string.ui_youtube_player_captions_auto, name)
-    } else {
-        name
-    }
-}
-
-@Composable
-private fun SettingsActionRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surfaceContainerHigh)
-            .border(1.dp, colors.outline.copy(alpha = 0.35f), shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.onSurface.copy(alpha = 0.06f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = colors.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = colors.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-// ---------------------------------------------------------------- player controls
-
-@Composable
-private fun qualityLabel(state: YoutubePlayerUiState): String =
-    state.activeQuality?.label ?: stringResource(R.string.ui_youtube_player_auto)
-
-@Composable
-private fun QualityControl(
-    state: YoutubePlayerUiState,
-    onSelectQuality: (Int?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        PlayerChip(
-            text = qualityLabel(state),
-            onClick = { open = true },
-            modifier = Modifier.size(OverlayChipWidth, OverlayChipHeight),
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            val default = state.info?.defaultQuality()
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        if (default != null) {
-                            stringResource(R.string.ui_youtube_player_auto_quality, default.label)
-                        } else {
-                            stringResource(R.string.ui_youtube_player_quality)
-                        },
-                    )
-                },
-                onClick = {
-                    onSelectQuality(null)
-                    open = false
-                },
-                trailingIcon = {
-                    if (state.selectedHeight == null) Icon(Icons.Rounded.Check, null)
-                },
-            )
-            state.qualities.forEach { quality ->
-                DropdownMenuItem(
-                    text = { Text(quality.label) },
-                    onClick = {
-                        onSelectQuality(quality.height)
-                        open = false
-                    },
-                    trailingIcon = {
-                        if (state.selectedHeight == quality.height) Icon(Icons.Rounded.Check, null)
-                    },
-                )
-            }
-        }
-    }
-}
-
-private fun formatSpeed(speed: Float): String {
-    val rounded = (speed * 100f).toInt() / 100f
-    return if (rounded == rounded.toInt().toFloat()) "${rounded.toInt()}x" else "${rounded}x"
-}
-
-@Composable
-private fun SpeedControl(
-    speed: Float,
-    onSpeedChange: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        PlayerChip(
-            text = formatSpeed(speed),
-            onClick = { open = true },
-            modifier = Modifier.size(OverlayChipWidth, OverlayChipHeight),
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            PlaybackSpeeds.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(formatSpeed(option)) },
-                    onClick = {
-                        onSpeedChange(option)
-                        open = false
-                    },
-                    trailingIcon = {
-                        if (speed == option) Icon(Icons.Rounded.Check, null)
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MusicModeChip(
-    audioOnly: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Icon-only in the video bar: the row already carries three transport controls, and a
-    // full label pushed the speed chip off the edge on a 360 dp screen.
-    Box(
-        modifier = modifier
-            .size(OverlayChipWidth, OverlayChipHeight)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (audioOnly) PlayerChrome.accent else PlayerChrome.controlFill)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.MusicNote,
-            contentDescription = stringResource(R.string.ui_youtube_player_music_mode),
-            tint = if (audioOnly) PlayerChrome.onAccent else PlayerChrome.foreground,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-/** Small translucent control used inside the video overlay. */
-@Composable
-private fun PlayerChip(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(PlayerChrome.controlFill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = PlayerChrome.foreground,
-            maxLines = 1,
-        )
     }
 }
