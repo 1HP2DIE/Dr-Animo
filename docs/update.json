@@ -1,23 +1,86 @@
 {
   "schema": 1,
-  "generated": "2026-12-29T18:47:50Z",
+  "generated": "2026-12-30T15:45:34Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
-  "totalReleases": 17,
+  "totalReleases": 18,
   "latest": {
-    "version": "1.19.1",
-    "versionCode": 32,
+    "version": "1.20.0",
+    "versionCode": 33,
     "date": "30 Dec 2026",
-    "headline": "Tapping the video now always brings the controls back, even after an Up next video has started.",
-    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.19.1.apk",
-    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.19.1/Animo-1.19.1.apk",
-    "apkName": "Animo-1.19.1.apk",
-    "sizeBytes": 6475795,
-    "sha256": "dced0c94d1a75d79d7065bee1a30c007e9b932daf11ec693bf123725f012df6f",
-    "publishedAt": "2026-12-29T18:47:33Z",
-    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.19.1"
+    "headline": "The YouTube player now looks and feels like the real YouTube app \u2014 controls laid over the video, a red edge-to-edge timeline with chapters, a settings sheet for everything, lock screen, later watch in a floating mini player, and a Home button in the drawer.",
+    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.20.0.apk",
+    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.20.0/Animo-1.20.0.apk",
+    "apkName": "Animo-1.20.0.apk",
+    "sizeBytes": 6521867,
+    "sha256": "8aa0d0a91fb37151c2dc812f4a6349aa85bfcf3b1d81eb31e834d39ebc5537e2",
+    "publishedAt": "2026-12-30T15:45:02Z",
+    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.20.0"
   },
   "releases": [
+    {
+      "version": "1.20.0",
+      "versionCode": 33,
+      "tag": "v1.20.0",
+      "date": "30 Dec 2026",
+      "publishedAt": "2026-12-30T15:45:02Z",
+      "headline": "The YouTube player now looks and feels like the real YouTube app \u2014 controls laid over the video, a red edge-to-edge timeline with chapters, a settings sheet for everything, lock screen, later watch in a floating mini player, and a Home button in the drawer.",
+      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.20.0/Animo-1.20.0.apk",
+      "apkName": "Animo-1.20.0.apk",
+      "sizeBytes": 6521867,
+      "sha256": "8aa0d0a91fb37151c2dc812f4a6349aa85bfcf3b1d81eb31e834d39ebc5537e2",
+      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.20.0",
+      "changes": [
+        {
+          "kind": "NEW",
+          "text": "YouTube player controls in the real app\u2019s layout: collapse arrow, play/pause capsule, captions, picture in picture and settings across the top, previous \u00b7 play/pause \u00b7 next in the middle, fullscreen bottom-right"
+        },
+        {
+          "kind": "NEW",
+          "text": "Seek bar on the video\u2019s bottom edge, full width, YouTube red \u2014 grows while scrubbing and shows a timestamp + chapter name pill as you drag"
+        },
+        {
+          "kind": "NEW",
+          "text": "Chapter markers now load for YouTube videos, so the timeline is split into chapters and the scrub preview names the chapter you land on"
+        },
+        {
+          "kind": "NEW",
+          "text": "Time capsule bottom-left (0:26 / 33:22) \u2014 tap to switch between total length and time remaining"
+        },
+        {
+          "kind": "NEW",
+          "text": "Settings is now a bottom sheet with Quality, Playback speed, Captions, Lock screen and More \u2014 speed has \u2212 slider + and 1x Normal presets, quality has Auto / Higher / Data saver / Advanced, More holds Loop video, background play, music mode, autoplay, shuffle, sleep timer and picture in picture"
+        },
+        {
+          "kind": "NEW",
+          "text": "Lock screen blocks taps on the video and shows Screen locked / Tap to unlock"
+        },
+        {
+          "kind": "NEW",
+          "text": "Landscape mode gets the title and channel name at the top, a Like \u00b7 Save \u00b7 Share \u00b7 More row and a More videos tray with the next video\u2019s thumbnail"
+        },
+        {
+          "kind": "NEW",
+          "text": "Show captions when muted switch turns captions on automatically while muted"
+        },
+        {
+          "kind": "NEW",
+          "text": "Floating square mini player docked bottom-right with always-visible pause and close over a red progress line"
+        },
+        {
+          "kind": "NEW",
+          "text": "Home entry at the top of the navigation drawer"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "Captions now draw each line in its own small rounded box, left-aligned like the YouTube app"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "The watch page below the video has rounded top corners that tuck under the player, and tapping the channel avatar or name opens the channel page"
+        }
+      ]
+    },
     {
       "version": "1.19.1",
       "versionCode": 32,
@@ -223,33 +286,6 @@
         {
           "kind": "FIXED",
           "text": "Your Love list and YouTube download list survive storage hiccups instead of losing saved items"
-        }
-      ]
-    },
-    {
-      "version": "1.17.0",
-      "versionCode": 28,
-      "tag": "v1.17.0",
-      "date": "28 Dec 2026",
-      "publishedAt": "2026-12-28T09:24:49Z",
-      "headline": "Series episodes play the right season again, and a saved player link that had expired now refreshes itself instead of playing from another server.",
-      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.17.0/Animo-1.17.0.apk",
-      "apkName": "Animo-1.17.0.apk",
-      "sizeBytes": 6191023,
-      "sha256": "b182e3e622a2a62fc21a7f94672f0bb1d38e950e78d721f600020a84712bfdcf",
-      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.17.0",
-      "changes": [
-        {
-          "kind": "IMPROVED",
-          "text": "Season 2 and later episodes show their season in the title after a refresh, with titles you saved before updating picking it up on the next refresh or sync"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Series episodes no longer jump to Season 1 \u2014 each episode now carries its season, and a server that cannot tell which season it is skips the title instead of playing the wrong episode"
-        },
-        {
-          "kind": "FIXED",
-          "text": "An episode whose saved player link had expired with a 'stream being restored' notice now gets a fresh link on its own and plays again instead of dropping to another server"
         }
       ]
     }
