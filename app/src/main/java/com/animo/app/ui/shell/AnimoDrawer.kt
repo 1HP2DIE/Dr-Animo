@@ -99,6 +99,14 @@ fun AnimoDrawerContent(
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
         ) {
+            val home = Destinations.home
+            val homeSelected = currentRoute == home.matchRoute
+            DrawerItem(
+                icon = if (homeSelected) home.selectedIcon else home.icon,
+                label = stringResource(home.labelRes),
+                selected = homeSelected,
+                onClick = { onNavigate(home.route) },
+            )
             DrawerItem(
                 icon = Icons.Outlined.Download,
                 label = stringResource(R.string.ui_downloads_title),
