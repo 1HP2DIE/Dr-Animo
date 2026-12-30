@@ -28,6 +28,25 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.20.0",
+            date = "30 Dec 2026",
+            headline = "The YouTube player now looks and feels like the real YouTube app — controls laid over the video, a red edge-to-edge timeline with chapters, a settings sheet for everything, lock screen, later watch in a floating mini player, and a Home button in the drawer.",
+            changes = listOf(
+                Change(ChangeKind.NEW, "YouTube player controls in the real app’s layout: collapse arrow, play/pause capsule, captions, picture in picture and settings across the top, previous · play/pause · next in the middle, fullscreen bottom-right"),
+                Change(ChangeKind.NEW, "Seek bar on the video’s bottom edge, full width, YouTube red — grows while scrubbing and shows a timestamp + chapter name pill as you drag"),
+                Change(ChangeKind.NEW, "Chapter markers now load for YouTube videos, so the timeline is split into chapters and the scrub preview names the chapter you land on"),
+                Change(ChangeKind.NEW, "Time capsule bottom-left (0:26 / 33:22) — tap to switch between total length and time remaining"),
+                Change(ChangeKind.NEW, "Settings is now a bottom sheet with Quality, Playback speed, Captions, Lock screen and More — speed has − slider + and 1x Normal presets, quality has Auto / Higher / Data saver / Advanced, More holds Loop video, background play, music mode, autoplay, shuffle, sleep timer and picture in picture"),
+                Change(ChangeKind.NEW, "Lock screen blocks taps on the video and shows Screen locked / Tap to unlock"),
+                Change(ChangeKind.NEW, "Landscape mode gets the title and channel name at the top, a Like · Save · Share · More row and a More videos tray with the next video’s thumbnail"),
+                Change(ChangeKind.NEW, "Show captions when muted switch turns captions on automatically while muted"),
+                Change(ChangeKind.NEW, "Floating square mini player docked bottom-right with always-visible pause and close over a red progress line"),
+                Change(ChangeKind.NEW, "Home entry at the top of the navigation drawer"),
+                Change(ChangeKind.IMPROVED, "Captions now draw each line in its own small rounded box, left-aligned like the YouTube app"),
+                Change(ChangeKind.IMPROVED, "The watch page below the video has rounded top corners that tuck under the player, and tapping the channel avatar or name opens the channel page"),
+            ),
+        ),
+        Release(
             version = "1.19.1",
             date = "30 Dec 2026",
             headline = "Tapping the video now always brings the controls back, even after an Up next video has started.",
