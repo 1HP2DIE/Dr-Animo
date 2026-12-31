@@ -1,8 +1,10 @@
 package com.animo.app.ui.common
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -95,6 +98,7 @@ private fun rememberPosterRecover(anime: Anime): (() -> Unit)? {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AnimeCard(
     anime: Anime,
@@ -103,6 +107,10 @@ fun AnimeCard(
     showScore: Boolean = true,
     showHindiBadge: Boolean = true,
     titleLines: Int = 2,
+    /** Multi-select state: draws a scrim and a tick over the poster. */
+    selected: Boolean = false,
+    /** Long-press entry point for selection; `null` keeps the card a plain click target. */
+    onLongClick: (() -> Unit)? = null,
 ) {
     val dark = LocalIsDarkTheme.current
     val recoverPoster = rememberPosterRecover(anime)
@@ -110,7 +118,13 @@ fun AnimeCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .clickable(onClick = onClick),
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                },
+            ),
     ) {
         Box(
             modifier = Modifier
@@ -152,6 +166,22 @@ fun AnimeCard(
                         ),
                     ),
             )
+
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(36.dp),
+                )
+            }
 
             Row(
                 modifier = Modifier

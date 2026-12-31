@@ -30,6 +30,32 @@ class FavoritesRepository(private val dao: FavoriteDao) {
         if (favorite) dao.upsert(FavoriteEntity(animeId, System.currentTimeMillis())) else dao.delete(animeId)
     }
 
+    /** Removes several hearts at once — the grid's multi-select. */
+    suspend fun remove(animeIds: List<Int>) {
+        if (animeIds.isEmpty()) return
+        animeIds.chunked(SQL_VARIABLE_CHUNK).forEach { dao.deleteAll(it) }
+    }
+
+    /**
+     * Puts removed hearts back in the same order they were in — the undo path after a multi-select
+     * removal. [animeIds] is the grid order (newest first), so the first id gets the newest
+     * timestamp and the rest step back by a millisecond each.
+     */
+    suspend fun restore(animeIds: List<Int>) {
+        if (animeIds.isEmpty()) return
+        val base = System.currentTimeMillis()
+        dao.upsertAll(
+            animeIds.mapIndexed { index, animeId ->
+                FavoriteEntity(animeId = animeId, addedAtMs = base - index)
+            },
+        )
+    }
+
+    private companion object {
+        /** Under SQLite's 999 bound-variable limit on older Android. */
+        const val SQL_VARIABLE_CHUNK = 900
+    }
+
     /**
      * The next seven days, refreshed on the database *and* on the clock.
      *

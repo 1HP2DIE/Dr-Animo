@@ -13,8 +13,15 @@ interface FavoriteDao {
     @Upsert
     suspend fun upsert(item: FavoriteEntity)
 
+    @Upsert
+    suspend fun upsertAll(items: List<FavoriteEntity>)
+
     @Query("DELETE FROM favorite WHERE animeId = :animeId")
     suspend fun delete(animeId: Int)
+
+    /** Callers chunk [animeIds]: SQLite limits the number of bound variables per statement. */
+    @Query("DELETE FROM favorite WHERE animeId IN (:animeIds)")
+    suspend fun deleteAll(animeIds: List<Int>)
 
     @Query("SELECT EXISTS(SELECT 1 FROM favorite WHERE animeId = :animeId)")
     fun observeIsFavorite(animeId: Int): Flow<Boolean>

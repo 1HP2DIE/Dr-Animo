@@ -514,8 +514,16 @@ class FakeFavoriteDao : FavoriteDao {
         _favorites.update { it + (item.animeId to item.addedAtMs) }
     }
 
+    override suspend fun upsertAll(items: List<FavoriteEntity>) {
+        _favorites.update { current -> current + items.associate { it.animeId to it.addedAtMs } }
+    }
+
     override suspend fun delete(animeId: Int) {
         _favorites.update { it - animeId }
+    }
+
+    override suspend fun deleteAll(animeIds: List<Int>) {
+        _favorites.update { current -> current - animeIds.toSet() }
     }
 
     override fun observeIsFavorite(animeId: Int): Flow<Boolean> =
