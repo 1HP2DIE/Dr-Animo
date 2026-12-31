@@ -33,6 +33,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.mutableStateMapOf
 import com.animo.app.domain.model.StreamServer
+import com.animo.app.download.DownloadGrouping
 import com.animo.app.download.DownloadLanguage
 import com.animo.app.download.DownloadPlanner
 import com.animo.app.download.DownloadPresentation
@@ -56,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.animo.app.R
 import com.animo.app.di.ServiceLocator
@@ -154,6 +156,9 @@ internal fun DownloadOptionsSheet(
 ) {
     val center = ServiceLocator.downloads
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val heading = remember(episode.id, episode.title, episode.number) {
+        DownloadGrouping.heading("", episode.title, episode.number)
+    }
     var languages by remember(episode.id) { mutableStateOf<List<DownloadLanguage>?>(null) }
     var selectedKeys by remember(episode.id) { mutableStateOf(emptySet<String>()) }
     val probes = remember(episode.id) { mutableStateMapOf<String, Map<LanguageSource, Probe?>>() }
@@ -261,11 +266,20 @@ internal fun DownloadOptionsSheet(
                 .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = stringResource(R.string.ui_download_episode, episode.number),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = heading.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = heading.tag,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             SheetLabel(stringResource(R.string.ui_download_language))
             if (languages == null) {
