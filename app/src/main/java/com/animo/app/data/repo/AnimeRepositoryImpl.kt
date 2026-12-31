@@ -28,6 +28,7 @@ import com.animo.app.domain.model.SyncState
 import com.animo.app.domain.repo.AnimeRepository
 import com.animo.app.domain.repo.ContinueWatchingItem
 import com.animo.app.domain.repo.HistoryEntry
+import com.animo.app.domain.repo.ProgressPoint
 import com.animo.app.domain.repo.EpisodeProgress
 import com.animo.app.domain.repo.HindiCatalog
 import kotlinx.coroutines.Dispatchers
@@ -534,6 +535,25 @@ class AnimeRepositoryImpl(
                 },
             )
         }
+    }
+
+    override suspend fun clearProgressForAnime(animeId: Int) {
+        progressDao.clearForAnime(animeId)
+    }
+
+    override suspend fun restoreProgress(points: List<ProgressPoint>) {
+        if (points.isEmpty()) return
+        progressDao.upsertAll(
+            points.map { point ->
+                ProgressEntity(
+                    episodeId = point.episodeId,
+                    animeId = point.animeId,
+                    positionMs = point.positionMs.coerceAtLeast(0L),
+                    durationMs = point.durationMs.coerceAtLeast(0L),
+                    updatedAt = point.updatedAtMs,
+                )
+            },
+        )
     }
 
     /**

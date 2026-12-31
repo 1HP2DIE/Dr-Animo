@@ -5,4 +5,37 @@
     <string name="lists_minutes_left">%1$d min left</string>
     <string name="lists_sort_all">All</string>
     <string name="lists_sort_az">A–Z</string>
+    <string name="lists_sort_recent">Recent</string>
+    <string name="lists_sort_progress">Progress</string>
+
+    <!-- Selecting and removing entries in the Library and Favourites lists. -->
+    <string name="lists_selected_count">%1$d selected</string>
+    <string name="lists_select_all">Select all</string>
+    <string name="lists_deselect_all">Deselect all</string>
+    <string name="lists_cancel">Cancel</string>
+    <string name="lists_undo">Undo</string>
+    <string name="lists_remove_selected">Remove selected</string>
+    <string name="lists_clear_history">Clear watch history</string>
+    <string name="lists_clear_history_title">Clear watch history?</string>
+    <string name="lists_clear_history_body">This removes every episode from history and continue watching on this device.</string>
+    <string name="lists_clear">Clear</string>
+    <string name="lists_today">Today</string>
+    <string name="lists_yesterday">Yesterday</string>
+    <string name="lists_remove_series_title">Remove from continue watching?</string>
+    <string name="lists_remove_series_body">The saved place for %1$d series will be removed from this device.</string>
+    <string name="lists_remove">Remove</string>
+    <plurals name="lists_remove_favorites_title">
+        <item quantity="one">Remove %1$d favourite?</item>
+        <item quantity="other">Remove %1$d favourites?</item>
+    </plurals>
+    <string name="lists_remove_favorites_body">They will no longer be checked for new episodes.</string>
+    <string name="lists_favorites_removed">Removed from favourites</string>
+    <string name="lists_favorites_search">Search favourites</string>
+    <string name="lists_favorites_sort_recent">Recently added</string>
+    <string name="lists_favorites_no_match_title">No matches</string>
+    <string name="lists_favorites_no_match_body">No favourite title contains those words.</string>
+    <plurals name="lists_history_removed">
+        <item quantity="one">Removed %1$d episode from history</item>
+        <item quantity="other">Removed %1$d episodes from history</item>
+    </plurals>
 </resources>

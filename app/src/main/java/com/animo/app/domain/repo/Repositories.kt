@@ -65,6 +65,27 @@ interface AnimeRepository {
     suspend fun setWatched(animeId: Int, episodeIds: List<Long>, watched: Boolean)
 
     /**
+     * Drops every progress row of [animeId] — "remove from continue watching" in the library.
+     *
+     * Default walks the episode list, so fakes and other implementations keep working without
+     * touching the progress table directly.
+     */
+    suspend fun clearProgressForAnime(animeId: Int) {
+        val episodeIds = observeEpisodes(animeId).first().map { it.id }
+        setWatched(animeId, episodeIds, false)
+    }
+
+    /**
+     * Puts saved progress rows back exactly as they were, keeping the original `updatedAt` so the
+     * history rows return to their old positions — the undo path after removing history.
+     *
+     * Default re-saves through [saveProgress], which is enough for row existence but stamps "now".
+     */
+    suspend fun restoreProgress(points: List<ProgressPoint>) {
+        points.forEach { saveProgress(it.animeId, it.episodeId, it.positionMs, it.durationMs) }
+    }
+
+    /**
      * The progress row with the newest `updatedAt` for [animeId], or `null` when nothing was watched.
      *
      * Resume must follow the most recently watched episode, not the highest-numbered one with any
@@ -87,6 +108,18 @@ interface AnimeRepository {
  * existed — no bar, no percentage — rather than inventing one.
  */
 /**
+ * A saved resume point as stored: which episode of which series, how far, and when it was written.
+ * [restoreProgress] takes these so an undo puts the row back unchanged instead of stamping "now".
+ */
+data class ProgressPoint(
+    val animeId: Int,
+    val episodeId: Long,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAtMs: Long,
+)
+
+/**
  * One watched episode. Unlike [ContinueWatchingItem], which collapses a series to the row the viewer
  * would resume, this keeps every episode separate: history is the answer to "which episodes did I
  * watch, and how far did each get", so two episodes of one show are two entries.
@@ -103,6 +136,16 @@ data class HistoryEntry(
     val durationMs: Long = 0L,
     val updatedAtMs: Long = 0L,
 ) {
+    /** The raw save point, so a deletion can be put back exactly (undo). */
+    val point: ProgressPoint
+        get() = ProgressPoint(
+            animeId = animeId,
+            episodeId = episodeId,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            updatedAtMs = updatedAtMs,
+        )
+
     /** 0..1, clamped, or `null` when the row cannot describe progress at all. */
     val fraction: Float?
         get() = when {

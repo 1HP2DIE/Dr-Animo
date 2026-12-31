@@ -10,6 +10,7 @@ import com.animo.app.domain.model.AudioTrack
 import com.animo.app.domain.model.Episode
 import com.animo.app.domain.repo.AnimeRepository
 import com.animo.app.domain.repo.HistoryEntry
+import com.animo.app.domain.repo.ProgressPoint
 import com.animo.app.ui.UiState
 import com.animo.app.ui.common.isPlayable
 import com.animo.app.ui.common.pickAudio
@@ -47,6 +48,9 @@ data class LibraryUiModel(
 sealed interface LibraryEvent {
     data class Resume(val animeId: Int, val episodeId: Long, val audio: AudioTrack) : LibraryEvent
     data class OpenDetail(val animeId: Int) : LibraryEvent
+
+    /** History rows were removed; the screen offers Undo through [LibraryViewModel.undoRemoveHistory]. */
+    data class HistoryRemoved(val count: Int) : LibraryEvent
 }
 
 fun libraryViewModelFactory(repository: AnimeRepository): ViewModelProvider.Factory = viewModelFactory {
@@ -54,7 +58,8 @@ fun libraryViewModelFactory(repository: AnimeRepository): ViewModelProvider.Fact
 }
 
 /**
- * Library is read-only: it only observes progress.
+ * Library observes progress and can edit it: remove history rows (one, many or all), drop a
+ * series' saved place, and undo a history removal.
  *
  * `observeContinueWatching` returns series rows ordered by their most recently touched episode, so
  * the same list serves both sections — the first few as the resume rail, the whole list as history.
@@ -66,6 +71,9 @@ class LibraryViewModel(private val repository: AnimeRepository) : ViewModel() {
 
     private val _events = MutableSharedFlow<LibraryEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<LibraryEvent> = _events.asSharedFlow()
+
+    /** Last history removal, kept only long enough for the Undo snackbar to act on it. */
+    private var removedHistory: List<ProgressPoint> = emptyList()
 
     val state: StateFlow<UiState<LibraryUiModel>> =
         combine(
@@ -139,6 +147,39 @@ class LibraryViewModel(private val repository: AnimeRepository) : ViewModel() {
 
     fun openDetail(anime: Anime) {
         _events.tryEmit(LibraryEvent.OpenDetail(anime.id))
+    }
+
+    /**
+     * Removes the given history rows — one progress row each. The rows are remembered (with their
+     * original timestamps and positions) so the Undo snackbar can put them back exactly.
+     */
+    fun removeHistory(entries: List<HistoryEntry>) {
+        if (entries.isEmpty()) return
+        removedHistory = entries.map { it.point }
+        viewModelScope.launch {
+            val result = runCatching {
+                entries.groupBy({ it.animeId }, { it.episodeId }).forEach { (animeId, episodeIds) ->
+                    repository.setWatched(animeId, episodeIds, false)
+                }
+            }
+            result.onSuccess { _events.tryEmit(LibraryEvent.HistoryRemoved(entries.size)) }
+        }
+    }
+
+    /** Puts the last removed history rows back (Undo snackbar action). */
+    fun undoRemoveHistory() {
+        val points = removedHistory
+        removedHistory = emptyList()
+        if (points.isEmpty()) return
+        viewModelScope.launch { runCatching { repository.restoreProgress(points) } }
+    }
+
+    /** Drops every progress row of the given series — "remove from continue watching". */
+    fun removeSeries(animeIds: List<Int>) {
+        if (animeIds.isEmpty()) return
+        viewModelScope.launch {
+            animeIds.forEach { animeId -> runCatching { repository.clearProgressForAnime(animeId) } }
+        }
     }
 
     private suspend fun latestWatchedEpisode(animeId: Int): Pair<Episode, AudioTrack>? {
