@@ -1,23 +1,70 @@
 {
   "schema": 1,
-  "generated": "2026-12-30T15:45:34Z",
+  "generated": "2026-12-31T09:24:51Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
-  "totalReleases": 18,
+  "totalReleases": 19,
   "latest": {
-    "version": "1.20.0",
-    "versionCode": 33,
-    "date": "30 Dec 2026",
-    "headline": "The YouTube player now looks and feels like the real YouTube app \u2014 controls laid over the video, a red edge-to-edge timeline with chapters, a settings sheet for everything, lock screen, later watch in a floating mini player, and a Home button in the drawer.",
-    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.20.0.apk",
-    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.20.0/Animo-1.20.0.apk",
-    "apkName": "Animo-1.20.0.apk",
-    "sizeBytes": 6521867,
-    "sha256": "8aa0d0a91fb37151c2dc812f4a6349aa85bfcf3b1d81eb31e834d39ebc5537e2",
-    "publishedAt": "2026-12-30T15:45:02Z",
-    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.20.0"
+    "version": "1.21.0",
+    "versionCode": 34,
+    "date": "31 Dec 2026",
+    "headline": "Downloads now open season by season \u2014 each series gets its own heading with a season tag, and every card shows its episode name instead of repeating the show's name.",
+    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.21.0.apk",
+    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.21.0/Animo-1.21.0.apk",
+    "apkName": "Animo-1.21.0.apk",
+    "sizeBytes": 6541931,
+    "sha256": "58f1f1fa2a2ca56e3d3b05819a3112f7c37965480a76d122cb511d9824218667",
+    "publishedAt": "2026-12-31T09:24:39Z",
+    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.21.0"
   },
   "releases": [
+    {
+      "version": "1.21.0",
+      "versionCode": 34,
+      "tag": "v1.21.0",
+      "date": "31 Dec 2026",
+      "publishedAt": "2026-12-31T09:24:39Z",
+      "headline": "Downloads now open season by season \u2014 each series gets its own heading with a season tag, and every card shows its episode name instead of repeating the show's name.",
+      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.21.0/Animo-1.21.0.apk",
+      "apkName": "Animo-1.21.0.apk",
+      "sizeBytes": 6541931,
+      "sha256": "58f1f1fa2a2ca56e3d3b05819a3112f7c37965480a76d122cb511d9824218667",
+      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.21.0",
+      "changes": [
+        {
+          "kind": "NEW",
+          "text": "Download section headers show how many episodes and how much space they take, and tapping a header folds the section shut"
+        },
+        {
+          "kind": "NEW",
+          "text": "Long press a download to select several and delete them together, and Clear finished removes every finished download at once after asking"
+        },
+        {
+          "kind": "NEW",
+          "text": "The download sheet now names the episode and shows its season \u00b7 episode tag instead of the number in the whole list"
+        },
+        {
+          "kind": "NEW",
+          "text": "A series with several seasons gets S1 \u00b7 S2 \u00b7 S3 chips above its episode list, so picking a season shows only that season's episodes, ranges and jump box"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "The Downloads page groups your episodes under each series and season (Blue Box \u00b7 S1, Blue Box \u00b7 S2), so two seasons of the same show no longer look like one long identical list"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "Every download card shows its own episode name and a season \u00b7 episode tag like S2 \u00b7 E5, and episodes inside a season are listed in order from the first episode down"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "A download that is running, waiting or failed sits at the top of its season, so it is never buried under finished episodes"
+        },
+        {
+          "kind": "FIXED",
+          "text": "Downloaded episodes from a series that numbers each season from 1 now show the right season and episode number instead of the number in the whole list"
+        }
+      ]
+    },
     {
       "version": "1.20.0",
       "versionCode": 33,
@@ -199,93 +246,6 @@
         {
           "kind": "FIXED",
           "text": "Back in the YouTube player now leaves full screen before closing the player, and the full screen button is hidden in Music mode where there is no video"
-        }
-      ]
-    },
-    {
-      "version": "1.18.0",
-      "versionCode": 29,
-      "tag": "v1.18.0",
-      "date": "29 Dec 2026",
-      "publishedAt": "2026-12-29T17:19:04Z",
-      "headline": "The YouTube hub now looks and works like the YouTube app \u2014 history page, recent searches and suggestions, a mini player, a Love list and offline downloads \u2014 and downloads let you choose where to save and which server to use.",
-      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.18.0/Animo-1.18.0.apk",
-      "apkName": "Animo-1.18.0.apk",
-      "sizeBytes": 6342763,
-      "sha256": "295460019cdd3e464b8deeac3c46cee7b44bcef40a04e5b14d982af7472dbe1c",
-      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.18.0",
-      "changes": [
-        {
-          "kind": "NEW",
-          "text": "A rebuilt YouTube hub with a big featured card and a two-column grid, New badges and durations, and its own Home / Videos / Music / Subscriptions / Love bar"
-        },
-        {
-          "kind": "NEW",
-          "text": "A full YouTube History page: Today and Yesterday groups, All / Watching / Watched chips, search inside history, Share and Remove from the \u22ee menu, and clear-all with a confirmation"
-        },
-        {
-          "kind": "NEW",
-          "text": "Search in YouTube remembers your recent searches and completes what you type, with a fill arrow that copies a suggestion into the box"
-        },
-        {
-          "kind": "NEW",
-          "text": "A mini player keeps the YouTube video docked at the bottom of the hub while you browse"
-        },
-        {
-          "kind": "NEW",
-          "text": "A Love list: heart a video or song from the player or the \u22ee menu, and find them again under Love with Videos and Music filters"
-        },
-        {
-          "kind": "NEW",
-          "text": "Download YouTube videos up to 1080p or audio only as M4A to watch offline \u2014 with pause, resume, retry, live progress and a finished notification"
-        },
-        {
-          "kind": "NEW",
-          "text": "YouTube downloads sit on the Downloads page beside downloaded episodes and count towards the same storage total"
-        },
-        {
-          "kind": "NEW",
-          "text": "Home chips for video categories and music moods \u2014 Gaming, News, Movies, Cricket, Comedy, Technology, and moods like Relax, Workout, Party and Bollywood"
-        },
-        {
-          "kind": "NEW",
-          "text": "Episode downloads let you choose the save folder, the best server, the quality and Sub or Dub before starting"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "A failed Up next switch shows its message and a Retry button right over the video in landscape too, and loading shows a progress bar"
-        },
-        {
-          "kind": "IMPROVED",
-          "text": "Search results in YouTube show the channel avatar, and the \u22ee menu offers Download and Add to Love"
-        },
-        {
-          "kind": "FIXED",
-          "text": "A YouTube download that was running when the app closed now carries on instead of quietly pausing for good"
-        },
-        {
-          "kind": "FIXED",
-          "text": "A mismatched or partial network reply can no longer corrupt a YouTube download; the part is fetched again"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Pause and delete on a YouTube download respond right away even while a large file is being saved"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Watching a downloaded YouTube video now records it in History and Continue watching"
-        },
-        {
-          "kind": "FIXED",
-          "text": "The notification's Previous button no longer skips past the player when pressed quickly, and Next with nothing queued no longer jumps 10 seconds ahead"
-        },
-        {
-          "kind": "FIXED",
-          "text": "The background-play switch, Up next and Previous during a switch, and the sleep timer's screen-on state now behave reliably"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Your Love list and YouTube download list survive storage hiccups instead of losing saved items"
         }
       ]
     }
