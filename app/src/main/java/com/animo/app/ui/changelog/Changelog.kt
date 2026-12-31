@@ -28,6 +28,16 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.21.0",
+            date = "31 Dec 2026",
+            headline = "Downloads now open season by season — each series gets its own heading with a season tag, and every card shows its episode name instead of repeating the show's name.",
+            changes = listOf(
+                Change(ChangeKind.IMPROVED, "The Downloads page groups your episodes under each series and season (Blue Box · S1, Blue Box · S2), so two seasons of the same show no longer look like one long identical list"),
+                Change(ChangeKind.IMPROVED, "Every download card shows its own episode name and a season · episode tag like S2 · E5, and episodes inside a season are listed in order from the first episode down"),
+                Change(ChangeKind.FIXED, "Downloaded episodes from a series that numbers each season from 1 now show the right season and episode number instead of the number in the whole list"),
+            ),
+        ),
+        Release(
             version = "1.20.0",
             date = "30 Dec 2026",
             headline = "The YouTube player now looks and feels like the real YouTube app — controls laid over the video, a red edge-to-edge timeline with chapters, a settings sheet for everything, lock screen, later watch in a floating mini player, and a Home button in the drawer.",
