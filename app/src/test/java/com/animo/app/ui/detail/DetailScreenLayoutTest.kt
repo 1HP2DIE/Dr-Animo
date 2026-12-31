@@ -72,6 +72,69 @@ class DetailScreenLayoutTest {
         return repo
     }
 
+    /** Two seasons in one episode list (three episodes), no progress rows. */
+    private fun seasonRepository(): FakeAnimeRepository {
+        ServiceLocator.install(ApplicationProvider.getApplicationContext())
+        val repo = FakeAnimeRepository()
+        repo.seedAnime(testAnime(id = 1, title = "Blue Box"))
+        repo.seedEpisodes(
+            1,
+            listOf(
+                testEpisode(id = 2_001L, animeId = 1, number = 1, title = "S1 · Ep 1 · First Steps"),
+                testEpisode(id = 2_002L, animeId = 1, number = 2, title = "S1 · Ep 2 · Second Step"),
+                testEpisode(id = 2_003L, animeId = 1, number = 3, title = "S2 · Ep 1 · Second Season Start"),
+            ),
+        )
+        return repo
+    }
+
+    @Test
+    fun `detail page filters episodes by season with chips`() {
+        val viewModel = DetailViewModel(animeId = 1, repository = seasonRepository())
+        compose.setContent {
+            AnimoTheme {
+                DetailScreen(viewModel = viewModel, onBack = {}, onPlayEpisode = { _, _ -> })
+            }
+        }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Episodes").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // One chip per season, tagged for accessibility.
+        compose.onAllNodesWithText("S1").onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("S2").onFirst().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Season 2").assertExists()
+
+        // No resume progress and no playing episode: the first season is the default.
+        compose.onNodeWithText("S1 · Ep 1 · First Steps").assertIsDisplayed()
+        compose.onNodeWithText("S2 · Ep 1 · Second Season Start").assertDoesNotExist()
+
+        compose.onAllNodesWithText("S2").onFirst().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("S2 · Ep 1 · Second Season Start").assertIsDisplayed()
+        compose.onNodeWithText("S1 · Ep 1 · First Steps").assertDoesNotExist()
+    }
+
+    @Test
+    fun `single season episode list shows no season chips`() {
+        val viewModel = DetailViewModel(animeId = 1, repository = seededRepository())
+        compose.setContent {
+            AnimoTheme {
+                DetailScreen(viewModel = viewModel, onBack = {}, onPlayEpisode = { _, _ -> })
+            }
+        }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Episodes").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Titles without season markers are one season: no chips, no accessibility tags.
+        assertTrue(compose.onAllNodesWithText("S1").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithContentDescription("Season 1").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("The Journey's End").assertExists()
+        compose.onNodeWithText("Second Step").assertExists()
+    }
+
     @Test
     fun `grid drops the status bar inset only while the inline player is active`() {
         assertEquals(0.dp, detailGridTopInset(playerActive = true, statusBarTop = 24.dp))

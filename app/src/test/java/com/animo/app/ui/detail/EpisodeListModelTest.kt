@@ -36,4 +36,51 @@ class EpisodeListModelTest {
         assertEquals(listOf(3, 6, 7, 8, 9), next.map { it.number })
         assertEquals(emptyList<Int>(), nextToDownload(episodes(1..3), index = 2, takenIds = emptySet()).map { it.number })
     }
+
+    // ------------------------------------------------------------ seasons
+
+    private fun titleEpisode(id: Long, number: Int, title: String) =
+        testEpisode(id = id, animeId = 1, number = number, title = title)
+
+    @Test
+    fun `season is read from the episode title and defaults to one`() {
+        assertEquals(2, episodeSeason(titleEpisode(1L, 1, "S2 · Ep 5 · Name")))
+        assertEquals(3, episodeSeason(titleEpisode(2L, 1, "Season 3 · Ep 4")))
+        assertEquals(2, episodeSeason(titleEpisode(3L, 1, "2nd Season · Ep 1")))
+        assertEquals(2, episodeSeason(titleEpisode(4L, 1, "Season II · Ep 7")))
+        assertEquals(1, episodeSeason(titleEpisode(5L, 1, "The Journey's End")))
+        assertEquals(1, episodeSeason(titleEpisode(6L, 1, "")))
+    }
+
+    @Test
+    fun `episode seasons are listed ascending and collapse to one without markers`() {
+        val marked = listOf(
+            titleEpisode(1L, 1, "S2 · Ep 1"),
+            titleEpisode(2L, 2, "S1 · Ep 1"),
+            titleEpisode(3L, 3, "S1 · Ep 2"),
+            titleEpisode(4L, 4, "S2 · Ep 2"),
+        )
+        assertEquals(listOf(1, 2), episodeSeasons(marked))
+
+        val markerless = listOf(
+            titleEpisode(5L, 1, "The Journey's End"),
+            titleEpisode(6L, 2, "Second Step"),
+        )
+        assertEquals(listOf(1), episodeSeasons(markerless))
+        assertEquals(emptyList<Int>(), episodeSeasons(emptyList()))
+    }
+
+    @Test
+    fun `seasonEpisodes filters by season and leaves a single season list untouched`() {
+        val s2e1 = titleEpisode(1L, 1, "S2 · Ep 1")
+        val s1e1 = titleEpisode(2L, 2, "S1 · Ep 1")
+        val s1e2 = titleEpisode(3L, 3, "S1 · Ep 2")
+        val s2e2 = titleEpisode(4L, 4, "S2 · Ep 2")
+        val mixed = listOf(s2e1, s1e1, s1e2, s2e2)
+
+        assertEquals(listOf(s1e1, s1e2), seasonEpisodes(mixed, season = 1, seasonCount = 2))
+        assertEquals(listOf(s2e1, s2e2), seasonEpisodes(mixed, season = 2, seasonCount = 2))
+        // Single-season lists short-circuit before any filtering, markers or not.
+        assertEquals(mixed, seasonEpisodes(mixed, season = 1, seasonCount = 1))
+    }
 }
