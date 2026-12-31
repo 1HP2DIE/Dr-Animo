@@ -1,23 +1,90 @@
 {
   "schema": 1,
-  "generated": "2026-12-31T09:24:51Z",
+  "generated": "2026-12-31T17:55:27Z",
   "repo": "1HP2DIE/Dr-Animo",
   "releaseLimit": 5,
-  "totalReleases": 19,
+  "totalReleases": 20,
   "latest": {
-    "version": "1.21.0",
-    "versionCode": 34,
+    "version": "1.22.0",
+    "versionCode": 35,
     "date": "31 Dec 2026",
-    "headline": "Downloads now open season by season \u2014 each series gets its own heading with a season tag, and every card shows its episode name instead of repeating the show's name.",
-    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.21.0.apk",
-    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.21.0/Animo-1.21.0.apk",
-    "apkName": "Animo-1.21.0.apk",
-    "sizeBytes": 6541931,
-    "sha256": "58f1f1fa2a2ca56e3d3b05819a3112f7c37965480a76d122cb511d9824218667",
-    "publishedAt": "2026-12-31T09:24:39Z",
-    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.21.0"
+    "headline": "History is yours to edit now \u2014 select, clear and undo \u2014 along with searchable Favourites, a pausable YouTube watch history and remembered searches.",
+    "apkUrl": "https://1hp2die.github.io/Dr-Animo/download/Animo-1.22.0.apk",
+    "apkUrlGithub": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.22.0/Animo-1.22.0.apk",
+    "apkName": "Animo-1.22.0.apk",
+    "sizeBytes": 6571159,
+    "sha256": "23673c8a82ba7dbdfdb3ca4babf27c47f9af6bcd21b6f601a88511344e29c264",
+    "publishedAt": "2026-12-31T17:55:17Z",
+    "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.22.0"
   },
   "releases": [
+    {
+      "version": "1.22.0",
+      "versionCode": 35,
+      "tag": "v1.22.0",
+      "date": "31 Dec 2026",
+      "publishedAt": "2026-12-31T17:55:17Z",
+      "headline": "History is yours to edit now \u2014 select, clear and undo \u2014 along with searchable Favourites, a pausable YouTube watch history and remembered searches.",
+      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.22.0/Animo-1.22.0.apk",
+      "apkName": "Animo-1.22.0.apk",
+      "sizeBytes": 6571159,
+      "sha256": "23673c8a82ba7dbdfdb3ca4babf27c47f9af6bcd21b6f601a88511344e29c264",
+      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.22.0",
+      "changes": [
+        {
+          "kind": "NEW",
+          "text": "Long press an episode in Library \u00b7 History to select it: remove several at once, Select all / Deselect all, and Clear watch history from the top bar after a confirmation"
+        },
+        {
+          "kind": "NEW",
+          "text": "A removed history row can be put back straight away with Undo, in the same place it was in"
+        },
+        {
+          "kind": "NEW",
+          "text": "Long press a series in Library \u00b7 Watching to remove it from continue watching (it asks first)"
+        },
+        {
+          "kind": "NEW",
+          "text": "Library sort chips: Recent, A\u2013Z or Progress, on both Watching and History"
+        },
+        {
+          "kind": "NEW",
+          "text": "Library history is grouped under Today, Yesterday and date headings like the YouTube app"
+        },
+        {
+          "kind": "NEW",
+          "text": "Favourites: long press a poster to select several, Select all / Deselect all, remove them together after a confirmation and Undo if you change your mind"
+        },
+        {
+          "kind": "NEW",
+          "text": "Favourites got a search box and Recently added / A\u2013Z sort chips"
+        },
+        {
+          "kind": "NEW",
+          "text": "YouTube History: Select all / Deselect all while selecting, and Undo after removing or clearing entries"
+        },
+        {
+          "kind": "NEW",
+          "text": "Pause watch history switch on the YouTube History page \u2014 nothing is recorded while it is on"
+        },
+        {
+          "kind": "NEW",
+          "text": "Downloads selection mode now has Select all / Deselect all"
+        },
+        {
+          "kind": "NEW",
+          "text": "Browse remembers your recent searches as chips under the search box \u2014 tap one to search again, \u2715 to remove it, or Clear"
+        },
+        {
+          "kind": "IMPROVED",
+          "text": "Clearing the Library history keeps you on the History tab when you undo it"
+        },
+        {
+          "kind": "FIXED",
+          "text": "YouTube messages with an Undo button no longer hide behind the floating mini player"
+        }
+      ]
+    },
     {
       "version": "1.21.0",
       "versionCode": 34,
@@ -223,29 +290,6 @@
         {
           "kind": "FIXED",
           "text": "Saved playlists, Watch later, ignored videos and channels survive storage glitches instead of being wiped"
-        }
-      ]
-    },
-    {
-      "version": "1.18.1",
-      "versionCode": 30,
-      "tag": "v1.18.1",
-      "date": "29 Dec 2026",
-      "publishedAt": "2026-12-29T17:31:56Z",
-      "headline": "The YouTube player has its full screen button back \u2014 tap it to rotate the video into immersive full screen, and back leaves full screen first.",
-      "apkUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/download/v1.18.1/Animo-1.18.1.apk",
-      "apkName": "Animo-1.18.1.apk",
-      "sizeBytes": 6342763,
-      "sha256": "b5499d873b272ffd9b2781ae199dcc5cd8daabfe7e0d599bf91c5907c69d6591",
-      "releaseUrl": "https://github.com/1HP2DIE/Dr-Animo/releases/tag/v1.18.1",
-      "changes": [
-        {
-          "kind": "NEW",
-          "text": "A Full screen button in the YouTube player \u2014 it rotates the video into immersive full screen and hides the system bars; Exit full screen or Back returns to the portrait player"
-        },
-        {
-          "kind": "FIXED",
-          "text": "Back in the YouTube player now leaves full screen before closing the player, and the full screen button is hidden in Music mode where there is no video"
         }
       ]
     }
