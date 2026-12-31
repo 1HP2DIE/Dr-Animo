@@ -34,6 +34,11 @@ object Changelog {
             changes = listOf(
                 Change(ChangeKind.IMPROVED, "The Downloads page groups your episodes under each series and season (Blue Box · S1, Blue Box · S2), so two seasons of the same show no longer look like one long identical list"),
                 Change(ChangeKind.IMPROVED, "Every download card shows its own episode name and a season · episode tag like S2 · E5, and episodes inside a season are listed in order from the first episode down"),
+                Change(ChangeKind.IMPROVED, "A download that is running, waiting or failed sits at the top of its season, so it is never buried under finished episodes"),
+                Change(ChangeKind.NEW, "Download section headers show how many episodes and how much space they take, and tapping a header folds the section shut"),
+                Change(ChangeKind.NEW, "Long press a download to select several and delete them together, and Clear finished removes every finished download at once after asking"),
+                Change(ChangeKind.NEW, "The download sheet now names the episode and shows its season · episode tag instead of the number in the whole list"),
+                Change(ChangeKind.NEW, "A series with several seasons gets S1 · S2 · S3 chips above its episode list, so picking a season shows only that season's episodes, ranges and jump box"),
                 Change(ChangeKind.FIXED, "Downloaded episodes from a series that numbers each season from 1 now show the right season and episode number instead of the number in the whole list"),
             ),
         ),
