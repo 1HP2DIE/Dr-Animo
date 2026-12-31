@@ -1,5 +1,6 @@
 package com.animo.app.download
 
+import com.animo.app.domain.EpisodeSeasons
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -15,6 +16,7 @@ class DownloadGroupingTest {
         episodeNumber: Int = 1,
         episodeTitle: String = "The Journey's End",
         audio: String = "SUB",
+        status: DownloadStatus = DownloadStatus.DONE,
         createdAtMs: Long = 1_000L,
     ) = DownloadEntry(
         id = id,
@@ -25,6 +27,7 @@ class DownloadGroupingTest {
         episodeTitle = episodeTitle,
         audio = audio,
         targetHeight = 720,
+        status = status,
         createdAtMs = createdAtMs,
     )
 
@@ -199,5 +202,70 @@ class DownloadGroupingTest {
         assertEquals(1, groups.size)
         assertEquals(listOf("a", "b", "c"), groups[0].entries.map { it.id })
         assertEquals("aria and co.", groups[0].series)
+    }
+
+    @Test
+    fun `heading falls back to episode number when the title is only a prefix`() {
+        val blankAfterSeason = DownloadGrouping.heading("Blue Box", "S2 · Ep 5", 23)
+        assertEquals("Episode 5", blankAfterSeason.name)
+        assertEquals("S2 · E5", blankAfterSeason.tag)
+
+        val withName = DownloadGrouping.heading("Blue Box Season 2", "S5 · Ep 3 · The Final Match", 1)
+        assertEquals("The Final Match", withName.name)
+        assertEquals("S5 · E3", withName.tag)
+
+        val plainName = DownloadGrouping.heading("Frieren", "The Journey's End", 1)
+        assertEquals("The Journey's End", plainName.name)
+        assertEquals("S1 · E1", plainName.tag)
+
+        val emptyTitle = DownloadGrouping.heading("Blue Box Season 2", "", 7)
+        assertEquals("Episode 7", emptyTitle.name)
+        assertEquals("S2 · E7", emptyTitle.tag)
+    }
+
+    @Test
+    fun `group pins running and failed rows above finished ones`() {
+        val entries = listOf(
+            entry(id = "done1", episodeNumber = 1, episodeTitle = "Episode 1", episodeId = 101, status = DownloadStatus.DONE, createdAtMs = 1_000L),
+            entry(id = "done2", episodeNumber = 2, episodeTitle = "Episode 2", episodeId = 102, status = DownloadStatus.DONE, createdAtMs = 1_100L),
+            entry(id = "failed3", episodeNumber = 3, episodeTitle = "Episode 3", episodeId = 103, status = DownloadStatus.FAILED, createdAtMs = 1_200L),
+            entry(id = "running4", episodeNumber = 4, episodeTitle = "Episode 4", episodeId = 104, status = DownloadStatus.RUNNING, createdAtMs = 1_300L),
+            entry(id = "queued5", episodeNumber = 5, episodeTitle = "Episode 5", episodeId = 105, status = DownloadStatus.QUEUED, createdAtMs = 1_400L),
+        )
+
+        val groups = DownloadGrouping.group(entries)
+
+        assertEquals(1, groups.size)
+        assertEquals("Frieren", groups[0].series)
+        assertEquals(
+            listOf("running4", "queued5", "failed3", "done1", "done2"),
+            groups[0].entries.map { it.id },
+        )
+    }
+
+    @Test
+    fun `group sections stay ordered by newest row even when the active row is in the older series`() {
+        val entries = listOf(
+            entry(id = "f1", animeTitle = "Frieren", episodeNumber = 1, episodeTitle = "Episode 1", episodeId = 11, status = DownloadStatus.DONE, createdAtMs = 1_000L),
+            entry(id = "o1", animeTitle = "One Piece", episodeNumber = 1, episodeTitle = "Episode 1", episodeId = 21, status = DownloadStatus.DONE, createdAtMs = 500L),
+            entry(id = "o2", animeTitle = "One Piece", episodeNumber = 2, episodeTitle = "Episode 2", episodeId = 22, status = DownloadStatus.RUNNING, createdAtMs = 600L),
+        )
+
+        val groups = DownloadGrouping.group(entries)
+
+        assertEquals(listOf("Frieren", "One Piece"), groups.map { it.series })
+        assertEquals(listOf("f1"), groups[0].entries.map { it.id })
+        assertEquals(listOf("o2", "o1"), groups[1].entries.map { it.id })
+    }
+
+    @Test
+    fun `EpisodeSeasons parses the same season episode number and name as the grouping`() {
+        assertEquals(5, EpisodeSeasons.seasonFromEpisodeTitle("S5 · Ep 3 · The Final Match"))
+        assertEquals(2, EpisodeSeasons.seasonFromTitle("Blue Box Season 2"))
+        assertNull(EpisodeSeasons.seasonFromEpisodeTitle("The Journey's End"))
+        assertEquals(3, EpisodeSeasons.episodeNumber("S5 · Ep 3 · The Final Match", 99))
+        assertEquals(7, EpisodeSeasons.episodeNumber("", 7))
+        assertEquals("The Final Match", EpisodeSeasons.episodeName("S5 · Ep 3 · The Final Match"))
+        assertEquals("", EpisodeSeasons.episodeName("S2 · Ep 5"))
     }
 }

@@ -3,10 +3,12 @@ package com.animo.app.ui.flow
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.animo.app.download.DownloadEntry
 import com.animo.app.download.DownloadStatus
 import com.animo.app.ui.downloads.DownloadsScreenContent
@@ -117,6 +119,7 @@ class DownloadsScreenFlowTest {
         )
 
         compose.onNodeWithText("Frieren").assertIsDisplayed()
+        compose.onNodeWithText("1 episodes · 120 MB").assertIsDisplayed()
         compose.onNodeWithText("The Journey's End").assertIsDisplayed()
         compose.onNodeWithText("S1 · E1").assertIsDisplayed()
         compose.onNodeWithText("SUB").assertIsDisplayed()
@@ -243,5 +246,96 @@ class DownloadsScreenFlowTest {
         compose.onNodeWithText("S1 · E5").assertIsDisplayed()
         compose.onNodeWithText("S1 · E9").assertIsDisplayed()
         compose.onNodeWithText("S2 · E5").assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping a group header collapses and expands its episodes`() {
+        val ep1 = entry(
+            id = "a:SUB",
+            episodeNumber = 1,
+            episodeTitle = "The Journey's End",
+            server = 1,
+            createdAtMs = 1_000L,
+        )
+        val ep2 = entry(
+            id = "b:SUB",
+            episodeNumber = 2,
+            episodeTitle = "The Journey's Begins",
+            server = 1,
+            createdAtMs = 1_100L,
+        )
+        setContent(entries = listOf(ep1, ep2))
+
+        compose.onNodeWithText("The Journey's End").assertIsDisplayed()
+        compose.onNodeWithText("The Journey's Begins").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Collapse Frieren").performClick()
+        compose.onNodeWithText("The Journey's End").assertDoesNotExist()
+        compose.onNodeWithText("The Journey's Begins").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Expand Frieren").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Expand Frieren").performClick()
+        compose.onNodeWithText("The Journey's End").assertIsDisplayed()
+        compose.onNodeWithText("The Journey's Begins").assertIsDisplayed()
+    }
+
+    @Test
+    fun `long press selects a download and Delete selected confirms with a dialog`() {
+        val first = entry(
+            id = "a:SUB",
+            episodeNumber = 1,
+            episodeTitle = "The Journey's End",
+            createdAtMs = 1_000L,
+        )
+        val second = entry(
+            id = "b:SUB",
+            episodeNumber = 2,
+            episodeTitle = "The Journey's Begins",
+            createdAtMs = 1_100L,
+        )
+        val deleted = mutableListOf<DownloadEntry>()
+        setContent(entries = listOf(first, second), onDelete = { deleted += it })
+
+        compose.onNodeWithText("The Journey's End").performTouchInput { longClick() }
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+
+        compose.onNodeWithText("The Journey's Begins").performClick()
+        compose.onNodeWithText("2 selected").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Delete selected").performClick()
+        compose.onNodeWithText("Delete 2 downloads?").assertIsDisplayed()
+        compose.onNodeWithText("The downloaded files will be removed from this phone.").assertIsDisplayed()
+        compose.onNodeWithText("Delete").performClick()
+
+        assertEquals(setOf(first, second), deleted.toSet())
+        assertEquals(2, deleted.size)
+        compose.onNodeWithText("Delete 2 downloads?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `Clear finished deletes only finished downloads`() {
+        val done = entry(
+            id = "done:SUB",
+            episodeNumber = 1,
+            episodeTitle = "The Journey's End",
+            status = DownloadStatus.DONE,
+            createdAtMs = 1_000L,
+        )
+        val failed = entry(
+            id = "failed:SUB",
+            episodeNumber = 2,
+            episodeTitle = "The Journey's Begins",
+            status = DownloadStatus.FAILED,
+            error = "Network lost",
+            createdAtMs = 1_100L,
+        )
+        val deleted = mutableListOf<DownloadEntry>()
+        setContent(entries = listOf(done, failed), onDelete = { deleted += it })
+
+        compose.onNodeWithContentDescription("Clear finished").performClick()
+        compose.onNodeWithText("Delete 1 downloads?").assertIsDisplayed()
+        compose.onNodeWithText("Delete").performClick()
+
+        assertEquals(listOf(done), deleted)
     }
 }
