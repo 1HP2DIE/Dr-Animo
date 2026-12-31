@@ -220,6 +220,38 @@ internal fun EpisodeRow(
     }
 }
 
+/** Season filter chips above the episode list: `S1`, `S2` … Only shown when there is more than one season. */
+@Composable
+internal fun SeasonChips(
+    seasons: List<Int>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(seasons.size) { position ->
+            val season = seasons[position]
+            val seasonLabel = stringResource(R.string.ui_detail_season, season)
+            FilterChip(
+                selected = season == selected,
+                onClick = { onSelect(season) },
+                label = { Text("S$season") },
+                shape = CircleShape,
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.primary,
+                    selectedLabelColor = colors.onPrimary,
+                ),
+                modifier = Modifier.semantics { contentDescription = seasonLabel },
+            )
+        }
+    }
+}
+
 /** Range chips, jump field and sort toggle; all only when there is more than one range. */
 @Composable
 internal fun EpisodeControls(

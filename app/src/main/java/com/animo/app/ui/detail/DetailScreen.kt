@@ -447,6 +447,19 @@ private fun DetailContent(
         )
     }
     val resumeEpisode = sortedEpisodes.firstOrNull { it.id == playingEpisodeId } ?: model.resume?.episode
+    // ---- seasons ----
+    // Multi-season rows arrive as one flat list whose titles carry the markers (`S2 · Ep 5`); the
+    // grid below works on one season at a time.
+    val seasons = remember(sortedEpisodes) { episodeSeasons(sortedEpisodes) }
+    val hasSeasons = seasons.size > 1
+    var pickedSeason by rememberSaveable(anime.id) { mutableStateOf<Int?>(null) }
+    // `null` follows the resume / playing episode's season; a tapped chip stays until playback moves on.
+    val activeSeason = pickedSeason?.takeIf { it in seasons }
+        ?: resumeEpisode?.takeIf { hasSeasons }?.let(::episodeSeason)?.takeIf { it in seasons }
+        ?: seasons.firstOrNull() ?: 1
+    val seasonList = remember(sortedEpisodes, activeSeason, seasons.size) {
+        seasonEpisodes(sortedEpisodes, activeSeason, seasons.size)
+    }
     // Availability is a fact about one episode, not about the series: a show can ship a dub for its
     // first five episodes and nothing after, and the chips have to say so instead of offering a
     // track the current episode cannot start.
@@ -467,8 +480,8 @@ private fun DetailContent(
     }
 
     // Derived once per emission, never per row: the list only reads these values.
-    val episodeCells = remember(sortedEpisodes, model.progress, resumeEpisode) {
-        sortedEpisodes.map { episode ->
+    val episodeCells = remember(seasonList, model.progress, resumeEpisode) {
+        seasonList.map { episode ->
             EpisodeCell(
                 episode = episode,
                 progress = model.progress[episode.id],
@@ -478,7 +491,7 @@ private fun DetailContent(
     }
 
     // ---- ranges, sort and jump ----
-    val ranges = remember(sortedEpisodes) { episodeRanges(sortedEpisodes) }
+    val ranges = remember(seasonList) { episodeRanges(seasonList) }
     val ranged = ranges.size > 1
     var newestFirst by rememberSaveable(anime.id) { mutableStateOf(false) }
     // `null` follows the resume / playing episode; a tapped range stays until playback moves on.
@@ -487,10 +500,17 @@ private fun DetailContent(
     LaunchedEffect(playingEpisodeId) {
         if (playingEpisodeId == followedPlayingId) return@LaunchedEffect
         followedPlayingId = playingEpisodeId
-        if (playingEpisodeId != null) pickedRange = null
+        if (playingEpisodeId != null) {
+            pickedRange = null
+            // Playback moved to another season: let the grid follow it instead of fighting the chip.
+            val played = sortedEpisodes.firstOrNull { it.id == playingEpisodeId }
+            if (played != null && pickedSeason != null && episodeSeason(played) != pickedSeason) {
+                pickedSeason = null
+            }
+        }
     }
-    val focusIndex = remember(sortedEpisodes, resumeEpisode) {
-        sortedEpisodes.indexOfFirst { it.id == resumeEpisode?.id }
+    val focusIndex = remember(seasonList, resumeEpisode) {
+        seasonList.indexOfFirst { it.id == resumeEpisode?.id }
     }
     val currentRange = (
         pickedRange
@@ -516,8 +536,8 @@ private fun DetailContent(
     val takenIds = remember(downloadEntries) {
         downloadEntries.filter { it.status != DownloadStatus.FAILED }.mapTo(HashSet()) { it.episodeId }
     }
-    val selectedEpisodes = remember(sortedEpisodes, selectedIds) {
-        sortedEpisodes.filter { it.id in selectedIds }
+    val selectedEpisodes = remember(seasonList, selectedIds) {
+        seasonList.filter { it.id in selectedIds }
     }
     val selectedDownloads = remember(selectedEpisodes, takenIds) {
         selectedEpisodes.filter { it.isPlayable() && it.id !in takenIds }
@@ -570,11 +590,12 @@ private fun DetailContent(
     val hasSynopsis = anime.description.isNotBlank()
     val hasGenres = anime.genres.isNotEmpty()
     val hasControls = episodeCells.isNotEmpty() && (!selecting || ranged)
+    val showSeasons = hasSeasons && !selecting
     // Items above the first episode row, for jumping to one.
     val leadingItems = if (selecting) {
         if (hasControls) 1 else 0
     } else {
-        listOf(!playerActive, true, hasSynopsis, hasGenres, true, hasControls).count { it }
+        listOf(!playerActive, true, hasSynopsis, hasGenres, true, showSeasons, hasControls).count { it }
     }
     // The floating top bar covers the top of the list, so a jump stops below it.
     val jumpOffset = if (playerActive || selecting) 0 else with(LocalDensity.current) { TopBarHeight.roundToPx() }
@@ -585,10 +606,10 @@ private fun DetailContent(
     }
     // While the inline player runs, the playing episode sits right under it, so the next one is
     // in reach without scrolling. Keyed on playback only: the viewer's own scrolling is left alone.
-    LaunchedEffect(playerActive, playingEpisodeId, sortedEpisodes.isNotEmpty()) {
-        if (!playerActive || selecting || sortedEpisodes.size <= EPISODE_FOLLOW_THRESHOLD) return@LaunchedEffect
-        val playing = sortedEpisodes.firstOrNull { it.id == playingEpisodeId } ?: return@LaunchedEffect
-        val jump = findEpisodeJump(sortedEpisodes, playing.number, newestFirst) ?: return@LaunchedEffect
+    LaunchedEffect(playerActive, playingEpisodeId, seasonList) {
+        if (!playerActive || selecting || seasonList.size <= EPISODE_FOLLOW_THRESHOLD) return@LaunchedEffect
+        val playing = seasonList.firstOrNull { it.id == playingEpisodeId } ?: return@LaunchedEffect
+        val jump = findEpisodeJump(seasonList, playing.number, newestFirst) ?: return@LaunchedEffect
         pickedRange = jump.range
         // Newest first puts the next episode above the playing one, so keep that row visible too.
         pendingJump = if (newestFirst) (jump.row - 1).coerceAtLeast(0) else jump.row
@@ -705,6 +726,21 @@ private fun DetailContent(
                     }
                 }
 
+                if (showSeasons) {
+                    item(key = "season-chips", contentType = "seasons") {
+                        SeasonChips(
+                            seasons = seasons,
+                            selected = activeSeason,
+                            onSelect = { season ->
+                                pickedSeason = season
+                                pickedRange = null
+                                pendingJump = null
+                            },
+                            modifier = sectionGap.then(PageInset),
+                        )
+                    }
+                }
+
                 if (hasControls) {
                     item(key = "episode-controls", contentType = "controls") {
                         EpisodeControls(
@@ -715,7 +751,7 @@ private fun DetailContent(
                             onSelectRange = { pickedRange = it },
                             onToggleSort = { newestFirst = !newestFirst },
                             onJump = { number ->
-                                val jump = findEpisodeJump(sortedEpisodes, number, newestFirst)
+                                val jump = findEpisodeJump(seasonList, number, newestFirst)
                                 if (jump != null) {
                                     pickedRange = jump.range
                                     pendingJump = jump.row

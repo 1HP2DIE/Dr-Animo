@@ -1,5 +1,6 @@
 package com.animo.app.ui.detail
 
+import com.animo.app.domain.EpisodeSeasons
 import com.animo.app.domain.model.Episode
 import com.animo.app.ui.common.isPlayable
 
@@ -23,6 +24,21 @@ internal fun episodeRanges(episodes: List<Episode>): List<EpisodeRange> =
         val end = minOf(start + EPISODE_RANGE_SIZE, episodes.size)
         EpisodeRange(start, end, episodes[start].number, episodes[end - 1].number)
     }
+
+/** Season an episode belongs to: read from its title (`S2 · Ep 5`), else 1. */
+internal fun episodeSeason(episode: Episode): Int =
+    EpisodeSeasons.seasonFromEpisodeTitle(episode.title) ?: 1
+
+/**
+ * Distinct seasons of an ascending episode list, ascending. A list with no season markers gives
+ * `listOf(1)`; an empty list gives `emptyList()`.
+ */
+internal fun episodeSeasons(episodes: List<Episode>): List<Int> =
+    episodes.map(::episodeSeason).distinct().sorted()
+
+/** [episodes] of one season; the whole list unchanged when [seasonCount] <= 1. */
+internal fun seasonEpisodes(episodes: List<Episode>, season: Int, seasonCount: Int): List<Episode> =
+    if (seasonCount <= 1) episodes else episodes.filter { episodeSeason(it) == season }
 
 /** `null` when no episode carries [number]. */
 internal fun findEpisodeJump(episodes: List<Episode>, number: Int, newestFirst: Boolean): EpisodeJump? {

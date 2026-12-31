@@ -15,6 +15,7 @@
     <string name="ui_detail_list_summary">%1$s · %2$s</string>
     <string name="ui_detail_select">Select</string>
     <string name="ui_detail_range">%1$d–%2$d</string>
+    <string name="ui_detail_season">Season %1$d</string>
     <string name="ui_detail_jump_hint">Go to episode…</string>
     <string name="ui_detail_jump_label">Go to episode number</string>
     <string name="ui_detail_jump_not_found">No episode %1$s</string>
