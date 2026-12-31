@@ -3,9 +3,11 @@ package com.animo.app.ui.downloads
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,7 +27,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -34,6 +40,7 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
@@ -47,6 +54,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -181,6 +189,17 @@ internal fun DownloadsScreenContent(
         entries.filter { it.status == DownloadStatus.DONE }.sumOf { it.bytesTotal } +
             youtube.filter { it.status == YoutubeDownloadStatus.DONE }.sumOf { it.bytesTotal }
     }
+    // Which series + season sections are folded shut, keyed by "series|season".
+    val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    // Ids waiting for the delete dialog: one id from a row, many from a selection or "clear finished".
+    var confirmDelete by remember { mutableStateOf<List<String>?>(null) }
+
+    fun endSelection() {
+        selecting = false
+        selectedIds = emptySet()
+    }
 
     Scaffold(
         modifier = modifier,
@@ -188,39 +207,77 @@ internal fun DownloadsScreenContent(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(stringResource(R.string.ui_downloads_title), style = MaterialTheme.typography.titleLarge)
-                        if (totalBytes > 0) {
-                            Text(
-                                text = stringResource(R.string.ui_downloads_storage, formatBytes(totalBytes)),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    if (selecting) {
+                        Text(
+                            text = stringResource(R.string.ui_downloads_selected_count, selectedIds.size),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    } else {
+                        Column {
+                            Text(stringResource(R.string.ui_downloads_title), style = MaterialTheme.typography.titleLarge)
+                            if (totalBytes > 0) {
+                                Text(
+                                    text = stringResource(R.string.ui_downloads_storage, formatBytes(totalBytes)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.ui_action_back))
+                    IconButton(onClick = { if (selecting) endSelection() else onBack() }) {
+                        Icon(
+                            imageVector = if (selecting) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(
+                                if (selecting) R.string.ui_detail_selection_cancel else R.string.ui_action_back,
+                            ),
+                        )
                     }
                 },
                 actions = {
-                    val active = youtube.any {
-                        it.status == YoutubeDownloadStatus.RUNNING || it.status == YoutubeDownloadStatus.QUEUED
-                    }
-                    if (active) {
-                        IconButton(onClick = onPauseAllYoutube) {
+                    if (selecting) {
+                        IconButton(
+                            onClick = { confirmDelete = selectedIds.toList() },
+                            enabled = selectedIds.isNotEmpty(),
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.Pause,
-                                contentDescription = stringResource(R.string.ui_youtube_dl_pause_all),
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = stringResource(R.string.ui_downloads_delete_selected),
                             )
                         }
-                    } else if (youtube.any { it.status == YoutubeDownloadStatus.PAUSED }) {
-                        IconButton(onClick = onResumeAllYoutube) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(R.string.ui_youtube_dl_resume_all),
-                            )
+                    } else {
+                        if (entries.any { it.status == DownloadStatus.DONE }) {
+                            IconButton(
+                                onClick = {
+                                    confirmDelete = entries
+                                        .filter { it.status == DownloadStatus.DONE }
+                                        .map { it.id }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteSweep,
+                                    contentDescription = stringResource(R.string.ui_downloads_clear_finished),
+                                )
+                            }
+                        }
+                        val active = youtube.any {
+                            it.status == YoutubeDownloadStatus.RUNNING || it.status == YoutubeDownloadStatus.QUEUED
+                        }
+                        if (active) {
+                            IconButton(onClick = onPauseAllYoutube) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Pause,
+                                    contentDescription = stringResource(R.string.ui_youtube_dl_pause_all),
+                                )
+                            }
+                        } else if (youtube.any { it.status == YoutubeDownloadStatus.PAUSED }) {
+                            IconButton(onClick = onResumeAllYoutube) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = stringResource(R.string.ui_youtube_dl_resume_all),
+                                )
+                            }
                         }
                     }
                 },
@@ -245,9 +302,21 @@ internal fun DownloadsScreenContent(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             groups.forEach { group ->
+                val groupKey = "${group.series}|${group.season}"
+                val collapsed = collapsedGroups[groupKey] == true
                 item(key = "group-${group.series}-${group.season}") {
-                    DownloadGroupHeader(series = group.series, season = group.season)
+                    DownloadGroupHeader(
+                        series = group.series,
+                        season = group.season,
+                        count = group.entries.size,
+                        bytes = group.entries
+                            .filter { it.status == DownloadStatus.DONE }
+                            .sumOf { it.bytesTotal },
+                        collapsed = collapsed,
+                        onToggle = { collapsedGroups[groupKey] = !collapsed },
+                    )
                 }
+                if (collapsed) return@forEach
                 items(group.entries, key = { it.id }) { entry ->
                     DownloadRow(
                         entry = entry,
@@ -256,11 +325,56 @@ internal fun DownloadsScreenContent(
                         onRetry = { onRetry(entry) },
                         onChangeServer = { onChangeServer(entry) },
                         onDelete = { onDelete(entry) },
+                        selecting = selecting,
+                        selected = entry.id in selectedIds,
+                        onToggleSelect = {
+                            selectedIds = if (entry.id in selectedIds) {
+                                selectedIds - entry.id
+                            } else {
+                                selectedIds + entry.id
+                            }
+                        },
+                        onLongClick = {
+                            if (selecting) {
+                                selectedIds = if (entry.id in selectedIds) {
+                                    selectedIds - entry.id
+                                } else {
+                                    selectedIds + entry.id
+                                }
+                            } else {
+                                selecting = true
+                                selectedIds = setOf(entry.id)
+                            }
+                        },
                     )
                 }
             }
             youtubeDownloadSection(youtubeSorted, youtubeActions)
         }
+    }
+
+    confirmDelete?.takeIf { it.isNotEmpty() }?.let { ids ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text(stringResource(R.string.ui_downloads_delete_title, ids.size)) },
+            text = { Text(stringResource(R.string.ui_downloads_delete_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = null
+                        endSelection()
+                        ids.forEach { id -> entries.firstOrNull { it.id == id }?.let(onDelete) }
+                    },
+                ) {
+                    Text(stringResource(R.string.ui_downloads_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = null }) {
+                    Text(stringResource(R.string.ui_downloads_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -328,28 +442,65 @@ private fun ChangeServerDialog(
     )
 }
 
-/** Section heading of one series in one season: the series name with its season tag. */
+/**
+ * Section heading of one series in one season: the series name, how many episodes and how many
+ * bytes are in it, its season tag and a chevron that folds the section shut.
+ */
 @Composable
-private fun DownloadGroupHeader(series: String, season: Int) {
+private fun DownloadGroupHeader(
+    series: String,
+    season: Int,
+    count: Int,
+    bytes: Long,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val countText = stringResource(R.string.label_episodes_count, count)
+    val meta = if (bytes > 0) {
+        stringResource(R.string.ui_downloads_group_meta, countText, formatBytes(bytes))
+    } else {
+        countText
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp),
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onToggle)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 2.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = series,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        Text(
+            text = meta,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         PillBadge(text = "S$season", tone = BadgeTone.Muted)
+        Icon(
+            imageVector = if (collapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+            contentDescription = stringResource(
+                if (collapsed) R.string.ui_downloads_group_expand else R.string.ui_downloads_group_collapse,
+                series,
+            ),
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DownloadRow(
     entry: DownloadEntry,
@@ -358,9 +509,14 @@ private fun DownloadRow(
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onChangeServer: () -> Unit = {},
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+    onLongClick: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.small
+    val heading = DownloadGrouping.heading(entry.animeTitle, entry.episodeTitle, entry.episodeNumber)
     val audioLabel = entry.languageLabel.ifBlank {
         stringResource(if (entry.audio == AudioTrack.DUB.name) R.string.label_dub else R.string.label_sub)
     }
@@ -370,22 +526,25 @@ private fun DownloadRow(
             .clip(shape)
             .background(colors.surfaceContainer)
             .border(1.dp, colors.outline.copy(alpha = 0.4f), shape)
+            // Tapping only picks the row while selecting; a long press starts the selection.
+            .combinedClickable(
+                onClick = { if (selecting) onToggleSelect() },
+                onLongClick = onLongClick,
+            )
             .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = DownloadGrouping.episodeName(entry.episodeTitle).ifBlank {
-                        "Episode ${DownloadGrouping.episodeNumber(entry.episodeTitle, entry.episodeNumber)}"
-                    },
+                    text = heading.name,
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = DownloadGrouping.tag(entry),
+                    text = heading.tag,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -415,20 +574,24 @@ private fun DownloadRow(
                     }
                 }
             }
-            when (entry.status) {
-                DownloadStatus.DONE -> {
-                    RowAction(Icons.Rounded.PlayArrow, stringResource(R.string.ui_downloads_play), onPlay, colors.primary)
-                    RowAction(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.ui_downloads_open_with), onOpenWith)
-                    RowAction(Icons.Rounded.Delete, stringResource(R.string.ui_downloads_delete), onDelete)
-                }
-                DownloadStatus.FAILED -> {
-                    RowAction(Icons.Rounded.Refresh, stringResource(R.string.ui_downloads_retry), onRetry, colors.primary)
-                    RowAction(Icons.Rounded.SwapHoriz, stringResource(R.string.ui_downloads_change_server), onChangeServer)
-                    RowAction(Icons.Rounded.Delete, stringResource(R.string.ui_downloads_delete), onDelete)
-                }
-                DownloadStatus.QUEUED, DownloadStatus.RUNNING -> {
-                    RowAction(Icons.Rounded.SwapHoriz, stringResource(R.string.ui_downloads_change_server), onChangeServer)
-                    RowAction(Icons.Rounded.Close, stringResource(R.string.ui_downloads_cancel), onDelete)
+            if (selecting) {
+                Checkbox(checked = selected, onCheckedChange = null)
+            } else {
+                when (entry.status) {
+                    DownloadStatus.DONE -> {
+                        RowAction(Icons.Rounded.PlayArrow, stringResource(R.string.ui_downloads_play), onPlay, colors.primary)
+                        RowAction(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.ui_downloads_open_with), onOpenWith)
+                        RowAction(Icons.Rounded.Delete, stringResource(R.string.ui_downloads_delete), onDelete)
+                    }
+                    DownloadStatus.FAILED -> {
+                        RowAction(Icons.Rounded.Refresh, stringResource(R.string.ui_downloads_retry), onRetry, colors.primary)
+                        RowAction(Icons.Rounded.SwapHoriz, stringResource(R.string.ui_downloads_change_server), onChangeServer)
+                        RowAction(Icons.Rounded.Delete, stringResource(R.string.ui_downloads_delete), onDelete)
+                    }
+                    DownloadStatus.QUEUED, DownloadStatus.RUNNING -> {
+                        RowAction(Icons.Rounded.SwapHoriz, stringResource(R.string.ui_downloads_change_server), onChangeServer)
+                        RowAction(Icons.Rounded.Close, stringResource(R.string.ui_downloads_cancel), onDelete)
+                    }
                 }
             }
         }

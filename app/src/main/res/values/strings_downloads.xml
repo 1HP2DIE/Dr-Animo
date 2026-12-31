@@ -43,6 +43,14 @@
     <string name="ui_downloads_cancel">Cancel</string>
     <string name="ui_downloads_retry">Retry</string>
     <string name="ui_downloads_storage">%1$s on this phone</string>
+    <string name="ui_downloads_group_meta">%1$s · %2$s</string>
+    <string name="ui_downloads_group_expand">Expand %1$s</string>
+    <string name="ui_downloads_group_collapse">Collapse %1$s</string>
+    <string name="ui_downloads_selected_count">%1$d selected</string>
+    <string name="ui_downloads_delete_selected">Delete selected</string>
+    <string name="ui_downloads_clear_finished">Clear finished</string>
+    <string name="ui_downloads_delete_title">Delete %1$d downloads?</string>
+    <string name="ui_downloads_delete_body">The downloaded files will be removed from this phone.</string>
 
     <!-- Quality sheet -->
     <string name="ui_download_episode">Download E%1$d</string>
