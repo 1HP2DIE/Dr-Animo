@@ -65,6 +65,7 @@ import com.animo.app.R
 import com.animo.app.di.ServiceLocator
 import com.animo.app.domain.model.AudioTrack
 import com.animo.app.download.DownloadEntry
+import com.animo.app.download.DownloadGrouping
 import com.animo.app.download.DownloadStatus
 import com.animo.app.download.LanguageSource
 import com.animo.app.download.formatSpeed
@@ -78,8 +79,9 @@ import com.animo.app.youtube.download.YoutubeDownloadStatus
 import kotlinx.coroutines.launch
 
 /**
- * Every download, newest first: play it here, hand it to another player, or delete it. Running
- * downloads show live progress (the worker writes it to the same list the screen reads).
+ * Every download under its series and season, newest section first: play it here, hand it to
+ * another player, or delete it. Running downloads show live progress (the worker writes it to the
+ * same list the screen reads).
  */
 @Composable
 fun DownloadsScreen(
@@ -174,7 +176,7 @@ internal fun DownloadsScreenContent(
     onResumeAllYoutube: () -> Unit = {},
 ) {
     val youtubeSorted = remember(youtube) { youtube.sortedByDescending { it.createdAtMs } }
-    val sorted = remember(entries) { entries.sortedByDescending { it.createdAtMs } }
+    val groups = remember(entries) { DownloadGrouping.group(entries) }
     val totalBytes = remember(entries, youtube) {
         entries.filter { it.status == DownloadStatus.DONE }.sumOf { it.bytesTotal } +
             youtube.filter { it.status == YoutubeDownloadStatus.DONE }.sumOf { it.bytesTotal }
@@ -226,7 +228,7 @@ internal fun DownloadsScreenContent(
             )
         },
     ) { padding ->
-        if (sorted.isEmpty() && youtubeSorted.isEmpty()) {
+        if (groups.isEmpty() && youtubeSorted.isEmpty()) {
             EmptyState(
                 title = stringResource(R.string.ui_downloads_empty_title),
                 body = stringResource(R.string.ui_youtube_dl_empty_body),
@@ -242,15 +244,20 @@ internal fun DownloadsScreenContent(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(sorted, key = { it.id }) { entry ->
-                DownloadRow(
-                    entry = entry,
-                    onPlay = { onPlay(entry) },
-                    onOpenWith = { onOpenWith(entry) },
-                    onRetry = { onRetry(entry) },
-                    onChangeServer = { onChangeServer(entry) },
-                    onDelete = { onDelete(entry) },
-                )
+            groups.forEach { group ->
+                item(key = "group-${group.series}-${group.season}") {
+                    DownloadGroupHeader(series = group.series, season = group.season)
+                }
+                items(group.entries, key = { it.id }) { entry ->
+                    DownloadRow(
+                        entry = entry,
+                        onPlay = { onPlay(entry) },
+                        onOpenWith = { onOpenWith(entry) },
+                        onRetry = { onRetry(entry) },
+                        onChangeServer = { onChangeServer(entry) },
+                        onDelete = { onDelete(entry) },
+                    )
+                }
             }
             youtubeDownloadSection(youtubeSorted, youtubeActions)
         }
@@ -321,6 +328,28 @@ private fun ChangeServerDialog(
     )
 }
 
+/** Section heading of one series in one season: the series name with its season tag. */
+@Composable
+private fun DownloadGroupHeader(series: String, season: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = series,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        PillBadge(text = "S$season", tone = BadgeTone.Muted)
+    }
+}
+
 @Composable
 private fun DownloadRow(
     entry: DownloadEntry,
@@ -347,17 +376,16 @@ private fun DownloadRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = entry.animeTitle,
+                    text = DownloadGrouping.episodeName(entry.episodeTitle).ifBlank {
+                        "Episode ${DownloadGrouping.episodeNumber(entry.episodeTitle, entry.episodeNumber)}"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = buildString {
-                        append("E").append(entry.episodeNumber)
-                        if (entry.episodeTitle.isNotBlank()) append(" · ").append(entry.episodeTitle)
-                    },
+                    text = DownloadGrouping.tag(entry),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
