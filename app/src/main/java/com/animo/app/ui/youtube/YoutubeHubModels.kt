@@ -234,10 +234,15 @@ object YoutubeLibraryRules {
 
 /**
  * One-shot snackbar message for the hub, as a string resource so no UI text lives in the
- * ViewModel. [undoVideoId] is set when the snackbar offers "Undo" for a hidden video.
+ * ViewModel. [undoVideoId] is set when the snackbar offers "Undo" for a hidden video;
+ * [undoHistory] when it offers "Undo" for rows removed from the watch history.
  */
 data class YoutubeHubMessage(
     @StringRes val textRes: Int,
     val formatArg: String? = null,
     val undoVideoId: String? = null,
-)
+    val undoHistory: Boolean = false,
+) {
+    /** True when the snackbar has an Undo action to show. */
+    val canUndo: Boolean get() = undoVideoId != null || undoHistory
+}

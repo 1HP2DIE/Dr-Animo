@@ -92,6 +92,8 @@ class YoutubePreferences(context: Context) {
         if (video.id.isBlank()) return
         if (positionMs <= 0L && durationMs <= 0L) return
         store.edit { prefs ->
+            // "Pause watch history": checked inside the edit so a toggle lands atomically.
+            if (prefs[HistoryPausedKey] == true) return@edit
             val current = decodeHistory(prefs[HistoryKey])
             val existing = current.firstOrNull { it.video.id == video.id }
             val oldVideo = existing?.video
@@ -138,6 +140,33 @@ class YoutubePreferences(context: Context) {
 
     suspend fun clearWatchHistory() {
         store.edit { it.remove(HistoryKey) }
+    }
+
+    /**
+     * Puts removed history rows back (Undo), keeping their original timestamps and positions so the
+     * list order and progress bars return exactly as they were. A row that is already back stays.
+     */
+    suspend fun restoreWatchHistory(items: List<YoutubeWatchProgress>) {
+        if (items.isEmpty()) return
+        store.edit { prefs ->
+            val current = decodeHistory(prefs[HistoryKey])
+            val known = current.map { it.video.id }.toSet()
+            val next = (current + items.filterNot { it.video.id in known })
+                .sortedByDescending { it.updatedAt }
+                .take(HistoryLimit)
+            prefs[HistoryKey] = json.encodeToString(next)
+        }
+    }
+
+    // ---------------------------------------------------------------- history pause
+
+    /** True = the player stops writing watch history (the history page's pause switch). */
+    val historyPaused: Flow<Boolean> = store.data
+        .map { prefs -> prefs[HistoryPausedKey] ?: false }
+        .distinctUntilChanged()
+
+    suspend fun setHistoryPaused(paused: Boolean) {
+        store.edit { prefs -> prefs[HistoryPausedKey] = paused }
     }
 
     // ---------------------------------------------------------------- love
@@ -534,6 +563,7 @@ class YoutubePreferences(context: Context) {
         val RepeatVideoKey = booleanPreferencesKey("youtube_repeat_video")
         val ShuffleNextKey = booleanPreferencesKey("youtube_shuffle_next")
         val CaptionsWhenMutedKey = booleanPreferencesKey("youtube_captions_when_muted")
+        val HistoryPausedKey = booleanPreferencesKey("youtube_history_paused")
         const val HistoryLimit = 100
         const val RecentSearchLimit = 12
         const val LoveLimit = YoutubeLoveList.LoveLimit

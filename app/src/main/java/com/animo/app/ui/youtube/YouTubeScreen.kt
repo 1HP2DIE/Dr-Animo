@@ -174,6 +174,8 @@ fun YouTubeScreen(
             onReportVideo = viewModel::reportVideo,
             onIgnoreChannel = viewModel::ignoreChannel,
             onUndoIgnore = viewModel::undoIgnore,
+            onUndoHistory = viewModel::undoHistoryRemoval,
+            onHistoryPausedChange = viewModel::setHistoryPaused,
             onClearMessage = viewModel::clearMessage,
             onSetSearchFilters = viewModel::setSearchFilters,
             onResetSearchFilters = viewModel::resetSearchFilters,
@@ -226,6 +228,8 @@ internal fun YouTubeScreenContent(
     onReportVideo: (YoutubeVideo) -> Unit = {},
     onIgnoreChannel: (String) -> Unit = {},
     onUndoIgnore: (String) -> Unit = {},
+    onUndoHistory: () -> Unit = {},
+    onHistoryPausedChange: (Boolean) -> Unit = {},
     onClearMessage: () -> Unit = {},
     onSetSearchFilters: (YoutubeSearchFilters) -> Unit = {},
     onResetSearchFilters: () -> Unit = {},
@@ -287,11 +291,12 @@ internal fun YouTubeScreenContent(
         if (message == null || messageText == null) return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
             message = messageText,
-            actionLabel = if (message.undoVideoId != null) undoLabel else null,
+            actionLabel = if (message.canUndo) undoLabel else null,
             duration = SnackbarDuration.Short,
         )
         if (result == SnackbarResult.ActionPerformed) {
             message.undoVideoId?.let(onUndoIgnore)
+            if (message.undoHistory) onUndoHistory()
         }
         onClearMessage()
     }
@@ -309,6 +314,8 @@ internal fun YouTubeScreenContent(
                 onWatch = { item -> onResume(item.video, if (item.resumable) item.positionMs else 0L) },
                 onRemoveMany = onRemoveHistoryMany,
                 onClearAll = onClearHistory,
+                historyPaused = state.historyPaused,
+                onHistoryPausedChange = onHistoryPausedChange,
                 lovedIds = lovedIds,
                 watchLaterIds = watchLaterIds,
                 playlists = state.playlists,
@@ -481,9 +488,14 @@ internal fun YouTubeScreenContent(
                 }
             }
         }
+        // The floating mini player sits over the bottom-right corner, so an Undo snackbar has to
+        // clear it (198dp tile + 8dp dock padding + 8dp gap); otherwise the tap lands on the tile.
+        val miniPlayerVisible = YoutubeSessionHolder.current?.player != null
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .then(if (miniPlayerVisible) Modifier.padding(bottom = 214.dp) else Modifier),
         )
     }
 

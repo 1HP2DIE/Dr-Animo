@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
@@ -37,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.animo.app.R
 import com.animo.app.ui.common.EmptyState
+import com.animo.app.ui.common.ListSelectionBar
 import com.animo.app.ui.common.SearchField
 import com.animo.app.youtube.YoutubeSavedPlaylist
 import com.animo.app.youtube.YoutubeVideo
@@ -82,6 +83,8 @@ internal fun YoutubeHistoryScreen(
     onWatch: (YoutubeWatchProgress) -> Unit,
     onRemoveMany: (Set<String>) -> Unit,
     onClearAll: () -> Unit,
+    historyPaused: Boolean = false,
+    onHistoryPausedChange: (Boolean) -> Unit = {},
     lovedIds: Set<String> = emptySet(),
     watchLaterIds: Set<String> = emptySet(),
     playlists: List<YoutubeSavedPlaylist> = emptyList(),
@@ -117,6 +120,7 @@ internal fun YoutubeHistoryScreen(
         selecting = false
         selected = emptySet()
     }
+    val allVisibleSelected = visible.isNotEmpty() && visible.all { it.video.id in selected }
     val toggleSelection: (String) -> Unit = { id ->
         selected = if (id in selected) selected - id else selected + id
     }
@@ -159,80 +163,68 @@ internal fun YoutubeHistoryScreen(
                         onSearch = {},
                     )
                 }
+            } else if (selecting) {
+                ListSelectionBar(
+                    count = selected.size,
+                    allSelected = allVisibleSelected,
+                    onCancel = exitSelection,
+                    onToggleAll = {
+                        selected = if (allVisibleSelected) {
+                            emptySet()
+                        } else {
+                            visible.map { it.video.id }.toSet()
+                        }
+                    },
+                    onRemove = {
+                        val ids = selected
+                        exitSelection()
+                        onRemoveMany(ids)
+                    },
+                )
             } else {
                 TopAppBar(
                     title = {
                         Text(
-                            text = if (selecting) {
-                                stringResource(R.string.ui_youtube_selected_count, selected.size)
-                            } else {
-                                stringResource(R.string.ui_youtube_history_title)
-                            },
+                            text = stringResource(R.string.ui_youtube_history_title),
                             style = MaterialTheme.typography.titleLarge,
                         )
                     },
                     navigationIcon = {
-                        IconButton(
-                            onClick = { if (selecting) exitSelection() else onBack() },
-                        ) {
+                        IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = if (selecting) {
-                                    Icons.Rounded.Close
-                                } else {
-                                    Icons.AutoMirrored.Rounded.ArrowBack
-                                },
-                                contentDescription = stringResource(
-                                    if (selecting) R.string.ui_youtube_cancel else R.string.ui_action_back,
-                                ),
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.ui_action_back),
                                 tint = colors.onSurfaceVariant,
                             )
                         }
                     },
                     actions = {
-                        if (selecting) {
-                            if (selected.isNotEmpty()) {
-                                IconButton(
-                                    onClick = {
-                                        val ids = selected
-                                        exitSelection()
-                                        onRemoveMany(ids)
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = stringResource(R.string.ui_youtube_remove),
-                                        tint = colors.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        } else {
-                            IconButton(onClick = { searchOpen = true }) {
+                        IconButton(onClick = { searchOpen = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.ui_action_search),
+                                tint = colors.onSurfaceVariant,
+                            )
+                        }
+                        if (history.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    selecting = true
+                                    selected = emptySet()
+                                },
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = stringResource(R.string.ui_action_search),
+                                    imageVector = Icons.Rounded.Checklist,
+                                    contentDescription = stringResource(R.string.ui_youtube_select),
                                     tint = colors.onSurfaceVariant,
                                 )
                             }
-                            if (history.isNotEmpty()) {
-                                IconButton(
-                                    onClick = {
-                                        selecting = true
-                                        selected = emptySet()
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Checklist,
-                                        contentDescription = stringResource(R.string.ui_youtube_select),
-                                        tint = colors.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(onClick = { confirmClear = true }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = stringResource(R.string.ui_youtube_history_clear),
-                                        tint = colors.onSurfaceVariant,
-                                    )
-                                }
+                            IconButton(onClick = { confirmClear = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = stringResource(R.string.ui_youtube_history_clear),
+                                    tint = colors.onSurfaceVariant,
+                                )
                             }
                         }
                     },
@@ -252,6 +244,32 @@ internal fun YoutubeHistoryScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            // Always shown (even when the list is empty) so a paused history can be turned back on.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.ui_youtube_history_pause),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.onSurface,
+                    )
+                    if (historyPaused) {
+                        Text(
+                            text = stringResource(R.string.ui_youtube_history_paused_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                Switch(
+                    checked = historyPaused,
+                    onCheckedChange = onHistoryPausedChange,
+                )
+            }
             if (history.isEmpty()) {
                 EmptyState(
                     title = stringResource(R.string.ui_youtube_history_empty_title),

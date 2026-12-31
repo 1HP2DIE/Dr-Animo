@@ -74,6 +74,8 @@ data class YoutubeUiState(
     val addMessage: String? = null,
     val addError: String? = null,
     val history: List<YoutubeWatchProgress> = emptyList(),
+    /** True while "Pause watch history" is on: the player stops writing history rows. */
+    val historyPaused: Boolean = false,
     /** Past submitted queries, newest first; shown as "Recent searches" on a blank search box. */
     val recentSearches: List<String> = emptyList(),
     /** YouTube's own completions merged with local matches for the text in the search box. */
@@ -162,6 +164,9 @@ class YoutubeViewModel(
         }
         viewModelScope.launch {
             prefs.loved.collect { loved -> _state.update { it.copy(loved = loved) } }
+        }
+        viewModelScope.launch {
+            prefs.historyPaused.collect { paused -> _state.update { it.copy(historyPaused = paused) } }
         }
         viewModelScope.launch {
             prefs.watchLater.collect { list -> _state.update { it.copy(watchLater = list) } }
@@ -479,19 +484,47 @@ class YoutubeViewModel(
             this
         }
 
-    fun removeHistory(videoId: String) {
-        viewModelScope.launch { runCatching { prefs.removeWatch(videoId) } }
-    }
+    /** Last history removal, kept so the snackbar's Undo can put the rows back. */
+    private var removedHistory: List<YoutubeWatchProgress> = emptyList()
 
-    /** Drops every selected video from the watch history (History multi-select). */
+    fun removeHistory(videoId: String) = removeHistory(setOf(videoId))
+
+    /** Drops every selected video from the watch history (History multi-select), with Undo. */
     fun removeHistory(ids: Set<String>) {
         if (ids.isEmpty()) return
-        showMessage(YoutubeHubMessage(R.string.ui_youtube_history_removed_many))
+        val removed = _state.value.history.filter { it.video.id in ids }
+        removedHistory = removed
+        showMessage(
+            YoutubeHubMessage(
+                R.string.ui_youtube_history_removed_many,
+                undoHistory = removed.isNotEmpty(),
+            ),
+        )
         viewModelScope.launch { runCatching { prefs.removeWatchHistory(ids) } }
     }
 
     fun clearHistory() {
+        val removed = _state.value.history
+        if (removed.isEmpty()) return
+        removedHistory = removed
+        showMessage(
+            YoutubeHubMessage(R.string.ui_youtube_history_cleared, undoHistory = true),
+        )
         viewModelScope.launch { runCatching { prefs.clearWatchHistory() } }
+    }
+
+    /** Undo for a history removal: puts the rows back with their old timestamps and positions. */
+    fun undoHistoryRemoval() {
+        val items = removedHistory
+        removedHistory = emptyList()
+        if (items.isEmpty()) return
+        viewModelScope.launch { runCatching { prefs.restoreWatchHistory(items) } }
+    }
+
+    /** The History page's "Pause watch history" switch. */
+    fun setHistoryPaused(paused: Boolean) {
+        _state.update { it.copy(historyPaused = paused) }
+        viewModelScope.launch { runCatching { prefs.setHistoryPaused(paused) } }
     }
 
     fun removeRecentSearch(query: String) {
