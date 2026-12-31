@@ -28,6 +28,26 @@ object Changelog {
 
     val releases: List<Release> = listOf(
         Release(
+            version = "1.22.0",
+            date = "31 Dec 2026",
+            headline = "History is yours to edit now — select, clear and undo — along with searchable Favourites, a pausable YouTube watch history and remembered searches.",
+            changes = listOf(
+                Change(ChangeKind.NEW, "Long press an episode in Library · History to select it: remove several at once, Select all / Deselect all, and Clear watch history from the top bar after a confirmation"),
+                Change(ChangeKind.NEW, "A removed history row can be put back straight away with Undo, in the same place it was in"),
+                Change(ChangeKind.NEW, "Long press a series in Library · Watching to remove it from continue watching (it asks first)"),
+                Change(ChangeKind.NEW, "Library sort chips: Recent, A–Z or Progress, on both Watching and History"),
+                Change(ChangeKind.NEW, "Library history is grouped under Today, Yesterday and date headings like the YouTube app"),
+                Change(ChangeKind.NEW, "Favourites: long press a poster to select several, Select all / Deselect all, remove them together after a confirmation and Undo if you change your mind"),
+                Change(ChangeKind.NEW, "Favourites got a search box and Recently added / A–Z sort chips"),
+                Change(ChangeKind.NEW, "YouTube History: Select all / Deselect all while selecting, and Undo after removing or clearing entries"),
+                Change(ChangeKind.NEW, "Pause watch history switch on the YouTube History page — nothing is recorded while it is on"),
+                Change(ChangeKind.NEW, "Downloads selection mode now has Select all / Deselect all"),
+                Change(ChangeKind.NEW, "Browse remembers your recent searches as chips under the search box — tap one to search again, ✕ to remove it, or Clear"),
+                Change(ChangeKind.FIXED, "YouTube messages with an Undo button no longer hide behind the floating mini player"),
+                Change(ChangeKind.IMPROVED, "Clearing the Library history keeps you on the History tab when you undo it"),
+            ),
+        ),
+        Release(
             version = "1.21.0",
             date = "31 Dec 2026",
             headline = "Downloads now open season by season — each series gets its own heading with a season tag, and every card shows its episode name instead of repeating the show's name.",
