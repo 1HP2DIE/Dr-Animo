@@ -3,6 +3,7 @@ package com.animo.app.ui.flow
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -116,7 +117,8 @@ class DownloadsScreenFlowTest {
         )
 
         compose.onNodeWithText("Frieren").assertIsDisplayed()
-        compose.onNodeWithText("E1 · The Journey's End").assertIsDisplayed()
+        compose.onNodeWithText("The Journey's End").assertIsDisplayed()
+        compose.onNodeWithText("S1 · E1").assertIsDisplayed()
         compose.onNodeWithText("SUB").assertIsDisplayed()
         compose.onNodeWithText("S2").assertIsDisplayed()
         compose.onNodeWithText("720p").assertIsDisplayed()
@@ -156,6 +158,7 @@ class DownloadsScreenFlowTest {
         )
 
         compose.onNodeWithText("One Piece").assertIsDisplayed()
+        compose.onNodeWithText("S1 · E5").assertIsDisplayed()
         compose.onNodeWithText("50%").assertIsDisplayed()
         compose.onNodeWithText("50 MB / 100 MB").assertIsDisplayed()
         compose.onNodeWithText("1.0 MB/s").assertIsDisplayed()
@@ -187,6 +190,8 @@ class DownloadsScreenFlowTest {
             onDelete = { deleted += it },
         )
 
+        compose.onNodeWithText("Frieren").assertIsDisplayed()
+        compose.onNodeWithText("S1 · E1").assertIsDisplayed()
         compose.onNodeWithText("Network lost").assertIsDisplayed()
         compose.onNodeWithText("Server 4 failed · switched to Server 1").assertIsDisplayed()
 
@@ -197,5 +202,46 @@ class DownloadsScreenFlowTest {
         assertEquals(listOf(failed), retried)
         assertEquals(listOf(failed), changed)
         assertEquals(listOf(failed), deleted)
+    }
+
+    @Test
+    fun `downloads are grouped season wise and each card shows its own episode name`() {
+        val seasonOne = entry(
+            id = "2001:SUB",
+            animeTitle = "Blue Box",
+            episodeNumber = 5,
+            episodeTitle = "Episode 5",
+            server = 3,
+            createdAtMs = 1_000L,
+        )
+        val seasonTwo = entry(
+            id = "2002:SUB",
+            animeTitle = "Blue Box Season 2",
+            episodeNumber = 5,
+            episodeTitle = "S2 · Ep 5 · The Final Match",
+            server = 3,
+            createdAtMs = 2_000L,
+        )
+        val cinemeta = entry(
+            id = "2003:SUB",
+            animeTitle = "Blue Box",
+            episodeNumber = 9,
+            episodeTitle = "S1 · Ep 9 · Komaro and the Zoo / Arisu in No-Bra-Land",
+            server = 3,
+            createdAtMs = 3_000L,
+        )
+        setContent(entries = listOf(seasonOne, seasonTwo, cinemeta))
+
+        assertEquals(2, compose.onAllNodesWithText("Blue Box").fetchSemanticsNodes().size)
+        compose.onAllNodesWithText("Blue Box")[0].assertIsDisplayed()
+        assertEquals(1, compose.onAllNodesWithText("S1").fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("S2").fetchSemanticsNodes().size)
+
+        compose.onNodeWithText("Episode 5").assertIsDisplayed()
+        compose.onNodeWithText("The Final Match").assertIsDisplayed()
+        compose.onNodeWithText("Komaro and the Zoo / Arisu in No-Bra-Land").assertIsDisplayed()
+        compose.onNodeWithText("S1 · E5").assertIsDisplayed()
+        compose.onNodeWithText("S1 · E9").assertIsDisplayed()
+        compose.onNodeWithText("S2 · E5").assertIsDisplayed()
     }
 }
