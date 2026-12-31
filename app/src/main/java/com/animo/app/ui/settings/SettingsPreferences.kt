@@ -9,6 +9,8 @@ import com.animo.app.domain.model.AudioTrack
 import com.animo.app.domain.model.AudioLanguageChain
 import com.animo.app.ui.theme.animoUiPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -23,6 +25,7 @@ import kotlinx.coroutines.withContext
 class SettingsPreferences(private val context: Context) {
 
     private val store = context.animoUiPreferences
+    private val json = Json { ignoreUnknownKeys = true }
 
     val autoplayNext: Flow<Boolean> = store.data
         .map { prefs -> prefs[AutoplayNextKey] ?: true }
@@ -143,6 +146,39 @@ class SettingsPreferences(private val context: Context) {
         store.edit { prefs -> prefs[ChangelogSeenKey] = version }
     }
 
+    /** Past Browse/search queries, newest first — the "Recent searches" chips under the box. */
+    val recentSearches: Flow<List<String>> = store.data
+        .map { prefs -> decodeSearches(prefs[RecentSearchesKey]) }
+        .distinctUntilChanged()
+
+    /** Remembers [query] as a recent search, moving an earlier copy to the front. */
+    suspend fun recordSearch(query: String) {
+        val clean = query.trim().replace(Regex("\\s+"), " ").take(SearchLimit)
+        if (clean.length < 2) return
+        store.edit { prefs ->
+            val current = decodeSearches(prefs[RecentSearchesKey])
+            val next = (listOf(clean) + current.filterNot { it.equals(clean, ignoreCase = true) })
+                .take(RecentSearchLimit)
+            prefs[RecentSearchesKey] = json.encodeToString(next)
+        }
+    }
+
+    suspend fun removeSearch(query: String) {
+        store.edit { prefs ->
+            val next = decodeSearches(prefs[RecentSearchesKey]).filterNot { it == query }
+            if (next.isEmpty()) prefs.remove(RecentSearchesKey) else prefs[RecentSearchesKey] = json.encodeToString(next)
+        }
+    }
+
+    suspend fun clearSearches() {
+        store.edit { prefs -> prefs.remove(RecentSearchesKey) }
+    }
+
+    private fun decodeSearches(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+    }
+
     /**
      * Size of the Room database files on disk. Cheap enough to call when Settings opens: it is a
      * handful of `stat` calls, no full scan, and it needs no knowledge of the schema.
@@ -164,6 +200,9 @@ class SettingsPreferences(private val context: Context) {
         val WifiOnlyDownloadsKey = booleanPreferencesKey("ui_wifi_only_downloads")
         val DownloadFolderUriKey = stringPreferencesKey("ui_download_folder_uri")
         val DownloadFolderNameKey = stringPreferencesKey("ui_download_folder_name")
+        val RecentSearchesKey = stringPreferencesKey("ui_recent_searches")
+        const val RecentSearchLimit = 10
+        const val SearchLimit = 80
     }
 }
 

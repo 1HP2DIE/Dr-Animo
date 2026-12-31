@@ -49,6 +49,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -67,9 +68,11 @@ import com.animo.app.ui.common.EmptyState
 import com.animo.app.ui.common.ErrorState
 import com.animo.app.ui.common.PosterGridSkeleton
 import com.animo.app.ui.common.PreviewData
+import com.animo.app.ui.common.RecentSearchRow
 import com.animo.app.ui.common.SearchField
 import com.animo.app.ui.common.rememberAnimeClick
 import com.animo.app.ui.contentOrNull
+import com.animo.app.ui.settings.SettingsPreferences
 import com.animo.app.ui.theme.AnimoTheme
 import kotlinx.coroutines.launch
 
@@ -110,6 +113,10 @@ fun BrowseScreen(
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val preferences = remember(context) { SettingsPreferences(context.applicationContext) }
+    val recentSearches by remember(preferences) { preferences.recentSearches }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
     // Superset of the view model's count: the new catalogue axes still narrow the grid, so an
     // empty result under them is "no matching filters", never "catalog is empty".
@@ -167,7 +174,18 @@ fun BrowseScreen(
                 value = query,
                 onValueChange = viewModel::onQueryChange,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                onSearch = { scope.launch { preferences.recordSearch(query) } },
             )
+
+            if (query.isBlank() && recentSearches.isNotEmpty()) {
+                RecentSearchRow(
+                    searches = recentSearches,
+                    onPick = { text -> viewModel.onQueryChange(text) },
+                    onRemove = { text -> scope.launch { preferences.removeSearch(text) } },
+                    onClear = { scope.launch { preferences.clearSearches() } },
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
 
             BrowseFilterRow(
                 filters = filters,
@@ -214,7 +232,11 @@ fun BrowseScreen(
                             items = state.data,
                             hasMore = hasMore,
                             gridState = gridState,
-                            onOpenAnime = onOpenAnime,
+                            onOpenAnime = { id ->
+                                // Opening a result is the strongest signal that the query was useful.
+                                scope.launch { preferences.recordSearch(query) }
+                                onOpenAnime(id)
+                            },
                         )
                     }
                 }

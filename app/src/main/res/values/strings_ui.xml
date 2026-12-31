@@ -37,6 +37,9 @@
     <string name="ui_search_count_capped">First %1$d results</string>
     <string name="ui_search_empty_title">No results</string>
     <string name="ui_search_empty_body">Nothing in the local catalog matches. Try another spelling, or clear the filters.</string>
+    <string name="ui_search_recent">Recent searches</string>
+    <string name="ui_search_recent_remove">Remove %1$s</string>
+    <string name="ui_search_recent_clear">Clear</string>
     <string name="ui_search_no_catalog_title">Catalog is empty</string>
     <string name="ui_search_no_catalog_body">Search runs offline over the local catalog. Sync it from Home while online, then try again.</string>
     <string name="ui_filters">Filters</string>
