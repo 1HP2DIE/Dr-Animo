@@ -237,6 +237,18 @@ internal fun DownloadsScreenContent(
                 },
                 actions = {
                     if (selecting) {
+                        val allSelected = entries.isNotEmpty() && selectedIds.size == entries.size
+                        TextButton(
+                            onClick = {
+                                selectedIds = if (allSelected) emptySet() else entries.map { it.id }.toSet()
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (allSelected) R.string.lists_deselect_all else R.string.lists_select_all,
+                                ),
+                            )
+                        }
                         IconButton(
                             onClick = { confirmDelete = selectedIds.toList() },
                             enabled = selectedIds.isNotEmpty(),
